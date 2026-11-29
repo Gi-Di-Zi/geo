@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "platforms": [
+    "web"
+  ],
+  "authentication": "none",
+  "donation": false,
+  "monetization": "unknown",
+  "documents": [
+    "legacy:wiki/qa-standards.md"
+  ],
+  "requirements": [
+    {
+      "id": "screen.explore",
+      "title": "지도 자료 탐색",
+      "platform": "web",
+      "documentId": "legacy:wiki/qa-standards.md",
+      "criterion": "자료 목록에서 형식과 예시를 선택한 뒤 상세 링크를 새 창에서 열어 같은 대상을 볼 수 있다. 잘못된 입력은 다음 행동을 안내한다.",
+      "files": [
+        "app/pages/viz/index.vue",
+        "app/pages/viz/sources.vue",
+        "tests/viz/delivery.test.ts"
+      ]
+    },
+    {
+      "id": "screen.upload",
+      "title": "공간 자료 업로드와 결과",
+      "platform": "web",
+      "documentId": "legacy:wiki/qa-standards.md",
+      "criterion": "지원하는 파일의 처리 결과를 다시 열 수 있고, 지원하지 않는 파일·좌표계에는 수정 가능한 오류가 보인다.",
+      "files": [
+        "app/pages/viz/upload.vue",
+        "scripts/upload-runner.py",
+        "tests/viz/upload-runner.test.py"
+      ]
+    },
+    {
+      "id": "screen.reference",
+      "title": "참고 자료 검색과 갱신",
+      "platform": "web",
+      "documentId": "legacy:wiki/qa-standards.md",
+      "criterion": "참고 자료의 검색 결과와 빈 결과를 구분하고, 상세 페이지에서 원문 연결을 확인한다.",
+      "files": [
+        "app/pages/link-reference.vue",
+        "scripts/link-reference.ts",
+        "tests/link/reference.test.ts"
+      ]
+    }
+  ]
+}
