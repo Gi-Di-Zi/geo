@@ -16,6 +16,7 @@ const inViz = computed(() => route.path.startsWith('/viz'))
           <p class="links"><NuxtLink to="/viz/why">처음이라면</NuxtLink><NuxtLink to="/viz/tools">뷰어·도구</NuxtLink><NuxtLink to="/viz/sources">데이터 받는 곳</NuxtLink><NuxtLink to="/viz/status">현황</NuxtLink></p>
         </template>
         <LazyNoteRefs v-if="route.path === '/notes'" />
+        <VisitAnalytics />
         <p>만든 사람: Gi-Di-Zi · <a href="https://github.com/Gi-Di-Zi/geo">GitHub 저장소</a> · 코드 MIT</p>
       </div>
     </footer>

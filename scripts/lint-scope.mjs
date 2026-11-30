@@ -37,6 +37,8 @@ const files = [
   'app/pages/viz/[category]/[format]/[[step]].vue',
   'app/pages/notes.vue',
   'app/components/NoteRefs.vue',
+  'app/components/VisitAnalytics.vue',
+  'app/utils/visit-analytics.ts',
   'app/utils/notes.ts',
   'shared/interview.ts',
   'tests/notes/interview.test.ts',
