@@ -178,8 +178,6 @@ AI(Claude 등)가 공간 데이터 파일을 받아 판별 → 형식·방식 �
 - 대화 안 화면 (MCP App, `server/assets/mcp-app.html`, `ui://geo/app.html`): 업로드 → 형식·방식·도구 카드(설명·장단점은 업로드 화면과 같은 데이터, `server/utils/catalog.ts`) → 진행 → 결과 지도(사이트 화면 `?embed=1`) + 출력마다 내려받기·주소 복사 버튼, 3D Tiles·지형이면 언리얼 실시간 보기 카드, "다른 방식으로 다시"(같은 파일, 좌표계 이어받음)·"다른 파일 올리기". 고른 내용·결과는 `updateModelContext`로 모델에게 전달.
   - MCP Apps SDK(`app-with-deps.js`)는 서버가 HTML 안에 통째로 넣음 (nuxt.config `serverAssets` `mcp-sdk`, 설치된 판 그대로) → 외부 스크립트 없음.
 - 파일 받는 길:
-  - URL: http·https만, 내부망·이 PC 주소 차단, 리다이렉트마다 다시 확인, 200MB (`server/utils/stage.ts`)
-  - path: 개발 서버(또는 `MCP_LOCAL_PATHS=1`)이고 요청 주소가 localhost일 때만
   - 업로드 화면: `/api/stage`로 바로(CORS·`Access-Control-Allow-Private-Network`), 막히면 `geo_stage_chunk` 도구로 512KB씩
 - 결과:
   - 내려받기 `/api/jobs/<작업>/download/<출력 id>`: 파일 하나는 그대로(`attachment`, GeoJSON은 `.geojson`), 타일 `{z}/{x}/{y}`·3D Tiles·지형은 폴더째 zip으로 흘려 보냄(archiver, ZIP64). 규칙은 `shared/catalog/delivery.ts`의 `downloadOf`
@@ -194,7 +192,7 @@ AI(Claude 등)가 공간 데이터 파일을 받아 판별 → 형식·방식 �
 - Claude Desktop 대화 화면 규칙 (로그 `%LOCALAPPDATA%\Claude\Logs\claude.ai-web.log`로 확인):
   - frame(결과 지도)·링크 열기는 https 공개 주소만 (`http://localhost`, IP, 점 없는 이름, `.internal` 같은 내부망 이름 거절) → localhost에서는 지도 자리에 안내, 링크 버튼은 주소 복사로 대신
   - 서버로 바로 올리기·받기(connect)는 `http://localhost`도 됨 → 내려받기는 화면이 받아 호스트의 `downloadFile`로 넘김 (100MB 넘으면 호스트가 직접 받게)
-- 환경 변수 (`.env.example`): `PUBLIC_URL`(결과 주소에 쓰는 바깥 주소, 터널·프록시 뒤 — https 공개 주소면 대화 안 지도도 뜸), `MCP_LOCAL_PATHS`, `ENGINE_IDLE_MIN`.
+- 환경 변수 (`.env.example`): `PUBLIC_URL`(결과 주소에 쓰는 바깥 주소, 터널·프록시 뒤 — https 공개 주소면 대화 안 지도도 뜸), `ENGINE_IDLE_MIN`. 파일은 업로드 화면으로만 받고 URL·서버 파일 경로 입력은 없습니다.
 - 한계: 인증 없음(같은 PC 전제 → 외부 공개 전 필수). 한 번에 한 작업. localhost에서는 대화 안 지도 없음.
 
 ## 검사 (`npm run check`)
