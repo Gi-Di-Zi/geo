@@ -13,14 +13,14 @@ const stats = [
   [open.length, '확장자 예시'],
   [open.reduce((n, f) => n + f.recipes.length, 0), '처리 방법'],
   [tools.length, '정리한 도구'],
-  [`${viewers.length} + 1`, '웹 렌더러 + 엔진'],
+  [viewers.length, '웹 렌더러'],
 ] as const
 
 const uses = [
-  { to: '/viz', title: '예시 둘러보기', text: '확장자마다 실제 공개 원본 → 처리 명령·로그 → 웹 지도·엔진 결과 화면' },
+  { to: '/viz', title: '예시 둘러보기', text: '확장자마다 실제 공개 원본 → 처리 명령·로그 → 웹 지도 결과 화면' },
   { to: '/viz/upload', title: '내 파일로 해 보기', text: '형식 자동 판별, 방식·도구 고르기, 변환 과정 실시간 → 지도' },
-  { to: '/ai', title: 'AI 대화에서 쓰기', text: 'Claude·ChatGPT에 MCP로 연결, 쓸 지도 라이브러리를 말하면 맞는 변환 추천·실행·결과' },
-  { to: '/qgis', title: 'QGIS에서 쓰기', text: '레이어를 웹 지도로, 속성 표의 주소·PNU를 코드·위치로 바꾸는 플러그인 두 개 (개발 중 · 실험 버전)' },
+  { to: '/ai', title: 'AI 대화에서 쓰기', text: 'Claude·ChatGPT에 MCP로 연결, 쓸 지도 라이브러리를 말하면 맞는 변환 추천·실행·결과 (베타)' },
+  { to: '/qgis', title: 'QGIS에서 쓰기', text: '레이어를 웹 지도로, 속성 표의 주소·PNU를 코드·위치로 바꾸는 플러그인 두 개 (베타)' },
   { to: '/viz/why', title: '처음이라면', text: '왜 전처리·변환이 필요한지 그림으로 3분' },
 ]
 
@@ -32,7 +32,7 @@ const linkOutputs = [
 ]
 const linkUses = [
   { to: '/link', title: '웹에서 찾기', text: '한 번에 20줄. 주소는 검색 후보에서 고르고, 좌표로도 찾기' },
-  { to: '/qgis', title: 'QGIS에서 쓰기', text: '속성 표의 한 열이나 도형 위치를 결과 열·점·필지 레이어로 (개발 중 · 실험 버전)' },
+  { to: '/qgis', title: 'QGIS에서 쓰기', text: '속성 표의 한 열이나 도형 위치를 결과 열·점·필지 레이어로 (베타)' },
   { to: '/ai', title: 'AI 대화에서 쓰기', text: 'MCP 도구로 대화 안에서 주소·코드 변환 (베타)' },
   { to: '/link/reference', title: '기준자료', text: '법정동·행정동 코드 공식 자료와 업데이트 상태' },
 ]
@@ -41,9 +41,9 @@ const stack = [
   { name: '사이트', items: ['Nuxt 4', 'Vue 3', 'TypeScript'] },
   { name: '처리', items: ['Docker 도구 이미지', 'GDAL', 'tippecanoe', 'mago 3D', 'py3dtiles'] },
   { name: '서버', items: ['PostGIS', 'GeoServer (WMS·WMTS·WFS·OGC API)', 'martin'] },
-  { name: '렌더링', items: ['OpenLayers', 'MapLibre', 'Deck.gl', 'CesiumJS', 'Cesium for Unreal'] },
+  { name: '렌더링', items: ['OpenLayers', 'MapLibre', 'Deck.gl', 'CesiumJS'] },
   { name: '주소·코드', items: ['행정안전부 법정동·행정동 코드', 'VWorld 검색·지오코더', 'VWorld 연속지적도·토지특성'] },
-  { name: '외부 연결', items: ['MCP', 'MCP Apps (대화 안 화면)', 'QGIS 플러그인 (실험 버전)'] },
+  { name: '외부 연결 (베타)', items: ['MCP', 'MCP Apps (대화 안 화면)', 'QGIS 플러그인'] },
 ]
 
 // 접힌 띠: 번호·이름·한 줄 설명·핵심어. 색은 위 가장자리 띠·핵심어에 쓴다
@@ -101,7 +101,7 @@ async function show(id: string) {
 
                 <section class="part" aria-labelledby="examples-title">
                   <h3 id="examples-title">대표 예시</h3>
-                  <p class="small muted">결과 화면에서 도구를 바꾸거나 수집·전처리·변환 단계를 따라갈 수 있습니다. 로컬 실행에는 샘플 데이터 준비가 필요합니다.</p>
+                  <p class="small muted">결과 화면에서 도구를 바꾸거나 수집·전처리·변환 단계를 따라갈 수 있습니다. 원본을 출처에서 새로 받아 처리하는 작업은 이 공개 사이트에서 <strong>지금 지원하지 않습니다</strong>.</p>
                   <ul class="list">
                     <li v-for="e in vizExamples" :key="e.id">
                       <NuxtLink :to="e.to" class="proj">

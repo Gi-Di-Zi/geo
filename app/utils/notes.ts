@@ -1,18 +1,17 @@
 /**
  * 개념 정리노트(/notes). 묶음: 공통(좌표계·라이브러리·서버·저장·공간 DB) → 벡터(공통·2D·2.5D·3D·기타) → 래스터(2D·2.5D) → 혼합·기타 → 프론트엔드 → 전체 요약(맨 아래).
  * 데이터 유형은 공간 데이터 시각화의 카탈로그 categories 그대로.
- * 두 갈래: ① 주제 노트 — note-topics.ts. 교과서 순서(무엇인가 → 종류 → 차이 → 이어지는 질문), 면접에 나온 주제는 ★중요 (질문은 app/assets/interview.txt에서)
+ * 두 갈래: ① 주제 노트 — note-topics.ts. 교과서 순서(무엇인가 → 종류 → 차이 → 이어지는 질문), 핵심 개념은 ★중요 (질문은 app/assets/concept-notes.txt에서)
  *          ② 정리 — 아래 mine (헷갈리는 것 비교), 맨 아래 전체 요약(카탈로그에서)
  * 그림: app/note-figs/<fig 또는 노트 id>.vue 파일이 있으면 그 노트에 붙는다.
  */
-import raw from '~/assets/interview.txt?raw'
-import { parseInterview, type InterviewSource } from '#shared/interview'
+import raw from '~/assets/concept-notes.txt?raw'
+import { parseConceptNotes, type ConceptSource } from '#shared/concept-notes'
 import type { Output, OutputKind, Tool, ViewerId } from '#shared/types'
 import { categories, formats, sources as dataSources, supportLabels, tools, toolTypes } from '~/utils/catalog'
 import { extraSources, topics, type FollowUp } from '~/utils/note-topics'
-import { noteEasy, type Easy } from '~/utils/note-easy'
 
-export const interview = parseInterview(raw)
+export const conceptNotes = parseConceptNotes(raw)
 
 export const noteGroups = [
   { id: 'common', name: '공통' },
@@ -62,7 +61,7 @@ export type Note = {
   cat: string
   /** 주제 · 정리 */
   kind: string
-  /** 면접에 나온 주제 → ★중요 (값은 그 질문, 표식에 마우스를 올리면 보임) */
+  /** 핵심 개념 → ★중요 (값은 그 질문, 표식에 마우스를 올리면 보임) */
   important?: string
   /** 주제: 1단계 질문 / 정리: 질문 */
   title: string
@@ -70,21 +69,19 @@ export type Note = {
   answer: string
   /** 주제 1단계: 정의에 붙는 핵심 사실·출처 */
   answerFacts?: string[]
-  answerRefs?: InterviewSource[]
+  answerRefs?: ConceptSource[]
   /** 주제 1단계: 2D·2.5D·3D에서 각각 */
   dims?: { d: string; text: string }[]
-  dimsRefs?: InterviewSource[]
+  dimsRefs?: ConceptSource[]
   /** 주제 2단계: 종류 카드 (정의 한 문장 + 핵심 사실 + 출처) */
   kindsQ?: string
-  terms?: { name: string; sub: string; dim?: string; def: string; facts: string[]; refs: InterviewSource[]; subs?: { name: string; code?: string; text: string; to?: string }[] }[]
-  /** 입문 버전 (note-easy.ts) */
-  easy?: Easy
+  terms?: { name: string; sub: string; dim?: string; def: string; facts: string[]; refs: ConceptSource[]; subs?: { name: string; code?: string; text: string; to?: string }[] }[]
   /** 겹치는 내용을 먼저 다룬 앞 주제 */
   see?: { id: string; title: string }[]
   /** 주제 3단계: 차이 표 질문·출처 (표는 table) */
   diffQ?: string
-  tableRefs?: InterviewSource[]
-  /** 주제 4단계: 이어지는 질문 (면접 후기·실무 함정, 항목마다 출처) — 번호는 주제 안에서 1부터 */
+  tableRefs?: ConceptSource[]
+  /** 주제 4단계: 이어지는 질문 (자주 묻는 질문·실무 함정, 항목마다 출처) — 번호는 주제 안에서 1부터 */
   follow?: FollowUp[]
   /** 그림 파일 이름 (없으면 id) */
   fig?: string
@@ -218,18 +215,18 @@ const mine: Omit<Note, 'kind'>[] = [
 ]
 
 // ── 주제 노트 ──
-// 출처: 면접 문서의 출처 목록(S01…) → 문서에 없는 것(R01…). 정의에 적은 번호가 없거나 실제 질문 번호가 문서에 없으면 오타 → 오류
+// 출처: 개념 문서의 출처 목록(S01…) → 문서에 없는 것(R01…). 정의에 적은 번호가 없거나 핵심 개념 번호가 문서에 없으면 오타 → 오류
 const extra = new Map(extraSources.map(r => [r.id, r]))
-const sources = (ids: string[]) => ids.flatMap(id => interview.sources.get(id) ?? extra.get(id) ?? [])
-const items = interview.sections.flatMap(s => s.items)
+const sources = (ids: string[]) => ids.flatMap(id => conceptNotes.sources.get(id) ?? extra.get(id) ?? [])
+const items = conceptNotes.sections.flatMap(s => s.items)
 
 for (const t of topics) {
   const used = [...t.what.src, ...(t.dimsSrc ?? []), ...(t.terms ?? []).flatMap(k => k.src), ...(t.tableSrc ?? [])]
-  const missing = used.filter(id => !interview.sources.has(id) && !extra.has(id))
+  const missing = used.filter(id => !conceptNotes.sources.has(id) && !extra.has(id))
 
-  if (missing.length) throw new Error(`note-topics.ts ${t.id}: 출처 ${missing.join(', ')}가 면접 문서·extraSources에 없음`)
+  if (missing.length) throw new Error(`note-topics.ts ${t.id}: 출처 ${missing.join(', ')}가 개념 문서·extraSources에 없음`)
 
-  if (t.real && !items.some(i => i.no === t.real)) throw new Error(`note-topics.ts ${t.id}: 실제 질문 ${t.real}이 면접 문서에 없음`)
+  if (t.real && !items.some(i => i.no === t.real)) throw new Error(`note-topics.ts ${t.id}: 핵심 개념 ${t.real}이 개념 문서에 없음`)
 
   const unknown = (t.see ?? []).filter(id => !topics.some(x => x.id === id))
 
@@ -255,7 +252,7 @@ const uniq = (xs: string[]) => [...new Set(xs)].filter(Boolean).join(' · ')
 const extOf = (t: Tool) => uniq((t.serves ?? []).map(k => kindExt[k]))
 const dimOf = (t: Tool) => uniq((t.serves ?? []).map(k => kindDim[k]))
 const siteOf = (t: Tool) => t.checked?.map(c => `${c.what} — ${supportLabels[c.level]}`).join(' / ') ?? '설명만 (이 사이트에서 실행 안 함)'
-const serverRef = (t: Tool): InterviewSource => ({ id: t.id, title: `${t.name} 공식 사이트`, meta: '공식 사이트', text: t.summary, url: t.url })
+const serverRef = (t: Tool): ConceptSource => ({ id: t.id, title: `${t.name} 공식 사이트`, meta: '공식 사이트', text: t.summary, url: t.url })
 
 const serverTerms = servers.map(t => ({
   name: t.name,
@@ -347,7 +344,7 @@ const topicNotes: Note[] = topics.map(t => {
     id: t.id,
     cat: t.cat,
     kind: '주제',
-    important: real ? `면접 문서 ${real.no}: ${real.title}` : t.asked && `직접 받은 질문: ${t.asked}`,
+    important: real ? `핵심 개념 ${real.no}: ${real.title}` : t.asked && `핵심 질문: ${t.asked}`,
     title: t.what.q,
     answer: t.what.def,
     answerFacts: t.what.facts,
@@ -420,7 +417,7 @@ export const notes: Note[] = [
   ...topicNotes,
   ...mine.map(n => ({ ...n, kind: '정리' })),
   summaryNote,
-].map(n => ({ ...n, easy: noteEasy[n.id] }))
+]
 
 // 유형 id 오타 → 목록에서 조용히 사라지지 않게
 const catIds = new Set(noteCats.map(c => c.id))

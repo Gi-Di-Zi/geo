@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const route = useRoute()
 const router = useRouter()
-useHead({ title: '공간 데이터 시각화 | geo' })
+useHead({ title: '공간 데이터 시각화' })
 const base = useRuntimeConfig().app.baseURL
 
 // 확장자 선택 창은 주소(?type=)로 연다. 뒤로 가기로 창이 다시 열리고, 다른 화면에서 이 창으로 바로 올 수 있다.
@@ -74,11 +74,11 @@ const glyphs: Record<string, string> = {
             </NuxtLink>
           </li>
         </ul>
-        <p class="small muted">썸네일은 기존 변환 결과 촬영본입니다. 결과 지도를 열려면 해당 샘플을 로컬에서 준비해야 합니다.</p>
+        <p class="small muted">썸네일은 변환 결과 화면입니다. 준비된 결과는 바로 열어 볼 수 있고, 원본을 출처에서 새로 받아 처리하는 작업은 이 공개 사이트에서 <strong>지금 지원하지 않습니다</strong>. 내 데이터는 <NuxtLink to="/viz/upload">파일을 올려</NuxtLink> 변환합니다.</p>
       </section>
       <header class="eg-head">
         <h2>예시 {{ openCount }}개 — 원본부터 결과 화면까지</h2>
-        <p class="muted">유형을 고르면 실제 공개 데이터의 처리 과정과 웹 지도·엔진 결과 화면. 처리 방법 {{ recipeCount }}가지.</p>
+        <p class="muted">유형을 고르면 실제 공개 데이터의 처리 과정과 웹 지도 결과 화면. 처리 방법 {{ recipeCount }}가지.</p>
       </header>
       <RouteMap class="map" @pick="picked = $event" />
     </section>

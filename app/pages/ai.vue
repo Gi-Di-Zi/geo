@@ -1,5 +1,5 @@
 <script setup lang="ts">
-useHead({ title: 'AI 연결 (MCP Apps · 베타)' })
+useHead({ title: 'AI 연결 (베타)' })
 
 const origin = ref('https://geospatial.kro.kr')
 
@@ -46,7 +46,7 @@ const tools = [
     <main class="wrap page">
       <h1>AI 연결 (MCP Apps) <small class="beta">베타</small></h1>
       <p class="prose lead">쓸 웹 지도 라이브러리와 목적을 말하면 → 파일을 올리고 → 서버가 맞는 변환을 추천하고 → 확인·변경한 조건으로 변환해 → 그 라이브러리에 바로 쓸 결과 파일·주소·적용 코드를 받습니다. 변환 도구 이름을 몰라도 됩니다.</p>
-      <p class="prose beta-note">MCP Apps 연동은 베타 기능입니다. 대화 안 화면과 파일 내려받기 지원은 호스트에 따라 달라집니다. 연결이 원활하지 않으면 <NuxtLink to="/viz/upload">웹 업로드</NuxtLink>를 이용하세요. 웹 업로드도 같은 추천 규칙을 씁니다.</p>
+      <p class="prose beta-note"><strong>베타:</strong> 외부 도구 연결은 이 사이트의 변환·주소 기능을 AI 대화에서 이렇게 활용할 수 있다는 것을 보여 주는 기능입니다. 대화 안 화면과 파일 내려받기 지원은 호스트에 따라 달라집니다. 연결이 원활하지 않으면 <NuxtLink to="/viz/upload">웹 업로드</NuxtLink>를 이용하세요. 웹 업로드도 같은 추천 규칙을 씁니다.</p>
       <p class="addr">연결 주소 <code>{{ endpoint }}</code> <button class="btn" type="button" @click="copy('endpoint', endpoint)">{{ copied === 'endpoint' ? '복사됨' : '복사' }}</button></p>
 
       <section class="part" aria-labelledby="connect">
@@ -117,7 +117,6 @@ const tools = [
           <li>파일 결과를 만드는 경로만 제공합니다. 서버 로컬 파일 경로·외부 URL 가져오기·새 공간 서비스 발행은 제공하지 않습니다.</li>
           <li>서버의 원본·결과는 운영자가 정리할 때까지 보관하며 기간은 보장하지 않습니다. 결과 링크를 아는 사용자가 열 수 있습니다.</li>
           <li>준비된 26개 예시와 기존 공간 서버 데이터는 계속 조회할 수 있습니다.</li>
-          <li>Cesium for Unreal 실시간 화면은 비활성화 상태입니다. 웹 CesiumJS 뷰어는 사용할 수 있습니다.</li>
           <li><NuxtLink to="/link">국내 주소·코드 변환</NuxtLink>는 즉시 변환·조회·경계 SHP를 제공합니다. 위치·우편번호·경계처럼 외부 원천(VWorld)을 부르는 조회는 접속자별 하루 2,000줄까지이며, 대량 파일 작업은 공개하지 않습니다.</li>
         </ul>
       </section>

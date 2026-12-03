@@ -18,6 +18,11 @@ export const engine = {
   /** 실시간 보기(Pixel Streaming) 웹 포트. scripts/unreal.ts stream이 띄우고 사이트가 같은 호스트의 이 포트를 iframe으로 연다 */
   streamPort: 8700,
 }
+/**
+ * 화면에 엔진(Cesium for Unreal)을 보일지. 공개 배포는 엔진을 실행하지 않아 흐름도·뷰어 메뉴·현황·도구 목록에서 숨긴다.
+ * 다시 보이려면 true. 파이프라인(scripts/unreal.ts)과 MCP geo_engine은 이 값과 무관하다
+ */
+export const engineShown = false
 /** 실시간 보기 스트리머 ID = 레시피 경로. 플레이어가 이 ID의 언리얼에만 붙는다 */
 export const streamId = (spec: FormatSpec, recipe: Recipe) => `${spec.category}/${spec.id}/${recipe.id}`
 

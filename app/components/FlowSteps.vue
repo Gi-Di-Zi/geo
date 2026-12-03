@@ -13,7 +13,7 @@ const at = computed(() => flow.findIndex(s => s.id === props.step))
 const viz = vizProject
 
 const externals = [
-  { to: '/qgis', name: 'QGIS 연결', badge: '개발 중', text: '플러그인(실험 버전) · 결과 주소 · 공간 서비스', icon: 'M12 4 3 9l9 5 9-5zM3 14l9 5 9-5' },
+  { to: '/qgis', name: 'QGIS 연결', badge: '베타', text: '플러그인 · 결과 주소 · 공간 서비스', icon: 'M12 4 3 9l9 5 9-5zM3 14l9 5 9-5' },
   { to: '/ai', name: 'AI 연결 (MCP)', badge: '베타', text: 'Claude·ChatGPT 대화에서 변환·주소 연계', icon: 'M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4h0A1.5 1.5 0 0 1 4 14.5z' },
 ]
 const external = computed(() => externals.some(l => route.path === l.to))

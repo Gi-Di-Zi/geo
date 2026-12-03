@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { engine, engineOutput, engineTarget, kindLabels, streamId, viewers } from '#shared/viewers'
+import { engine, engineOutput, engineShown, engineTarget, kindLabels, streamId, viewers } from '#shared/viewers'
 import { snippet } from '#shared/snippets'
 import type { EngineReport, FormatSpec, Output, Recipe, ViewerId } from '#shared/types'
 
@@ -112,7 +112,7 @@ watch([showEngine, dir], async ([open]) => {
 </script>
 
 <template>
-  <section ref="root" class="stage" aria-label="렌더러별 결과 (웹 뷰어 4종 + 엔진)">
+  <section ref="root" class="stage" :aria-label="engineShown ? '렌더러별 결과 (웹 뷰어 4종 + 엔진)' : '렌더러별 결과 (웹 뷰어 4종)'">
     <div class="viewer">
       <ViewerTile
         v-for="t in tiles" v-show="current === t.meta.id" :key="`${dir}-${t.meta.id}`"
@@ -143,10 +143,12 @@ watch([showEngine, dir], async ([open]) => {
             v-for="t in tiles" :key="t.meta.id" type="button" :class="{ off: !t.output }"
             :aria-pressed="current === t.meta.id && !live" @click="current = t.meta.id; live = false"
           >{{ t.meta.name }} <span class="small">{{ t.output ? t.meta.dims : '표시 불가' }}</span></button>
+          <template v-if="engineShown">
           <p class="menu-head small">엔진 · 수동 확인</p>
           <button type="button" disabled title="이 서버에서는 Cesium for Unreal을 사용하지 않습니다" :aria-pressed="false">
             {{ engine.name }} <span class="small">서버에서 비활성화</span>
           </button>
+          </template>
         </div>
       </details>
       <details name="stage-pop" class="pop">

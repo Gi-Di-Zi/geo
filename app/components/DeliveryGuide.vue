@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { byCategory, heavy, noteOf, ways, type Way } from '#shared/catalog/delivery'
-import { engineOutput, kindLabels } from '#shared/viewers'
+import { engineOutput, engineShown, kindLabels } from '#shared/viewers'
 import type { FormatSpec, Recipe } from '#shared/types'
 
 /**
@@ -16,7 +16,7 @@ const recipesOf: Record<Way, Recipe[]> = {
   file: list.filter(r => !isService(r)),
   server: list.filter(r => isService(r)),
   // 엔진 렌더링은 샘플 결과만 → 업로드 목록에는 엔진 카드 없음 (업로드 결과의 실시간 보기는 MCP geo_engine)
-  engine: props.recipes ? [] : list.filter(r => engineOutput(r)),
+  engine: props.recipes || !engineShown ? [] : list.filter(r => engineOutput(r)),
 }
 const shown = ways.filter(w => recipesOf[w.id].length)
 const rows = (byCategory[props.spec.category]?.rows ?? []).filter(r => recipesOf[r.way].length)
