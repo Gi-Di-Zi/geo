@@ -9,7 +9,8 @@ import type { Job } from '#shared/types'
 
 const stageRoot = () => join(uploadDataRoot(), 'stage')
 
-export interface Staged { id: string; name: string; bytes: number; ext: string; file: string }
+/** ephemeral: 공개 배포에서 맡긴 파일 — 정리 대상 (server/utils/ephemeral.ts). 표시가 없는 예전 파일은 지우지 않는다 */
+export interface Staged { id: string; name: string; bytes: number; ext: string; file: string; ephemeral?: boolean }
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
@@ -25,6 +26,8 @@ export async function stageData(name: string, data: Uint8Array): Promise<Staged>
   const dir = join(stageRoot(), id)
   await mkdir(dir, { recursive: true })
   const s: Staged = { id, name: basename(name).slice(0, 200), bytes: data.length, ext, file: join(dir, `input${ext}`) }
+
+  if (ephemeralUploads()) s.ephemeral = true
   await writeFile(s.file, data)
   await writeFile(join(dir, 'stage.json'), JSON.stringify(s))
 
@@ -56,8 +59,10 @@ export async function stageChunk(c: { upload?: string; name: string; data: strin
   if (c.data.length > 1024 ** 2 || !/^[A-Za-z0-9+/]*={0,2}$/.test(c.data)) throw createError({ statusCode: 400, statusMessage: '올바른 크기의 Base64 조각이 필요합니다.' })
   await assertUploadSpace(Buffer.byteLength(c.data, 'base64'))
   const upload = c.upload || randomUUID()
-  const part = join(stageRoot(), '_parts', upload)
-  await mkdir(join(stageRoot(), '_parts'), { recursive: true })
+  // 공개 배포의 조각은 정리 대상 폴더(_parts-ephemeral)에 따로 둔다 — 예전 _parts는 건드리지 않는다
+  const parts = join(stageRoot(), ephemeralUploads() ? EPHEMERAL_PARTS : '_parts')
+  const part = join(parts, upload)
+  await mkdir(parts, { recursive: true })
   await appendFile(part, Buffer.from(c.data, 'base64'))
 
   if ((await stat(part)).size > UPLOAD_LIMIT) { await rm(part, { force: true }); throw createError({ statusCode: 413, statusMessage: `파일이 너무 큼. 최대 ${UPLOAD_LIMIT / 1024 ** 2}MB.` }) }

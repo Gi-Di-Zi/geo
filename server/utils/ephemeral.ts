@@ -21,6 +21,9 @@ const MINUTE = 60_000
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const DOWNLOADED = 'downloaded.json'
 
+/** 공개 배포의 조각 업로드 중간 파일 폴더 (server/utils/stage.ts) */
+export const EPHEMERAL_PARTS = '_parts-ephemeral'
+
 export const EPHEMERAL_RETENTION = `서버에 보관하지 않음: 원본과 결과는 내려받기를 마치고 ${DOWNLOAD_GRACE_MINUTES}분 뒤, 내려받지 않아도 변환 완료 ${RESULT_MINUTES}분 뒤 서버에서 지움. 결과는 바로 내려받아 쓰기`
 
 /** 내려받기를 마친 시각을 남긴다 (처음 한 번). 지도 미리보기용 파일 요청은 세지 않는다 */
@@ -44,7 +47,7 @@ export async function ephemeralExpiry(dir: string, job: Job): Promise<number | n
 export type EphemeralSweep = { jobs: string[]; staged: string[] }
 
 /**
- * 만료된 임시 작업 폴더와 오래된 업로드 대기 파일을 지운다. 실행 중 작업·임시 표시가 없는 예전 작업·UUID가 아닌 이름은 건드리지 않는다.
+ * 만료된 임시 작업 폴더와 오래된 업로드 대기 파일을 지운다. 실행 중 작업, 임시 표시가 없는 예전 작업·대기 파일, UUID가 아닌 이름은 건드리지 않는다.
  * 폴더가 없으면 아무것도 하지 않는다 (만들지 않음)
  */
 export async function sweepEphemeral(jobsDir: string, stageDir: string, now = Date.now()): Promise<EphemeralSweep> {
@@ -64,11 +67,15 @@ export async function sweepEphemeral(jobsDir: string, stageDir: string, now = Da
   for (const name of existsSync(stageDir) ? await readdir(stageDir) : []) {
     const path = join(stageDir, name)
 
-    // 조각 업로드 중간 파일(_parts/<id>)도 같은 기준
-    const entries = name === '_parts' ? (await readdir(path)).map(p => join(path, p)) : ID.test(name) ? [path] : []
+    // 조각 업로드 중간 파일은 공개 배포 폴더(_parts-ephemeral/<id>)만. 맡긴 파일은 stage.json에 임시 표시가 있을 때만
+    const entries = name === EPHEMERAL_PARTS
+      ? (await readdir(path)).map(p => ({ entry: join(path, p), age: join(path, p) }))
+      : ID.test(name) && await readFile(join(path, 'stage.json'), 'utf8').then(raw => JSON.parse(raw).ephemeral === true, () => false)
+        ? [{ entry: path, age: join(path, 'stage.json') }]
+        : []
 
-    for (const entry of entries) {
-      if (now - (await stat(entry)).mtimeMs < STAGE_MINUTES * MINUTE) continue
+    for (const { entry, age } of entries) {
+      if (now - (await stat(age)).mtimeMs < STAGE_MINUTES * MINUTE) continue
       await rm(entry, { recursive: true, force: true })
       out.staged.push(entry.slice(stageDir.length + 1))
     }
