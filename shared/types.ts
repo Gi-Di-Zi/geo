@@ -162,6 +162,8 @@ export interface Job {
   intent?: JobIntent
   /** 서버 방식: 이 작업이 발행한 임시 서비스 (최대 48시간). 결과 파일 보관과 별개 */
   service?: ServiceRecord
+  /** 공개 배포의 작업: 내려받은 뒤·시간이 지나면 원본·결과를 지운다 (server/utils/ephemeral.ts) */
+  ephemeral?: boolean
 }
 
 /**

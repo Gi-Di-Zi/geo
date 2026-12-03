@@ -19,11 +19,13 @@ async function tail(file: string) {
 
 export default defineEventHandler(async event => {
   const dir = jobDir(getRouterParam(event, 'id'))
-  if (!existsSync(join(dir, 'job.json'))) throw createError({ statusCode: 404, statusMessage: '없거나 기간(24시간)이 지난 작업' })
+  if (!existsSync(join(dir, 'job.json'))) missingJob()
   const job: Job = JSON.parse(await readFile(join(dir, 'job.json'), 'utf8'))
   const reportFile = join(dir, 'upload', 'report.json')
   // pipeline이 쓰는 도중에 읽으면 깨진 JSON → null (화면은 앞서 받은 기록을 유지)
   const report: Report | null = existsSync(reportFile) ? await readFile(reportFile, 'utf8').then(JSON.parse).catch(() => null) : null
-  // now: 화면이 서버 시계 기준으로 경과 시간을 센다
-  return { job, report, live: job.state === 'running' ? await tail(join(dir, 'live.log')) : '', now: Date.now() }
+  // now: 화면이 서버 시계 기준으로 경과 시간을 센다. deleteAt: 공개 배포에서 원본·결과를 지우는 시각 (로컬 실행은 null)
+  const deleteAt = await ephemeralExpiry(dir, job)
+
+  return { job, report, live: job.state === 'running' ? await tail(join(dir, 'live.log')) : '', now: Date.now(), deleteAt: deleteAt === null ? null : new Date(deleteAt).toISOString() }
 })

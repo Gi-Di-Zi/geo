@@ -1,6 +1,9 @@
+import type { Readable } from 'node:stream'
 import { readFile, realpath, readdir, lstat } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { z } from 'zod'
+import type { H3Event } from 'h3'
+import { ephemeralUploads, markDownloaded } from './ephemeral'
 
 const completedJob = z.object({ state: z.literal('done') })
 
@@ -9,7 +12,7 @@ export async function jobOutputPath(id: string | undefined, relative: string) {
   const directory = jobDir(id)
   const contents = await readFile(join(directory, 'job.json'), 'utf8').catch(() => '')
 
-  if (!contents) throw createError({ statusCode: 404 })
+  if (!contents) missingJob()
 
   const job = completedJob.safeParse(JSON.parse(contents))
 
@@ -36,4 +39,11 @@ export async function assertNoOutputLinks(directory: string): Promise<void> {
 
     if (info.isDirectory()) await assertNoOutputLinks(path)
   }
+}
+
+/** 결과 내려받기 응답. 공개 배포에서 끝까지 보냈으면(중간에 끊기지 않음) 내려받은 시각을 남겨 곧 지우게 한다 */
+export function downloadStream(event: H3Event, dir: string, stream: Readable) {
+  if (ephemeralUploads()) event.node.res.once('finish', () => { void markDownloaded(dir).catch(() => undefined) })
+
+  return sendStream(event, stream)
 }

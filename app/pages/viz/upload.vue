@@ -34,7 +34,16 @@ watch(() => route.query, () => {
 /** 이 서버가 48시간 임시 서비스 발행을 허용하는지 (공개 배포는 false). 묻지 못하면 미제공으로 본다 */
 const serviceOn = ref(false)
 
-onMounted(() => $fetch<{ service: boolean }>('/api/jobs/capabilities').then(r => { serviceOn.value = r.service }, () => { serviceOn.value = false }))
+/** 공개 배포: 올린 파일·결과를 보관하지 않음 (내려받은 뒤·시간이 지나면 지움). 분 단위 기준은 서버가 알려 준다 */
+const keep = ref<{ ephemeral: boolean; resultMinutes: number; downloadGraceMinutes: number } | null>(null)
+
+onMounted(() => $fetch<{ service: boolean; ephemeral?: boolean; resultMinutes?: number; downloadGraceMinutes?: number }>('/api/jobs/capabilities').then(r => {
+  serviceOn.value = r.service
+  keep.value = { ephemeral: !!r.ephemeral, resultMinutes: r.resultMinutes ?? 30, downloadGraceMinutes: r.downloadGraceMinutes ?? 10 }
+
+  // 서비스를 제공하지 않는 서버는 파일 방식만 (제공 방식 선택을 숨긴다)
+  if (!r.service) delivery.value = 'file'
+}, () => { serviceOn.value = false; delivery.value = 'file' }))
 
 /** 사용자가 고급 설정에서 방식을 직접 골랐는지. 조건을 바꿔도 그 방식이 맞으면 유지 */
 const picked = ref(false)
@@ -191,7 +200,10 @@ function drop(e: DragEvent) {
     <main class="wrap body">
       <header class="head">
         <h1>내 파일로 해 보기</h1>
-        <p class="lead">파일을 넣으면 형식 판별 → 쓸 웹 지도 라이브러리·목적에 맞는 변환 추천 → 변환 과정 실시간 표시 → 지도·적용 코드. 최대 200MB, 한 번에 한 파일을 변환합니다. 서버의 원본·결과 파일은 운영자가 정리할 때까지 보관되며(기간 보장 없음) 결과 링크를 아는 사용자가 열 수 있습니다. 지원하는 대화 호스트에서도 사용할 수 있습니다: <NuxtLink to="/ai">MCP Apps 연결 (베타)</NuxtLink>.</p>
+        <p class="lead">파일을 넣으면 형식 판별 → 쓸 웹 지도 라이브러리·목적에 맞는 변환 추천 → 변환 과정 실시간 표시 → 지도·적용 코드. 최대 200MB, 한 번에 한 파일을 변환합니다.
+          <template v-if="keep?.ephemeral">이 서버는 올린 파일과 결과를 <strong>보관하지 않습니다</strong> — 결과는 내려받고 {{ keep.downloadGraceMinutes }}분 뒤(내려받지 않아도 변환 완료 {{ keep.resultMinutes }}분 뒤) 지우니 바로 내려받으세요.</template>
+          <template v-else>서버의 원본·결과 파일은 운영자가 정리할 때까지 보관되며(기간 보장 없음) 결과 링크를 아는 사용자가 열 수 있습니다.</template>
+          지원하는 대화 호스트에서도 사용할 수 있습니다: <NuxtLink to="/ai">MCP Apps 연결 (베타)</NuxtLink>.</p>
       </header>
 
       <ol class="flow">
@@ -254,7 +266,7 @@ function drop(e: DragEvent) {
                 <button v-for="p in priorities" :key="p.id" type="button" role="radio" :aria-checked="priority === p.id" :title="p.text" :disabled="sent !== null" @click="priority = p.id">{{ p.name }}</button>
               </div>
             </div>
-            <div class="field">
+            <div v-if="serviceOn" class="field">
               <span class="small">제공 방식</span>
               <div class="ways" role="radiogroup" aria-label="제공 방식">
                 <button v-for="d in deliveries" :key="d.id" type="button" role="radio" class="fmt" :aria-checked="delivery === d.id" :disabled="sent !== null" @click="delivery = d.id">

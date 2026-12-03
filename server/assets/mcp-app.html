@@ -221,16 +221,17 @@
       tell(`사용자가 화면에서 조건 변경: ${intentLine()}`)
       change()
     }
-    const ways = service.deliveries?.length ? service.deliveries : [
+    // 서비스를 제공하지 않는 서버(공개 배포)는 파일 방식만 → 제공 방식 선택을 숨긴다
+    const ways = (service.deliveries?.length ? service.deliveries : [
       { id: 'file', title: '실제 웹 프로젝트에서 사용할 수 있는 공간데이터 파일 생성', text: '변환된 결과 파일을 다운로드하고 자신의 웹 서버 또는 애플리케이션에서 사용할 수 있습니다.' },
       { id: 'service', title: '48시간 임시 공간 서비스 — 실제 조회·연동 테스트', text: 'WMS·WFS 등 공간 서비스의 실제 응답과 웹 지도 연동을 확인하는 용도입니다. 발행 완료 후 48시간이 지나면 자동 만료됩니다.' },
-    ]
+    ]).filter(w => w.id !== 'service' || service.enabled)
     const byViewer = rec?.byViewer
     const kinds = rec ? ['auto', ...new Set(rec.candidates.flatMap(c => [c.primary, ...c.extras].filter(Boolean).map(o => o.kind)))] : Object.keys(KINDS).filter(k => k !== 'wms')
     return [
       seg('대상 웹 지도 라이브러리', VIEWERS, intent.viewer, v => set('viewer', v), v => (byViewer && v !== 'auto' && !byViewer.find(b => b.viewer === v)?.method ? '미지원' : null)),
       seg('목적', PRIORITIES, intent.priority, v => set('priority', v)),
-      h('div', { class: 'field' }, h('span', {}, '제공 방식'),
+      ways.length > 1 && h('div', { class: 'field' }, h('span', {}, '제공 방식'),
         h('div', { class: 'cards', role: 'radiogroup', 'aria-label': '제공 방식' }, ways.map(w =>
           h('button', { class: 'card', type: 'button', role: 'radio', 'aria-checked': String(w.id === intent.delivery), onclick: () => set('delivery', w.id) },
             h('strong', {}, w.title),
@@ -522,6 +523,7 @@
         h('div', { class: 'row' }, linkBtn('지도 크게 보기', s.view), copyBtn('지도 주소 복사', s.view)),
       ],
       extras.length && h('details', {}, h('summary', {}, `추가 결과물 ${extras.length}개`), extras.map(o => outputBox(o, false))),
+      s.expiresAt && h('p', { class: 'small warn' }, `서버에 보관하지 않음 · ${new Date(s.expiresAt).toLocaleTimeString()}에 지움 — 결과를 바로 내려받으세요`),
       h('p', { class: 'small muted' }, s.retention ?? ''),
       s.engine && engineCard(s.job),
       h('div', { class: 'row' }, againBtn(s), s.delivery === 'service' && againBtn(s, '파일로 다시 변환', { delivery: 'file' }), newFileBtn()))

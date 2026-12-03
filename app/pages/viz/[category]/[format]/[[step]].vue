@@ -59,7 +59,7 @@ const mine = computed(() => !!jobId.value)
 // ?embed=1: 다른 화면 안에 넣어 보일 때(MCP App 결과 지도) 위쪽 단계 막대를 숨긴다
 const embed = computed(() => mounted.value && route.query.embed === '1')
 
-type JobState = { job: Job; report: Report | null; live: string; now: number }
+type JobState = { job: Job; report: Report | null; live: string; now: number; deleteAt?: string | null }
 
 const job = ref<JobState | null>(null)
 const jobError = ref('')
@@ -141,6 +141,17 @@ const sites = computed(() => viewers.filter(v => {
   return !!o && !o.path.startsWith('/')
 }))
 
+// 공개 배포: 원본·결과를 서버에서 지우는 시각 (내려받기를 마치면 앞당겨짐 → 내려받기를 누른 뒤 다시 물어본다)
+const removal = computed(() => {
+  const at = job.value?.deleteAt
+
+  return at ? new Date(at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : null
+})
+
+function refreshSoon() {
+  setTimeout(() => { void poll() }, 4000)
+}
+
 const service = computed(() => {
   const s = job.value?.job.service
 
@@ -172,11 +183,12 @@ useHead(() => ({ title: `${spec.extensions[0]} ${spec.name} · ${flow[at.value]!
     <template v-else-if="step === 'view'">
       <section v-if="!embed && mine && mapReady && job?.job.recipe" class="job-results" aria-label="내 파일 결과 내려받기">
         <strong>변환 결과</strong>
+        <span v-if="removal" class="small keep" title="이 서버는 업로드 원본과 결과를 보관하지 않습니다">서버에 보관하지 않음 · {{ removal }}에 지움 — 바로 내려받으세요</span>
         <span v-if="service" class="small" :class="{ gone: !service.live }">{{ service.live ? `임시 서비스 · 만료 ${service.expires} (남은 ${service.hours}시간 ${service.minutes}분)` : `임시 서비스 이용 기간 종료 (${service.state}) — 서비스 URL 이용 불가` }}</span>
-        <a v-for="output in downloads" :key="output.id" class="btn" :href="`/api/jobs/${job.job.id}/download/${encodeURIComponent(output.id)}`" download>{{ output.label }} 내려받기</a>
+        <a v-for="output in downloads" :key="output.id" class="btn" :href="`/api/jobs/${job.job.id}/download/${encodeURIComponent(output.id)}`" download @click="refreshSoon">{{ output.label }} 내려받기</a>
         <span v-if="sites.length" class="sites" :class="{ first: job.job.intent?.form === 'html' }" title="결과 + 지도 페이지(index.html) + 라이브러리를 한 폴더 zip으로. 정적 호스팅에 올리면 그대로 열림">
           <span class="small">HTML 지도</span>
-          <a v-for="v in sites" :key="v.id" class="btn" :href="`/api/jobs/${job.job.id}/site?viewer=${v.id}`" download>{{ v.name }}</a>
+          <a v-for="v in sites" :key="v.id" class="btn" :href="`/api/jobs/${job.job.id}/site?viewer=${v.id}`" download @click="refreshSoon">{{ v.name }}</a>
         </span>
         <NuxtLink to="/viz/upload" class="btn">다른 파일 올리기</NuxtLink>
       </section>
@@ -233,6 +245,7 @@ useHead(() => ({ title: `${spec.extensions[0]} ${spec.name} · ${flow[at.value]!
 .job-results { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px var(--gutter); background: var(--surface); border-bottom: 1px solid var(--rule); }
 .job-results .btn { text-decoration: none; }
 .job-results .gone { color: #B42318; }
+.job-results .keep { color: #8A5300; }
 .job-results .sites { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .job-results .sites.first { order: -1; }
 .pre-pick { display: grid; gap: 8px; justify-items: start; margin-bottom: 28px; }

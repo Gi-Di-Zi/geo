@@ -23,6 +23,8 @@ export default defineEventHandler(async event => {
 
   const dir = jobDir(getRouterParam(event, 'id'))
   const job: Job | null = await readFile(join(dir, 'job.json'), 'utf8').then(JSON.parse, () => null)
+
+  if (!job) missingJob()
   const o = job?.state === 'done' ? job.recipe?.outputs.find(x => x.id === getRouterParam(event, 'output')) : undefined
 
   if (!job || !o || o.path.startsWith('/svc/')) throw createError({ statusCode: 404, statusMessage: '내려받을 결과 없음' })
@@ -39,7 +41,7 @@ export default defineEventHandler(async event => {
   if (!zip) {
     setResponseHeader(event, 'content-length', statSync(target).size)
 
-    return sendStream(event, createReadStream(target))
+    return downloadStream(event, dir, createReadStream(target))
   }
 
   // 타일 수가 많아도(ZIP64) 메모리에 모으지 않고 흘려 보낸다
@@ -48,5 +50,5 @@ export default defineEventHandler(async event => {
   a.directory(target, basename(target))
   void a.finalize()
 
-  return sendStream(event, a)
+  return downloadStream(event, dir, a)
 })

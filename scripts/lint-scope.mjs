@@ -31,6 +31,8 @@ const files = [
   'server/utils/bundle-check.ts',
   'server/routes/svc/[...path].ts',
   'server/plugins/service-sweep.ts',
+  'server/plugins/ephemeral-sweep.ts',
+  'server/utils/ephemeral.ts',
   'server/api/jobs/capabilities.get.ts',
   'app/pages/ai.vue',
   'app/pages/viz/upload.vue',

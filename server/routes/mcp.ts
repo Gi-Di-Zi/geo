@@ -22,7 +22,7 @@ MCP Apps 연동은 베타 기능이다. 대화 안 앱 화면과 내려받기 �
 앱 화면이 없는 클라이언트: 파일의 stage(또는 이전 작업 id)로 geo_identify → geo_recommend → geo_convert(method 생략 = 추천) → geo_status.
 조건을 모르면 묻지 말고 생략해도 된다(viewer 생략 = 뷰어별 후보 제시, priority 기본 balanced). 결과 형식만 말했으면 outputKind만 넘긴다.
 제공 방식: file(기본) = 사용자의 웹 프로젝트에 가져가 쓰는 완성형 결과 파일(내려받기·적용 코드). 바로 열리는 지도 페이지를 원하면 form=html(결과 + index.html + 라이브러리 한 폴더 zip). service = ${SERVICE_HOURS}시간 임시 공간 서비스(WMS·WFS 등 실제 응답·연동 확인용, 발행 완료 후 ${SERVICE_HOURS}시간 뒤 자동 만료). 공개 서버는 service를 제공하지 않으며 이때 file로 바꾸지 말고 이유를 전한다.
-채팅 첨부 파일을 자동으로 읽지 않으며 URL 가져오기·서버 로컬 경로는 제공하지 않는다. 최대 200MB, 한 번에 한 변환. 서버의 원본·결과 파일은 운영자가 정리할 때까지 보관(기간 보장 없음), 결과 링크를 아는 사용자가 열 수 있다.
+채팅 첨부 파일을 자동으로 읽지 않으며 URL 가져오기·서버 로컬 경로는 제공하지 않는다. 최대 200MB, 한 번에 한 변환. ${fileRetention()}. 결과 링크를 아는 사용자가 열 수 있다.
 MCP Apps를 지원하지 않는 클라이언트는 웹 업로드 화면과 도구 결과의 view 주소를 이용한다.
 국내 주소·코드(PNU·법정동코드·행정동코드·지번주소·도로명주소·좌표)는 geo_link_resolve에 줄 단위 text와 options={target:"all"}을 넘겨 주소·PNU·단계 코드·행정동·위치·우편번호를 한 번에 받는다(한 번에 20줄, 좌표는 inputType:"location"). 후보가 여럿이면 임의로 고르지 말고 사용자에게 보여 준다.`
 
@@ -156,6 +156,7 @@ function statusText(s: Awaited<ReturnType<typeof jobInfo>>) {
     ...s.limits.map(x => `주의: ${x}`),
     '브라우저 렌더링은 서버가 검증하지 않음 → 지도 화면에서 확인',
     s.retention,
+    s.expiresAt ? `서버에서 지우는 시각: ${s.expiresAt} (UTC) — 사용자에게 결과를 바로 내려받으라고 알린다. 지운 뒤에는 이 작업 id로 다시 변환할 수 없음` : '',
     `다른 조건·방식으로 다시: geo_convert({ stage: "${s.job}", format, method?, viewer?, priority? })`,
     s.engine ? `엔진(Unreal) 실시간 보기: geo_engine({ job: "${s.job}" })` : '',
   )

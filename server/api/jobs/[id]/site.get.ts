@@ -27,6 +27,8 @@ export default defineEventHandler(async event => {
   const id = getRouterParam(event, 'id')
   const job: Job | null = await readFile(join(jobDir(id), 'job.json'), 'utf8').then(JSON.parse, () => null)
   const viewer = viewers.find(v => v.id === (getQuery(event).viewer || job?.intent?.viewer))
+
+  if (!job) missingJob()
   const o = job?.state === 'done' && viewer ? viewerOutput(job, viewer.id) : undefined
 
   if (!job || !viewer || !o) throw createError({ statusCode: 404, statusMessage: '이 뷰어로 그리는 결과 없음' })
@@ -72,5 +74,5 @@ export default defineEventHandler(async event => {
 
   void a.finalize()
 
-  return sendStream(event, a)
+  return downloadStream(event, jobDir(id), a)
 })

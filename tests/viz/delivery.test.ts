@@ -17,6 +17,9 @@ import { once } from 'node:events'
 import { posix } from 'node:path'
 import archiver from 'archiver'
 import { standaloneArchiveFolder } from '../../server/utils/standalone-archive.ts'
+import { DOWNLOAD_GRACE_MINUTES, ephemeralExpiry, markDownloaded, RESULT_MINUTES, STAGE_MINUTES, sweepEphemeral } from '../../server/utils/ephemeral.ts'
+import { existsSync } from 'node:fs'
+import { utimes } from 'node:fs/promises'
 
 const HOUR = 3600_000
 const T0 = Date.parse('2026-11-02T00:00:00Z')
@@ -319,4 +322,78 @@ test('Coolify 설정 경로만 release로 전환하며 데이터·키 bind와 we
   assert.equal(compose.services.web.mem_limit, '64m')
   assert.equal(compose.services.web.pids_limit, 64)
   assert.deepEqual(Object.keys(compose.services).sort(), ['app', 'web'])
+})
+
+// 공개 배포 업로드는 서버에 남기지 않는다: 내려받은 뒤 짧게, 안 받아도 일정 시간 뒤 원본·결과를 작업 폴더째 지운다 (시계 주입, 임시 폴더)
+const MIN = 60_000
+const JOB_A = '00000000-0000-4000-8000-00000000000a'
+const JOB_B = '00000000-0000-4000-8000-00000000000b'
+const JOB_C = '00000000-0000-4000-8000-00000000000c'
+const JOB_D = '00000000-0000-4000-8000-00000000000d'
+
+async function fakeJob(jobs: string, id: string, job: Partial<Job>, finished: number) {
+  const dir = join(jobs, id)
+
+  await mkdir(join(dir, 'raw'), { recursive: true })
+  await writeFile(join(dir, 'raw', 'input.csv'), 'x,y\n1,2\n')
+  await writeFile(join(dir, 'job.json'), JSON.stringify({ id, format: 'attribute/csv', name: 'a.csv', bytes: 8, state: 'done', createdAt: new Date(finished).toISOString(), ...job }))
+  await utimes(join(dir, 'job.json'), finished / 1000, finished / 1000)
+
+  return dir
+}
+
+test('공개 업로드: 내려받지 않은 결과는 완료 뒤 정한 시간에, 내려받은 결과는 유예 뒤 원본째 지운다', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'geo-ephemeral-'))
+  const jobs = join(root, 'jobs')
+  const stage = join(root, 'stage')
+
+  try {
+    const a = await fakeJob(jobs, JOB_A, { ephemeral: true }, T0)
+    const b = await fakeJob(jobs, JOB_B, { ephemeral: true }, T0)
+    await fakeJob(jobs, JOB_C, { ephemeral: true, state: 'running' }, T0 - 600 * MIN)
+    await fakeJob(jobs, JOB_D, {}, T0 - 600 * MIN)
+
+    assert.equal(await ephemeralExpiry(a, JSON.parse(await readFile(join(a, 'job.json'), 'utf8'))), T0 + RESULT_MINUTES * MIN)
+    await markDownloaded(b, T0 + 2 * MIN)
+    await markDownloaded(b, T0 + 9 * MIN) // 처음 내려받은 시각만 센다
+    assert.equal(await ephemeralExpiry(b, JSON.parse(await readFile(join(b, 'job.json'), 'utf8'))), T0 + (2 + DOWNLOAD_GRACE_MINUTES) * MIN)
+
+    assert.deepEqual(await sweepEphemeral(jobs, stage, T0 + 5 * MIN), { jobs: [], staged: [] })
+    assert.deepEqual((await sweepEphemeral(jobs, stage, T0 + (2 + DOWNLOAD_GRACE_MINUTES) * MIN)).jobs, [JOB_B])
+    assert.ok(existsSync(a) && !existsSync(b))
+    assert.deepEqual((await sweepEphemeral(jobs, stage, T0 + RESULT_MINUTES * MIN)).jobs, [JOB_A])
+    assert.ok(!existsSync(a))
+    // 실행 중 작업과 임시 표시가 없는 예전 작업은 오래돼도 남긴다
+    assert.deepEqual((await sweepEphemeral(jobs, stage, T0 + 10_000 * MIN)).jobs, [])
+    assert.ok(existsSync(join(jobs, JOB_C, 'raw', 'input.csv')) && existsSync(join(jobs, JOB_D, 'raw', 'input.csv')))
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('공개 업로드: 변환을 시작하지 않은 업로드 대기 파일과 조각은 정한 시간 뒤 지우고, 폴더가 없으면 만들지 않는다', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'geo-ephemeral-'))
+  const stage = join(root, 'stage')
+
+  try {
+    assert.deepEqual(await sweepEphemeral(join(root, 'jobs'), stage, T0), { jobs: [], staged: [] })
+    assert.ok(!existsSync(stage) && !existsSync(join(root, 'jobs')))
+
+    await mkdir(join(stage, JOB_A), { recursive: true })
+    await mkdir(join(stage, JOB_B), { recursive: true })
+    await mkdir(join(stage, '_parts'), { recursive: true })
+    await mkdir(join(stage, 'keep-me'), { recursive: true })
+    await writeFile(join(stage, '_parts', JOB_C), 'part')
+    await utimes(join(stage, JOB_A), T0 / 1000, T0 / 1000)
+    await utimes(join(stage, JOB_B), (T0 + 20 * MIN) / 1000, (T0 + 20 * MIN) / 1000)
+    await utimes(join(stage, '_parts', JOB_C), T0 / 1000, T0 / 1000)
+    await utimes(join(stage, 'keep-me'), T0 / 1000, T0 / 1000)
+
+    const swept = await sweepEphemeral(join(root, 'jobs'), stage, T0 + STAGE_MINUTES * MIN)
+
+    assert.deepEqual(swept.staged.sort(), [`_parts/${JOB_C}`, JOB_A].sort())
+    assert.ok(existsSync(join(stage, JOB_B)) && existsSync(join(stage, 'keep-me')))
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })

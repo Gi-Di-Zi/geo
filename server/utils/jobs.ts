@@ -2,8 +2,8 @@
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, openAsBlob } from 'node:fs'
-import { copyFile, mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve, sep } from 'node:path'
 import { downloadOf } from '#shared/catalog/delivery'
 import { recommend, SERVICE_OFF, viewerName, type Intent } from '#shared/recommend'
 import { sniff } from '#shared/sniff'
@@ -13,6 +13,7 @@ import { engineOutput, kindLabels, viewers } from '#shared/viewers'
 import { MAX_UPLOAD_BYTES, publishesService, SERVICE_HOURS } from '#shared/conversion'
 import type { BundleCheck } from './bundle-check'
 import { assertUploadSpace, uploadDataRoot } from './upload-storage'
+import { EPHEMERAL_RETENTION, ephemeralExpiry, ephemeralUploads } from './ephemeral'
 
 export const JOBS_DIR = resolve(process.env.GEO_JOBS_DIR || join(uploadDataRoot(), 'jobs'))
 
@@ -26,6 +27,11 @@ export function jobDir(id: string | undefined) {
   }
 
   return join(JOBS_DIR, id)
+}
+
+/** 작업 폴더가 없을 때: 공개 배포는 결과를 보관하지 않으므로 지운 작업일 수 있다 */
+export function missingJob(): never {
+  throw createError({ statusCode: 404, statusMessage: ephemeralUploads() ? '없는 작업 — 이 서버는 결과를 보관하지 않아 내려받은 뒤 곧 지웁니다. 파일을 다시 올려 변환하세요.' : '없는 작업' })
 }
 
 // 요청이 파일을 저장하는 동안에도 같은 작업자에서 동시 입장을 막는다.
@@ -89,11 +95,12 @@ async function launch(dir: string) {
 /** 이 실행 환경이 업로드 작업의 공간 서비스 발행(48시간 임시)을 허용하는지. 공개 배포(GEO_PUBLIC_CONVERSIONS=1)는 파일만 */
 export const serviceEnabled = () => process.env.GEO_PUBLIC_CONVERSIONS !== '1'
 
-/** 서버에 저장된 원본·결과 파일의 보관 (서비스 48시간과 별개) */
-export const FILE_RETENTION = '서버의 원본·결과 파일과 내려받기 URL은 운영자가 정리할 때까지 보관 (보관 기간 보장 없음). 내려받은 파일은 서버·서비스 만료와 무관하게 계속 사용 가능'
+/** 서버에 저장된 원본·결과 파일의 보관 (서비스 48시간과 별개). 공개 배포는 보관하지 않는다 */
+const KEPT_RETENTION = '서버의 원본·결과 파일과 내려받기 URL은 운영자가 정리할 때까지 보관 (보관 기간 보장 없음). 내려받은 파일은 서버·서비스 만료와 무관하게 계속 사용 가능'
+export const fileRetention = () => (ephemeralUploads() ? EPHEMERAL_RETENTION : KEPT_RETENTION)
 
 /**
- * 올린 원본을 보존하고 검증된 업로드 레시피만 전용 작업자에 전달한다. 자동 삭제하지 않는다.
+ * 올린 원본을 작업 폴더에 두고 검증된 업로드 레시피만 전용 작업자에 전달한다. 로컬 실행은 자동 삭제하지 않고, 공개 배포는 내려받은 뒤·시간이 지나면 지운다.
  * 요청이 보낸 판별·추천은 믿지 않는다: 서버에서 다시 판별(형식 후보·좌표계·막힘)하고 추천을 계산해 방식·뷰어·결과 형식·제공 방식 조건을 확인한다.
  * method 생략 = 추천 방식
  */
@@ -174,8 +181,15 @@ export async function startJob(o: { format: string; name: string; ext: string; d
     const job: Job = { id, format: o.format, name: o.name.slice(0, 200), bytes, state: 'running', createdAt: new Date().toISOString(), method: recipe.id, intent: kept }
 
     if (srs) job.srs = srs
+
+    if (ephemeralUploads()) job.ephemeral = true
     await writeFile(join(dir, 'job.json'), JSON.stringify(job, null, 2))
     await launch(dir)
+
+    // 공개 배포: 작업 폴더로 옮겨 담았으니 업로드 대기 사본은 바로 지운다 (이전 작업의 원본은 건드리지 않음)
+    const stageRoot = join(uploadDataRoot(), 'stage') + sep
+
+    if (ephemeralUploads() && o.file && o.file.startsWith(stageRoot)) await rm(dirname(o.file), { recursive: true, force: true })
 
     return id
   } catch (error) {
@@ -203,8 +217,9 @@ export function viewerOutput(job: Job, viewer: ViewerId): Output | undefined {
 export async function jobInfo(id: string, origin: string, now = Date.now()) {
   const dir = jobDir(id)
 
-  if (!existsSync(join(dir, 'job.json'))) throw createError({ statusCode: 404, statusMessage: '없는 작업' })
+  if (!existsSync(join(dir, 'job.json'))) missingJob()
   const job: Job = JSON.parse(await readFile(join(dir, 'job.json'), 'utf8'))
+  const deleteAt = await ephemeralExpiry(dir, job)
   const reportFile = join(dir, 'upload', 'report.json')
   const report: Report | null = existsSync(reportFile) ? await readFile(reportFile, 'utf8').then(JSON.parse).catch(() => null) : null
   const spec = uploadFormats.find(f => `${f.category}/${f.id}` === job.format)
@@ -282,10 +297,10 @@ export async function jobInfo(id: string, origin: string, now = Date.now()) {
     view: `${origin}/viz/${job.format}/view?job=${id}${viewer ? `&viewer=${viewer}` : ''}`,
     /** 엔진(Unreal) 실시간 보기 가능: 3D Tiles·지형 결과 (geo_engine) */
     engine: process.env.GEO_ENGINE_ENABLED === '1' && job.state === 'done' && !!job.recipe && !!engineOutput(job.recipe),
-    /** 결과 파일에는 자동 삭제 시각이 없다 (서비스 만료와 별개) */
-    expiresAt: null,
-    retained: true,
-    retention: FILE_RETENTION,
+    /** 공개 배포: 원본·결과를 서버에서 지우는 시각 (내려받기를 마치면 앞당겨짐). 로컬 실행은 null = 보관 */
+    expiresAt: deleteAt === null ? null : new Date(deleteAt).toISOString(),
+    retained: !job.ephemeral,
+    retention: job.ephemeral ? EPHEMERAL_RETENTION : fileRetention(),
     /** 서비스 방식: 발행 완료 후 48시간. 만료 뒤 서비스 주소는 410 */
     service: s ? {
       id: s.layer, layer: s.layer, status: state, hours: SERVICE_HOURS, publishedAt: s.publishedAt ?? null, expiresAt: s.expiresAt ?? null,
