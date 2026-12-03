@@ -183,8 +183,14 @@
     }
     return open(o.download, btn)
   }
-  /** 모델에게 알리기 (다음 대화 턴에 전달됨, 응답을 바로 만들지는 않음) */
-  const tell = text => app.updateModelContext({ content: [{ type: 'text', text }] }).catch(() => {})
+  /** 모델에게 알리기 (다음 대화 턴에 전달됨, 응답을 바로 만들지는 않음). 호스트는 마지막 알림만 넘기므로 매번 지금까지의 화면 상태를 함께 보낸다 */
+  const known = {}
+  const tell = (text, patch = {}) => {
+    Object.assign(known, patch)
+    const state = [known.file && `파일 ${known.file}`, known.stage && `stage=${known.stage}`, known.format && `형식 ${known.format}`,
+      known.method && `방식 ${known.method}`, known.job && `작업 ${known.job}`, `조건 ${intentLine()}`].filter(Boolean).join(' · ')
+    return app.updateModelContext({ content: [{ type: 'text', text: `${text}\n지금까지 화면 상태: ${state}` }] }).catch(() => {})
+  }
   async function tool(name, args) {
     const r = await app.callServerTool({ name, arguments: args })
     if (r.isError) throw new Error(r.content?.[0]?.text ?? '도구 오류')
@@ -272,7 +278,7 @@
         r = await chunks(file, progress)
       }
       chooseView(r)
-      tell(`사용자가 업로드 화면에 ${r.name}을(를) 올림. 판별: ${r.formats[0] ? `${r.formats[0].id} (${r.formats[0].name})` : `받을 수 없음 — ${r.note}`}. stage=${r.stage}. 조건: ${intentLine()}`)
+      tell(`사용자가 업로드 화면에 ${r.name}을(를) 올림. 판별: ${r.formats[0] ? `${r.formats[0].id} (${r.formats[0].name})` : `받을 수 없음 — ${r.note}`}. stage=${r.stage}. 조건: ${intentLine()}`, { file: r.name, stage: r.stage, format: r.formats[0]?.id, method: undefined, job: undefined })
     } catch (e) { uploadView(e.message) }
   }
 
@@ -415,7 +421,7 @@
       h('div', { class: 'cards', role: 'radiogroup', 'aria-label': '변환 방식' }, rec.candidates.map(c =>
         h('button', { class: 'card', type: 'button', role: 'radio', 'aria-checked': String(c.method === method), disabled: c.fit === 'unsupported', onclick: () => {
           method = c.method; picked = true
-          tell(`사용자가 고급 설정에서 방식 변경: ${c.title} (${c.method})${c.method !== rec.recommended?.method ? ' — 추천과 다른 방식' : ''}`)
+          tell(`사용자가 고급 설정에서 방식 변경: ${c.title} (${c.method})${c.method !== rec.recommended?.method ? ' — 추천과 다른 방식' : ''}`, { method: c.method })
           drawChoose()
         } },
           h('span', { class: 'row' }, h('span', { class: `badge ${c.fit}` }, FIT[c.fit]), h('span', { class: 'tag' }, `${c.method} · ${c.way === 'service' ? '서비스' : '파일'} · 단계 ${c.steps}`)),
@@ -432,7 +438,7 @@
     error.textContent = ''
     try {
       const s = await tool('geo_convert', { stage: found.stage, format: fmt.id, method, ...(found.srs && { srs }), ...intent })
-      tell(`사용자가 화면에서 변환 시작: ${s.format} · ${s.method?.title} (작업 ${s.job}) · ${intentLine()}${picked && method !== rec?.recommended?.method ? ' · 추천과 다른 방식 직접 선택' : ''}. 진행·결과는 geo_status로 확인 가능.`)
+      tell(`사용자가 화면에서 변환 시작: ${s.format} · ${s.method?.title} (작업 ${s.job}) · ${intentLine()}${picked && method !== rec?.recommended?.method ? ' · 추천과 다른 방식 직접 선택' : ''}. 진행·결과는 geo_status로 확인 가능.`, { job: s.job, format: s.format, method: s.method?.id })
       progressView(s)
     } catch (e) { error.textContent = e.message; button.disabled = false }
   }

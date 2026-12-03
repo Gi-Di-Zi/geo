@@ -82,7 +82,7 @@ def wgs84(layer):
 
 def resolve(server, values, input_type='auto', lookups=True, report=lambda text, percent=None: None, canceled=lambda: False, details=True):
     """값 목록 → {값: 결과 행}. 외부 조회(위치·우편번호·도로명주소)를 하면 20줄씩, 끄면 200줄씩. details = 필지·건물·토지 속성도.
-    하루 한도(429)면 그때까지의 결과를 돌려준다"""
+    한도(429)·연결 오류로 멈추면 그때까지의 결과와 중단 이유를 돌려준다 (하나도 못 받은 다른 오류는 그대로 올림)"""
     server = server.rstrip('/')
     unique = list(dict.fromkeys(v for v in values if v))
     size = 20 if lookups else 200
@@ -97,10 +97,11 @@ def resolve(server, values, input_type='auto', lookups=True, report=lambda text,
         try:
             batch = post_json(f'{server}/api/link/resolve', body)
         except ServerError as error:
-            if '429' in str(error):
-                stopped = str(error)
-                break
-            raise
+            # 한도(429)든 다른 오류든 이미 받은 결과는 버리지 않는다 (하루 한도는 이미 차감됨). 아무것도 못 받았으면 오류 그대로
+            if not results and error.status != 429:
+                raise
+            stopped = str(error)
+            break
         for value, row in zip(part, batch['rows']):
             results[value] = row
     return results, stopped
