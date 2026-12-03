@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { engine, kindLabels, viewerKinds, viewers } from '#shared/viewers'
+import { engine, engineShown, kindLabels, viewerKinds, viewers } from '#shared/viewers'
 
 const statusLabels = { active: '사용 중', stale: '업데이트 중단', dead: '개발 종료' }
 const filter = ref<string>('')
 const groups = computed(() => toolTypes.filter(t => !filter.value || t.id === filter.value)
   .map(t => ({ ...t, items: tools.filter(x => x.type === t.id) })))
-useHead({ title: '뷰어와 변환 도구 | 공간 데이터 시각화' })
+useHead({ title: '뷰어와 변환 도구 · 공간 데이터 시각화' })
 </script>
 
 <template>
@@ -16,14 +16,14 @@ useHead({ title: '뷰어와 변환 도구 | 공간 데이터 시각화' })
 
       <section id="viewers" class="block" aria-labelledby="viewers-title">
         <h2 id="viewers-title">렌더러</h2>
-        <p class="muted">시각화·렌더링 단계. 같은 결과물을 웹 렌더러 4개에서 나란히 비교, 3D 결과는 엔진에서도 확인.</p>
+        <p class="muted">시각화·렌더링 단계. 같은 결과물을 웹 렌더러 4개에서 나란히 비교.{{ engineShown ? ' 3D 결과는 엔진에서도 확인.' : '' }}</p>
         <ul class="viewers">
           <li v-for="v in viewers" :key="v.id" class="viewer">
             <p><strong>{{ v.name }}</strong> <span class="chip">{{ v.dims }}</span></p>
             <p class="muted small">{{ v.summary }}</p>
             <p class="kinds small"><span v-for="k in viewerKinds[v.id]" :key="k">{{ kindLabels[k] }}</span></p>
           </li>
-          <li class="viewer engine">
+          <li v-if="engineShown" class="viewer engine">
             <p><strong>{{ engine.name }}</strong> <span class="chip">{{ engine.dims }} · 수동 확인</span></p>
             <p class="muted small">{{ engine.summary }} 파이프라인이 언리얼로 렌더링해 스크린샷을 남김(npm run unreal). 실시간 보기는 Pixel Streaming(npm run unreal -- stream).</p>
             <p class="kinds small"><span v-for="k in engine.kinds" :key="k">{{ kindLabels[k] }}</span></p>

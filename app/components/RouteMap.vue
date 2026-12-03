@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { engine, kindLabels, viewers } from '#shared/viewers'
+import { engine, engineShown, kindLabels, viewers } from '#shared/viewers'
 import type { FormatSpec, Output, OutputKind, Recipe, ViewerId } from '#shared/types'
 
 // 홈 노선도. 데이터 유형 하나가 노선 하나이고, 그 유형의 확장자 중 하나라도 그릴 수 있는 뷰어로만 갈라져 간다.
@@ -19,7 +19,7 @@ const X0 = CONVERT.x, X1 = CONVERT.x + CONVERT.w
 const FX = X1 + 18 // 갈래가 합쳐진 뒤 뷰어로 퍼지기 시작하는 곳
 const TX = FX + 260
 const W = TX + 200
-const RENDER = { name: flow[3].name, x: TX - 20, w: W - 8 - (TX - 20), caption: '웹 렌더러 4종 · 엔진 (수동 확인)' }
+const RENDER = { name: flow[3].name, x: TX - 20, w: W - 8 - (TX - 20), caption: engineShown ? '웹 렌더러 4종 · 엔진 (수동 확인)' : '웹 렌더러 4종' }
 const TOP = 34
 const LANE = 20 // 변환 판 안 가지 간격
 const FLOW = 4.2 // 알갱이 하나가 노선 끝까지 가는 시간(초)
@@ -99,7 +99,7 @@ function lanes(list: FormatSpec[], category: string): LaneDef[] {
   let unreal: { parent: number; at: number } | undefined
   if (files.length) {
     const kinds = kindOrder.filter(k => files.some(r => r.outputs.some(o => o.kind === k)))
-    const eng = ENGINE_SKIP.includes(category) ? [] : kinds.filter(k => engine.kinds.includes(k))
+    const eng = !engineShown || ENGINE_SKIP.includes(category) ? [] : kinds.filter(k => engine.kinds.includes(k))
     const web = kinds.filter(k => !eng.includes(k))
     const file = { label: '파일', title: '파일로 구워 정적 호스팅 (서버 없음)', style: 'ghost' as const, w: width('파일') }
     const at = (ks: OutputKind[], y: number) => chips(kindItems(ks), { left: KX }, y, R - KX)
@@ -179,8 +179,9 @@ const rows = categories.map(c => {
 })
 const BOTTOM = top
 const H = BOTTOM + 52
-// 렌더러 자리 5칸(웹 4 + 엔진 1)을 노선 묶음 가운데에 맞춘다
-const termY = (j: number) => (rows[0]!.y + rows.at(-1)!.y) / 2 - 160 + j * 80
+// 렌더러 자리(웹 4, 엔진을 보이면 + 1)를 노선 묶음 가운데에 맞춘다
+const SLOTS = viewers.length + (engineShown ? 1 : 0)
+const termY = (j: number) => (rows[0]!.y + rows.at(-1)!.y) / 2 - (SLOTS - 1) * 40 + j * 80
 const ENGINE_Y = termY(viewers.length)
 const engineCats = rows.filter(r => r.ls.some(l => l.engine)).map(r => r.c)
 
@@ -234,7 +235,7 @@ const dim = (id: string) => ({ dim: !!hot.value && hot.value !== id })
     </label>
   <div class="route-map-scroll" tabindex="0" role="region" aria-label="데이터 처리 흐름도">
   <svg class="route-map" :viewBox="`0 0 ${W} ${H}`" role="img" aria-labelledby="map-title">
-    <title id="map-title">데이터 유형 {{ categories.length }}개가 수집(확장자 수), 전처리(정리 작업), 웹 형태 변환(파일, 또는 저장 형태 › 서버 › 서비스)을 지나 시각화·렌더링(웹 렌더러 4종, 엔진 Cesium for Unreal)으로 갈라지는 노선도</title>
+    <title id="map-title">데이터 유형 {{ categories.length }}개가 수집(확장자 수), 전처리(정리 작업), 웹 형태 변환(파일, 또는 저장 형태 › 서버 › 서비스)을 지나 시각화·렌더링(웹 렌더러 4종{{ engineShown ? ', 엔진 Cesium for Unreal' : '' }})으로 갈라지는 노선도</title>
     <!-- 과정 판: 노선이 가로지르도록 맨 먼저 그린다 -->
     <g v-for="s in stations" :key="s.id">
       <rect :x="s.x" y="24" :width="s.w" :height="BOTTOM + 4 - 24" rx="12" class="panel" />
@@ -288,7 +289,7 @@ const dim = (id: string) => ({ dim: !!hot.value && hot.value !== id })
       <text :x="TX + 24" :y="termY(j) + 19" class="dims">{{ v.dims }}</text>
     </g>
     <!-- 엔진: 변환 판의 엔진 가지가 들어오는 역. 웹 밖이라 확인은 수동 -->
-    <g class="engine">
+    <g v-if="engineShown" class="engine">
       <title>{{ engine.summary }} 연결: {{ engineCats.map(c => c.name).join(', ') }}</title>
       <rect :x="TX - 2" :y="ENGINE_Y - 14" width="14" height="28" rx="7" class="station" />
       <text :x="TX + 24" :y="ENGINE_Y + 1" class="label">{{ engine.name }}</text>

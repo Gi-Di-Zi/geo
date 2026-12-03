@@ -1,5 +1,5 @@
 # QGIS 플러그인(qgis/) 흐름 시험: QGIS Python(화면 없음)으로 내보내기 → 실제 서버 변환 → 결과 레이어·브라우저로 보기, 주소·코드 변환(속성 표·직접 검색) → 원본 열·새 레이어·점·필지 레이어, 예시 데이터, 메뉴·오른쪽 패널.
-# 실제 변환 작업자가 있는 서버가 필요하다 (docs/ci-cd.md). 사용(Windows): "%PROGRAMFILES%\QGIS 3.44.9\bin\python-qgis-ltr.bat" tests/qgis/plugins_test.py qgis http://localhost:3000 <빈 폴더>
+# 실제 변환 작업자가 있는 서버가 필요하다 (docs/testing.md). 사용(Windows): "%PROGRAMFILES%\QGIS 3.44.9\bin\python-qgis-ltr.bat" tests/qgis/plugins_test.py qgis http://localhost:3000 <빈 폴더>
 import os
 import sys
 

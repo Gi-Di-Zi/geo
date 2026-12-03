@@ -17,7 +17,7 @@ const inViz = computed(() => route.path.startsWith('/viz'))
         </template>
         <LazyNoteRefs v-if="route.path === '/notes'" />
         <VisitAnalytics />
-        <p>만든 사람: Gi-Di-Zi · <a href="https://github.com/Gi-Di-Zi/geo">GitHub 저장소</a> · 코드 MIT</p>
+        <p>만든 사람: <a href="https://github.com/Gi-Di-Zi">Gi-Di-Zi</a> · <a href="https://github.com/Gi-Di-Zi/geo">GitHub 저장소</a> · 코드 MIT</p>
       </div>
     </footer>
   </div>

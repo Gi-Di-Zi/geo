@@ -1,24 +1,24 @@
 <script setup lang="ts">
-// 개념 정리노트(/notes) 푸터의 참고 자료: 링크를 누르면 팝업(popover — 바깥 누르기·Esc 닫기는 브라우저 몫). 내용은 면접 문서(interview.txt)의 소개·학습 순서·출처
+// 개념 정리노트(/notes) 푸터의 참고 자료: 링크를 누르면 팝업(popover — 바깥 누르기·Esc 닫기는 브라우저 몫). 내용은 개념 문서(concept-notes.txt)의 소개·학습 순서·출처
 </script>
 
 <template>
   <p>
     <button type="button" class="open" popovertarget="note-refs">참고 자료</button>
-    · 학습 순서 {{ interview.steps.length }}단계 · 자료 확인일 {{ interview.checked }}
+    · 학습 순서 {{ conceptNotes.steps.length }}단계 · 자료 확인일 {{ conceptNotes.checked }}
   </p>
   <div id="note-refs" popover class="refs" aria-labelledby="note-refs-h">
     <div class="top">
       <h2 id="note-refs-h">참고 자료</h2>
       <button type="button" class="btn" popovertarget="note-refs" popovertargetaction="hide">닫기</button>
     </div>
-    <p v-for="p in interview.intro" :key="p" class="intro">{{ p }}</p>
+    <p v-for="p in conceptNotes.intro" :key="p" class="intro">{{ p }}</p>
     <ol class="steps">
-      <li v-for="s in interview.steps" :key="s.title">
+      <li v-for="s in conceptNotes.steps" :key="s.title">
         <p><b>{{ s.title }}</b></p>
         <p class="intro">{{ s.text }}</p>
         <ul class="srcs">
-          <li v-for="r in s.refs" :key="r"><a :href="interview.sources.get(r)?.url" target="_blank" rel="noopener" :title="interview.sources.get(r)?.text">{{ r }} {{ interview.sources.get(r)?.title }}</a></li>
+          <li v-for="r in s.refs" :key="r"><a :href="conceptNotes.sources.get(r)?.url" target="_blank" rel="noopener" :title="conceptNotes.sources.get(r)?.text">{{ r }} {{ conceptNotes.sources.get(r)?.title }}</a></li>
         </ul>
         <p v-if="s.caution" class="caution">주의: {{ s.caution }}</p>
       </li>

@@ -1,11 +1,11 @@
 /**
  * 정리노트의 주제. 공통(좌표계·웹 지도 라이브러리), 벡터(공통·2D·2.5D·3D), 래스터(2D·2.5D), 혼합·기타 데이터 유형별.
  * 교과서 순서: 1 그게 뭔가(what, 차원별 dims) → 2 종류(kindsQ·terms, 그림 fig) → 3 차이(diffQ·table) → 4 이어지는 질문(follow).
- * 면접에 나온 주제(real: 면접 문서 Q 번호 / asked: 직접 받은 질문)는 목록에 ★중요 표시만.
- * 1·2단계 정의는 공식 문서·표준·기관 글을 기준으로 한 문장 정의 + 핵심 사실, 항목마다 출처(src). 출처 번호는 면접 문서의 출처 목록(S01…), 문서에 없는 것은 아래 extraSources(R01…)
- * 이어지는 질문(follow)은 블로그 면접 후기·실무 Q&A에서 찾은 것만, 항목마다 출처. 번호는 주제 안에서 1부터 (면접 문서의 Q 번호와 별개)
+ * 핵심 개념(real: 개념 문서 Q 번호 / asked: 문서에 없는 핵심 질문)은 목록에 ★중요 표시만.
+ * 1·2단계 정의는 공식 문서·표준·기관 글을 기준으로 한 문장 정의 + 핵심 사실, 항목마다 출처(src). 출처 번호는 개념 문서의 출처 목록(S01…), 문서에 없는 것은 아래 extraSources(R01…)
+ * 이어지는 질문(follow)은 블로그·실무 Q&A에서 찾은 것만, 항목마다 출처. 번호는 주제 안에서 1부터 (개념 문서의 Q 번호와 별개)
  */
-import type { InterviewSource } from '#shared/interview'
+import type { ConceptSource } from '#shared/concept-notes'
 import type { NoteTable } from '~/utils/notes'
 
 /** 종류 카드: 정의 한 문장 + 핵심 사실 + 출처 */
@@ -15,17 +15,17 @@ export type TopicTerm = { name: string; sub: string; dim?: string; def: string; 
 
 export type Dim = '2D' | '2.5D' | '3D'
 
-/** 이어지는 질문: 실제로 받았다는 후기(면접 후기)나 실무에서 부딪힌 문제(실무 함정). 출처 하나씩, 빼려면 배열에서 그 항목만 지운다 */
-export type FollowUp = { q: string; a: string; kind: '면접 후기' | '실무 함정'; src: { title: string; url: string } }
+/** 이어지는 질문: 자주 묻는 질문이나 실무에서 부딪힌 문제(실무 함정). 출처 하나씩, 빼려면 배열에서 그 항목만 지운다 */
+export type FollowUp = { q: string; a: string; kind: '자주 묻는 질문' | '실무 함정'; src: { title: string; url: string } }
 
 export type Topic = {
-  /** 주소 #id. 실제 질문이 면접 문서에 있으면 그 번호의 소문자(q001) */
+  /** 주소 #id. 핵심 개념이 개념 문서에 있으면 그 번호의 소문자(q001) */
   id: string
   /** notes.ts noteCats의 id (시각화 유형은 카탈로그 categories의 id) */
   cat: string
-  /** 중요 표시: 면접 문서(interview.txt)의 실제 질문 번호 */
+  /** 중요 표시: 개념 문서(concept-notes.txt)의 핵심 개념 번호 */
   real?: string
-  /** 중요 표시: 면접 문서에 없는 실제 질문 (직접 받은 것) */
+  /** 중요 표시: 개념 문서에 없는 핵심 질문 */
   asked?: string
   /** 1단계: 상위 개념 질문과 정의 */
   what: { q: string; def: string; facts: string[]; src: string[] }
@@ -57,8 +57,8 @@ export type Topic = {
   links?: { to: string; label: string }[]
 }
 
-/** 면접 문서 출처 목록에 없는 출처 */
-export const extraSources: InterviewSource[] = [
+/** 개념 문서 출처 목록에 없는 출처 */
+export const extraSources: ConceptSource[] = [
   { id: 'R01', title: 'PostGIS | 소개', meta: '공식 사이트', text: 'PostgreSQL에 공간 데이터 저장·인덱싱·질의 기능을 더하는 확장', url: 'https://postgis.net/' },
   { id: 'R02', title: 'Mapbox Vector Tile 명세 2.1', meta: '규격 원문', text: '파일 확장자·MIME·도형 명령·지그재그 인코딩', url: 'https://github.com/mapbox/vector-tile-spec/blob/master/2.1/README.md' },
   { id: 'R03', title: 'MapLibre Tile (MLT) 명세', meta: '규격 저장소', text: '열 지향 차세대 벡터 타일 형식', url: 'https://github.com/maplibre/maplibre-tile-spec' },

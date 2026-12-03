@@ -17,6 +17,8 @@
     "services": "docker compose up -d --wait",
     "check": "node scripts/check.ts",
     "thumbs": "node scripts/thumbs.ts",
+    "test": "node --test scripts/lint-scope.test.mjs tests/link/reference-updates.test.ts tests/link/reference-schedule.test.ts tests/link/core.test.ts tests/link/reference.test.ts tests/link/administrative.test.ts tests/link/location.test.ts tests/link/location-resolve.test.ts tests/link/all.test.ts tests/link/boundary.test.ts tests/link/files.test.ts tests/link/jobs.test.ts tests/link/chunks.test.ts tests/viz/recommend.test.ts tests/viz/delivery.test.ts tests/viz/visit-analytics.test.ts tests/notes/concept-notes.test.ts && python3 tests/viz/upload-runner.test.py",
+    "pretest": "npm run lint",
     "test:viz": "node --test tests/viz/portfolio.test.ts tests/viz/visit-analytics.test.ts",
     "link:reference": "node --env-file-if-exists=.env scripts/link-reference.ts",
     "link:administrative": "node --env-file-if-exists=.env scripts/link-administrative.ts",
@@ -45,7 +47,7 @@
     "pretest:reference-updates": "npm run lint",
     "pretest:link:unit": "npm run lint",
     "pretest:link": "npm run lint",
-    "test:notes": "node --test tests/notes/interview.test.ts",
+    "test:notes": "node --test tests/notes/concept-notes.test.ts",
     "pretest:notes": "npm run lint"
   },
   "dependencies": {

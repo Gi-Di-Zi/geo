@@ -3,7 +3,7 @@
 // 그림 좌표(why-data.json): 한국 윤곽 = 2D .fgb 샘플(countries.fgb)의 KOR, 점 = 버스정류장 원본 CSV에서 700행마다 1개 / 서울BIS 40개마다 1개
 import data from '~/assets/why-data.json'
 
-useHead({ title: '처음이라면 | 공간 데이터 시각화' })
+useHead({ title: '처음이라면 · 공간 데이터 시각화' })
 
 // 화면에 들어오면 한 번 재생. "다시 보기" = key를 바꿔 그림을 새로 그림 → CSS 애니메이션이 처음부터
 const runs = reactive<Record<string, number>>({})
@@ -283,7 +283,7 @@ const cloud = (() => {
           <li><b>수집</b><span>공개된 원본 받기. 이 사이트는 확장자마다 실제 기관 원본.</span></li>
           <li><b>전처리</b><span>위치 기준·글자 맞추기, 필요한 범위만, 잘못된 값 빼기.</span></li>
           <li><b>웹 형태 변환</b><span>웹이 읽는 형식으로, 보이는 만큼만 받는 조각으로.</span></li>
-          <li><b>시각화·렌더링</b><span>웹 지도 라이브러리(OpenLayers·MapLibre·Deck.gl·CesiumJS)와 엔진으로 그리기.</span></li>
+          <li><b>시각화·렌더링</b><span>웹 지도 라이브러리(OpenLayers·MapLibre·Deck.gl·CesiumJS)로 그리기.</span></li>
         </ol>
         <nav class="more" aria-label="이어서 보기">
           <NuxtLink to="/viz/attribute/csv" class="go main">서울 버스정류장 CSV 실제 과정 →</NuxtLink>

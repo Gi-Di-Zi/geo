@@ -11,11 +11,19 @@ export default defineNuxtConfig({
       title: 'geo-web-bridge · 공간 데이터 시각화',
       meta: [
         { name: 'description', content: '실제 공개 공간데이터의 수집·전처리·웹 변환 과정과 지도·3D 결과를 비교하는 공간 데이터 시각화.' },
-        // 링크 공유 미리보기. og:image는 공개 주소(절대 URL)가 생기면
+        // 링크 공유 미리보기 (카카오톡·슬랙·LinkedIn 등). 그림은 public/og.jpg, 주소는 공개 사이트 절대 URL
         { property: 'og:type', content: 'website' },
         { property: 'og:locale', content: 'ko_KR' },
+        { property: 'og:site_name', content: 'geo-web-bridge' },
+        { property: 'og:url', content: 'https://geospatial.kro.kr/' },
         { property: 'og:title', content: 'geo-web-bridge · 공간 데이터 시각화' },
-        { property: 'og:description', content: 'CityGML·LAS·CSV의 처리 방식과 웹 지도·3D 결과를 실제 공개 데이터로 비교합니다.' },
+        { property: 'og:description', content: '공개 공간 데이터를 수집·전처리하고 웹 형식으로 바꿔 OpenLayers·MapLibre·Deck.gl·CesiumJS에서 비교합니다. 국내 주소·코드 변환 포함.' },
+        { property: 'og:image', content: 'https://geospatial.kro.kr/og.jpg' },
+        { property: 'og:image:width', content: '1200' },
+        { property: 'og:image:height', content: '630' },
+        { property: 'og:image:alt', content: 'geo-web-bridge: CityGML 3D Tiles, LAS 점군, DEM 지형, CSV 벡터 타일 결과 화면' },
+        { name: 'twitter:card', content: 'summary_large_image' },
+        { name: 'twitter:image', content: 'https://geospatial.kro.kr/og.jpg' },
       ],
       link: [
         { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },

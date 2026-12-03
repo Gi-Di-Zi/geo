@@ -17,7 +17,7 @@ export const flow = [
   { id: 'collect', name: '수집', text: '공개 원본 수집 또는 내 파일 업로드.' },
   { id: 'preprocess', name: '전처리', text: '무결성 확인, 좌표계·인코딩·범위·속성 정리.' },
   { id: 'convert', name: '웹 형태 변환', text: '브라우저가 바로 읽는 포맷으로 변환. 뷰어별 처리 방식.' },
-  { id: 'view', name: '시각화·렌더링', text: '렌더러별로 결과 그리기. 웹: OpenLayers·MapLibre·Deck.gl·CesiumJS, 엔진: Cesium for Unreal(수동 확인).' },
+  { id: 'view', name: '시각화·렌더링', text: '렌더러별로 결과 그리기. 웹: OpenLayers·MapLibre·Deck.gl·CesiumJS.' },
 ] as const
 export type FlowStep = (typeof flow)[number]['id']
 
@@ -86,7 +86,7 @@ export function sampleOf(f: FormatSpec): SampleKind {
 
 export const supports = (recipe: Recipe, viewer: ViewerId) => 'output' in recipe.viewers[viewer]
 
-export const supportLabels: Record<Support, string> = { direct: '직접 처리', converted: '변환 후 처리', partial: '일부 기능만', untested: '미검증', no: '미지원' }
+export const supportLabels: Record<Support, string> = { direct: '직접 처리', converted: '변환 후 처리', partial: '일부 기능만', untested: '진행 중', no: '미지원' }
 /** 좋은 순서. 여러 레시피 중 가장 좋은 수준을 고를 때 */
 export const supportOrder: Support[] = ['direct', 'converted', 'partial', 'untested', 'no']
 
