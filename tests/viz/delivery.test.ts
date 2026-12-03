@@ -17,7 +17,7 @@ import { once } from 'node:events'
 import { posix } from 'node:path'
 import archiver from 'archiver'
 import { standaloneArchiveFolder } from '../../server/utils/standalone-archive.ts'
-import { DOWNLOAD_GRACE_MINUTES, EPHEMERAL_PARTS, ephemeralExpiry, markDownloaded, RESULT_MINUTES, STAGE_MINUTES, sweepEphemeral } from '../../server/utils/ephemeral.ts'
+import { DOWNLOAD_GRACE_MINUTES, EPHEMERAL_PARTS, ephemeralExpiry, markDownloaded, RESULT_MINUTES, STAGE_MINUTES, STARTUP_GRACE_MINUTES, sweepEphemeral } from '../../server/utils/ephemeral.ts'
 import { existsSync } from 'node:fs'
 import { utimes } from 'node:fs/promises'
 
@@ -402,6 +402,30 @@ test('공개 업로드: 변환을 시작하지 않은 임시 대기 파일과 �
 
     assert.deepEqual(swept.staged.sort(), [`${EPHEMERAL_PARTS}/${JOB_C}`, JOB_A].sort())
     assert.ok(existsSync(join(stage, JOB_B)) && existsSync(join(stage, JOB_D, 'input.csv')) && existsSync(join(stage, '_parts', JOB_C)) && existsSync(join(stage, 'keep-me')))
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('공개 업로드 정리: 잠금을 못 잡으면(변환·배포·백업 중) 건너뛰고, 작업자가 뜨기 전부터 있던 작업은 보호 시간 동안 남긴다', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'geo-ephemeral-'))
+  const jobs = join(root, 'jobs')
+  const stage = join(root, 'stage')
+
+  try {
+    await fakeJob(jobs, JOB_A, { ephemeral: true }, T0)
+    const expired = T0 + RESULT_MINUTES * MIN
+    const busy = async () => false
+
+    // 잠금을 다른 쪽이 잡고 있으면 지우지 않고 다음 차례로
+    assert.deepEqual((await sweepEphemeral(jobs, stage, expired, { remove: busy })).jobs, [])
+    assert.ok(existsSync(join(jobs, JOB_A, 'raw', 'input.csv')))
+
+    // 작업자가 완료 뒤에 떴으면 그 전부터 있던 작업은 보호 시간 동안 남김 → 보호 시간이 지나면 지움
+    const startedAt = expired - MIN
+
+    assert.deepEqual((await sweepEphemeral(jobs, stage, expired, { startedAt })).jobs, [])
+    assert.deepEqual((await sweepEphemeral(jobs, stage, startedAt + STARTUP_GRACE_MINUTES * MIN, { startedAt })).jobs, [JOB_A])
   } finally {
     await rm(root, { recursive: true, force: true })
   }
