@@ -177,6 +177,12 @@ export const extraSources: ConceptSource[] = [
   { id: 'R116', title: "OpenStreetMap | Copyright and License", meta: "공식 사이트", text: "여럿이 만든 오픈 데이터, ODbL, 출처 표시", url: "https://www.openstreetmap.org/copyright" },
   { id: 'R117', title: "eoPortal | Copernicus Sentinel-2", meta: "미션 문서", text: "10m 밴드 4개, 두 위성으로 적도 기준 5일 재방문, 폭 290km", url: "https://www.eoportal.org/satellite-missions/copernicus-sentinel-2" },
   { id: 'R118', title: "KoreaScience | 정밀 위치결정 서비스에 연계한 국가 GNSS 인프라 활용현황 분석", meta: "논문", text: "국토지리정보원 위성기준점(1995년부터) 기반 GNSS 측량·정밀 위치결정 서비스", url: "https://koreascience.kr/article/JAKO201712658042361.page" },
+  { id: 'R119', title: "OGC | Simple Feature Access", meta: "표준 소개", text: "점·선·면 도형 모델과 단순·유효 도형의 규칙", url: "https://www.ogc.org/standards/sfa/" },
+  { id: 'R120', title: "PostGIS | 도형 유효성 (Geometry Validation)", meta: "공식 문서", text: "단순·유효의 정의, 폴리곤 고리·구멍 규칙, 유효성 검사·수정", url: "https://postgis.net/docs/using_postgis_dbmanagement.html#OGC_Validity" },
+  { id: 'R121', title: "PostGIS | ST_IsValid", meta: "공식 문서", text: "OGC 규칙으로 유효성 검사, ST_IsValidReason으로 이유", url: "https://postgis.net/docs/ST_IsValid.html" },
+  { id: 'R122', title: "PostGIS | ST_MakeValid", meta: "공식 문서", text: "꼭짓점을 잃지 않고 유효한 도형으로 수정, 결과 타입이 바뀔 수 있음", url: "https://postgis.net/docs/ST_MakeValid.html" },
+  { id: 'R123', title: "QGIS | Vector geometry (Check validity · Fix geometries)", meta: "공식 문서", text: "유효성 검사 결과를 유효·무효·오류 레이어로, 도형 고치기", url: "https://docs.qgis.org/latest/en/docs/user_manual/processing_algs/qgis/vectorgeometry.html" },
+  { id: 'R124', title: "Shapely | make_valid", meta: "공식 문서", text: "Python에서 유효하지 않은 도형을 유효하게 (explain_validity로 이유)", url: "https://shapely.readthedocs.io/en/stable/reference/shapely.make_valid.html" },
 ]
 
 const row = (...cells: string[]) => ({ cells })
@@ -1354,6 +1360,91 @@ export const topics: Topic[] = [
       '서비스로 가는 이유: 자주 바뀌는 데이터, 미리 다 만들기엔 너무 큰 데이터·넓은 줌 범위, 요청마다 다른 필터·권한',
     ],
     here: '이 사이트의 결과 제공 방식이 이 구분 그대로: 파일(결과 파일·지도 페이지 ZIP을 내려받아 정적 호스팅)과 서비스(서버에 48시간 임시 발행한 주소 — 공개 배포에선 미제공). 같은 전처리 결과를 PMTiles(파일)와 PostGIS → martin(서버)으로 나란히 비교.',
+  },
+  {
+    id: 'validity',
+    cat: 'vector-2d',
+    what: {
+      q: "도형 유효성(geometry validity)이란?",
+      def: "도형이 OGC Simple Features 규칙(고리는 닫히고, 경계는 스스로 교차하지 않고, 구멍은 외곽 안에 있는 등)을 지키는지 여부.",
+      facts: [
+        "파일 형식은 유효성을 검사하지 않음 — 꼬인 도형도 SHP·GeoJSON에 그대로 저장되고, 면적·교차·합치기 같은 공간 연산에서 오류나 틀린 결과로 드러남",
+        "단순(simple)과 유효(valid)는 다른 말: 자기 교차하는 선은 단순하지 않지만 유효할 수 있음. 유효성 규칙은 주로 폴리곤에 적용",
+        "검사: PostGIS ST_IsValid·ST_IsValidReason, QGIS 유효성 검사 / 수정: ST_MakeValid, ogr2ogr -makevalid, QGIS 도형 고치기",
+        "수정은 도형을 나누거나 타입을 바꿀 수 있음(폴리곤 → 멀티폴리곤·도형 모음) — 수정 뒤 결과 타입과 개수 확인",
+      ],
+      src: ["R119","R120","R121","R122"],
+    },
+    kindsQ: "자주 만나는 유효하지 않은 도형은?",
+    terms: [
+      {
+        name: "자기 교차",
+        sub: "나비넥타이(bowtie) 폴리곤",
+        def: "외곽 고리의 변끼리 서로 교차하는 폴리곤.",
+        facts: ["숫자 8 모양 — 꼭짓점 순서가 꼬였을 때(디지타이징 실수, 좌표 순서 뒤바뀜)", "면적이 틀리게 계산되고 교차·합치기 연산이 실패할 수 있음", "ST_MakeValid는 교차점에서 나눠 멀티폴리곤으로 만듦"],
+        src: ["R120","R122"],
+      },
+      {
+        name: "닫히지 않은 고리",
+        sub: "unclosed ring",
+        def: "고리의 첫 점과 마지막 점이 같지 않은 폴리곤.",
+        facts: ["폴리곤 고리는 첫 점 = 끝 점이고 서로 다른 점이 3개 이상이어야 면이 됨", "도구에 따라 자동으로 닫거나 읽기 오류로 거부 — 결과가 도구마다 달라짐"],
+        src: ["R119","R120"],
+      },
+      {
+        name: "구멍·부분 겹침",
+        sub: "구멍이 외곽 밖, 멀티폴리곤 부분끼리 겹침",
+        def: "내부 고리(구멍)가 외곽 고리 밖에 있거나, 구멍끼리 또는 멀티폴리곤의 부분끼리 면으로 겹친 도형.",
+        facts: ["구멍은 외곽 안에 있어야 하고 서로 한 점에서만 닿을 수 있음", "멀티폴리곤의 부분 폴리곤도 서로 겹치면 안 됨(한 점 접촉만 허용)", "행정 경계·필지를 합칠 때 자주 생김"],
+        src: ["R120"],
+      },
+      {
+        name: "납작해진 도형",
+        sub: "면적 0 조각·뾰족한 가시(spike)",
+        def: "단순화나 좌표 반올림 뒤 폴리곤 일부가 선처럼 납작해지거나 한 방향으로 되돌아가는 가시가 생긴 도형.",
+        facts: ["소수 자릿수를 줄이거나 단순화할 때 가까운 꼭짓점이 겹쳐 생김", "연속 중복 점은 대부분 유효로 보지만 가시·0 면적 부분은 자기 교차로 무효"],
+        src: ["R120","R123"],
+      },
+    ],
+    diffQ: "도구별 검사·수정 방법은?",
+    table: {
+      cols: ["도구","검사","수정","주의"],
+      rows: [
+        row("PostGIS", "ST_IsValid · ST_IsValidReason · ST_IsValidDetail", "ST_MakeValid (GEOS 3.10+에서 method 선택)", "결과가 멀티폴리곤·도형 모음이 될 수 있음 → ST_CollectionExtract로 면만"),
+        row("GDAL ogr2ogr", "(검사 전용 옵션 없음)", "-makevalid", "GEOS가 있는 GDAL 빌드 필요, 변환과 한 번에 처리"),
+        row("QGIS", "유효성 검사 (Check validity)", "도형 고치기 (Fix geometries)", "검사 결과를 유효·무효·오류 위치 레이어로 나눠 확인"),
+        row("Shapely (Python)", "is_valid · explain_validity", "make_valid", "GeoPandas에서도 같은 함수 사용"),
+      ],
+    },
+    tableSrc: ["R121","R122","S11","R123","R124"],
+    follow: [
+      {
+        q: "PostGIS에서 ST_Union·ST_Intersection이 TopologyException으로 실패하는 이유는?",
+        kind: '실무 함정',
+        a: "입력에 자기 교차 같은 유효하지 않은 도형이 있으면 GEOS의 겹침 연산이 위상 오류로 멈출 수 있음. ST_IsValidReason으로 문제 행을 찾고 ST_MakeValid로 고친 뒤 연산. 큰 표는 고친 도형을 열로 저장해 매번 고치지 않게.",
+        src: { title: "PostGIS | Geometry Validation", url: "https://postgis.net/docs/using_postgis_dbmanagement.html#OGC_Validity" },
+      },
+      {
+        q: "단순화(simplify)했더니 폴리곤이 꼬이거나 이웃 경계와 틈이 생기는 이유는?",
+        kind: '실무 함정',
+        a: "ST_Simplify(Douglas-Peucker)는 도형마다 따로 꼭짓점을 줄여 자기 교차가 생길 수 있음. 유효성을 지키려면 ST_SimplifyPreserveTopology — 다만 이웃 도형과의 공유 경계까지 맞추지는 않으므로, 경계를 공유하는 행정 구역은 위상(공유 경계) 기반 단순화를 씀.",
+        src: { title: "PostGIS | ST_SimplifyPreserveTopology", url: "https://postgis.net/docs/ST_SimplifyPreserveTopology.html" },
+      },
+      {
+        q: "좌표 소수 자릿수를 줄였더니 멀쩡하던 폴리곤이 무효가 되는 이유는?",
+        kind: '실무 함정',
+        a: "가까운 꼭짓점이 같은 점으로 합쳐지며 변이 겹치거나 면적 0 조각이 생김. 격자에 맞추면서 유효성을 지키는 ST_ReducePrecision을 쓰거나, 줄인 뒤 다시 검사·수정.",
+        src: { title: "PostGIS | ST_ReducePrecision", url: "https://postgis.net/docs/ST_ReducePrecision.html" },
+      },
+      {
+        q: "GeoJSON 폴리곤의 꼭짓점 방향(시계·반시계)은 지켜야 하나?",
+        kind: '실무 함정',
+        a: "RFC 7946은 외곽은 반시계, 구멍은 시계(오른손 법칙)로 쓰라고 정하지만, 예전 규격과의 호환 때문에 읽는 쪽은 방향이 달라도 거부하지 말라고 함. 면적 부호처럼 방향에 기대는 처리는 직접 방향을 맞춘 뒤 사용.",
+        src: { title: "IETF | RFC 7946 GeoJSON (3.1.6 Polygon)", url: "https://datatracker.ietf.org/doc/html/rfc7946#section-3.1.6" },
+      },
+    ],
+    points: ["작업 순서: 읽기 → 좌표계 확인 → 유효성 검사·수정 → 단순화·타일링 → 다시 검사 (단순화·반올림이 새 무효 도형을 만들 수 있으므로)"],
+    here: "이 사이트의 벡터 변환은 처음 GeoPackage·GeoJSON으로 바꿀 때 ogr2ogr -makevalid로 꼬인 도형을 고침. 2.5D 건물을 PostGIS로 돌출하는 경로는 ST_MakeValid + ST_CollectionExtract로 면만 남기고, mago 3DTiler 경로는 10㎡ 미만 작은 구멍을 메움(작은 구멍에서 벽 생성이 실패해서).",
   },
   {
     id: 'pointcloud',
