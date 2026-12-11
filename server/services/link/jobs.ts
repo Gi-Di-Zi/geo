@@ -17,7 +17,7 @@ export const LINK_JOBS_DIR = resolve(process.env.LINK_DATA_DIR || linkData('link
 const processId = randomUUID()
 const active = new Set<string>()
 const queue: Array<() => Promise<void>> = []
-const starting = new Map<string, Promise<unknown>>()
+const starting = new Map<string, Promise<StartedJob>>()
 const exporting = new Map<string, Promise<ArtifactInfo>>()
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
 const idempotencyKeySchema = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/)
@@ -25,6 +25,11 @@ const idempotencyKeySchema = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/)
 type LinkJobInput = z.input<typeof linkInputSchema>
 
 type JobState = 'queued' | 'running' | 'completed' | 'completed_with_issues' | 'failed'
+
+type StartedJob = ReturnType<typeof publicJob> & (
+  | { reused: true; accessToken?: never }
+  | { reused: false; accessToken: string }
+)
 
 interface StoredJob {
   id: string; ownerHash?: string; tokenHash: string; grants: string[]; processId: string
@@ -142,7 +147,7 @@ async function execute(job: StoredJob, rows: InputRow[], snapshot: ReferenceSnap
   }
 }
 
-async function create(raw: LinkJobInput, access: LinkAccess, idempotencyKey?: string) {
+async function create(raw: LinkJobInput, access: LinkAccess, idempotencyKey?: string): Promise<StartedJob> {
   if (!access.owner && !access.token) throw new LinkServiceError('UNAUTHORIZED', '작업 소유자 권한이 필요합니다.', 401)
 
   if (idempotencyKey !== undefined && !idempotencyKeySchema.safeParse(idempotencyKey).success) throw new LinkServiceError('INVALID_IDEMPOTENCY_KEY', '중복 요청 키 형식이 올바르지 않습니다.')

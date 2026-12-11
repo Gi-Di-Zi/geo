@@ -65,7 +65,7 @@ export function registerLinkTools(server: McpServer, origin: string, owner: stri
       return answer({ ...result, codeSystem: 'administrative_region' }, `행정동 조회. 기준 ${reference.version}. 법정동코드와 다른 주민센터 관할 코드입니다.`)
     }
     const reference = await getReference(), result = lookupRegions({ ...args, limit: args.limit || 20 }, reference)
-    return answer({ version: reference.version, ...result }, `법정구역 조회. 기준 ${reference.version}. ${reference.available ? '코드 사전 조회이며 필지 목록은 포함하지 않음.' : '기준자료 미준비.'}`)
+    return answer(result, `법정구역 조회. 기준 ${reference.version}. ${reference.available ? '코드 사전 조회이며 필지 목록은 포함하지 않음.' : '기준자료 미준비.'}`)
   }))
   if (client === undefined) registerJobTools()
   function registerJobTools() {

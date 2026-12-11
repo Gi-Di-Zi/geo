@@ -79,7 +79,7 @@ async function request(parameters: Record<string, string>, endpoint = ENDPOINT):
 const text = (value: unknown) => typeof value === 'string' && value.length <= 2000 ? value.trim() : ''
 const code = (value: unknown) => typeof value === 'string' && /^\d{10}$/.test(value) ? value : undefined
 const zip = (value: unknown) => typeof value === 'string' && /^\d{5}$/.test(value) ? value : undefined
-function korea(point: { lon: number; lat: number }) {
+function korea<T extends { lon: number; lat: number }>(point: T): T {
   if (point.lon < 122 || point.lon > 135 || point.lat < 28 || point.lat > 41) throw new LocationError('OUT_OF_COVERAGE', '국내 주소 조회 범위 밖의 위치입니다. 좌표계와 X·Y 순서를 확인하세요.', 'unavailable')
   return point
 }

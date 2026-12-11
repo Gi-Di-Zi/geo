@@ -48,7 +48,8 @@
     "pretest:link:unit": "npm run lint",
     "pretest:link": "npm run lint",
     "test:notes": "node --test tests/notes/concept-notes.test.ts",
-    "pretest:notes": "npm run lint"
+    "pretest:notes": "npm run lint",
+    "typecheck": "nuxt typecheck"
   },
   "dependencies": {
     "@deck.gl/core": "~9.4.0",
@@ -80,6 +81,8 @@
     "@playwright/test": "1.64.1",
     "@types/archiver": "^6.0.4",
     "esbuild": "0.28.2",
-    "oxlint": "1.90.0"
+    "oxlint": "1.90.0",
+    "typescript": "6.0.3",
+    "vue-tsc": "3.3.7"
   }
 }
