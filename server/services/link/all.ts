@@ -9,6 +9,12 @@ import { buildingsOn, forwardLocation, landOf, parcelAt, parcelByPnu, reverseLoc
 import type { BuildingInfo, LandInfo, ParcelInfo, RoadMatch } from './location.ts'
 import { LinkServiceError } from './files.ts'
 
+type ConversionParts = Record<typeof linkConversionKeys[number], LinkResult>
+
+function hasConversionParts(parts: Partial<ConversionParts>): parts is ConversionParts {
+  return linkConversionKeys.every(key => parts[key] !== undefined)
+}
+
 function conversion(key: LinkConversionKey, row: LinkResult): LinkConversion {
   const result: LinkConversion = { status: row.status, value: '', errors: [...row.errors], warnings: [...row.warnings], candidates: [...row.candidates], evidence: [...row.evidence] }
   if (row.status !== 'ok') return result
@@ -50,7 +56,7 @@ async function roadOf(value: string, search: (address: string) => Promise<RoadMa
 }
 
 /** 우편번호는 위치 결과를 역조회해 정한다. 필지는 같은 필지, 도로명주소는 같은 도로명주소일 때만 쓰고 구역은 우편번호가 여러 개라 정하지 않는다. */
-async function postcodeOf(input: InputRow, inputType: string, parts: Record<LinkConversionKey, LinkResult>, sourceCrs: string, reverse: (point: Parameters<typeof reverseLocation>[0]) => ReturnType<typeof reverseLocation>): Promise<LinkConversion> {
+async function postcodeOf(input: InputRow, inputType: string, parts: ConversionParts, sourceCrs: string, reverse: (point: Parameters<typeof reverseLocation>[0]) => ReturnType<typeof reverseLocation>): Promise<LinkConversion> {
   const location = parts.location
   if (inputType === 'postcode' || location.status !== 'ok') return conversion('postcode', inputType === 'postcode' ? parts.address : location)
   const unavailable = (code: string, message: string): LinkConversion => ({ status: 'unavailable', value: '', errors: [{ code, message }], warnings: [], candidates: [], evidence: [] })
@@ -91,7 +97,7 @@ const settled = <T>(result: PromiseSettledResult<T>) => (result.status === 'fulf
  * 토지 속성(토지특성). 원천 장애는 그 항목에만 남기고 다른 결과는 지우지 않는다
  */
 async function addDetails(rows: LinkResult[], provider: Provider) {
-  const pnus = [...new Set(rows.flatMap(row => (row.conversions?.pnu.status === 'ok' && /^\d{19}$/.test(row.output.pnu) ? [row.output.pnu] : [])))]
+  const pnus = [...new Set(rows.flatMap(row => (row.conversions?.pnu.status === 'ok' && /^\d{19}$/.test(row.pnu) ? [row.pnu] : [])))]
   const found = new Map(await Promise.all(pnus.map(async pnu => {
     // 필지가 지적에 없으면 건물·토지 속성은 묻지 않는다 (없는 지번에 '건물 없음'으로 답하지 않게, 원천 호출도 아낌)
     const [parcel] = await Promise.allSettled([provider.parcelByPnu?.(pnu)])
@@ -102,7 +108,7 @@ async function addDetails(rows: LinkResult[], provider: Provider) {
   })))
 
   for (const row of rows) {
-    const d = found.get(row.output.pnu)
+    const d = found.get(row.pnu)
     if (!d || !row.conversions) continue
     const { absent, parcel, buildings, land } = d
     const out = row.output
@@ -191,7 +197,7 @@ export async function resolveAllRows(inputs: InputRow[], provided: Partial<LinkO
   }))
   spots.forEach((spot, index) => { if (spot) types[index] = 'pnu_legal' })
   const effective = inputs.map((input, index) => roads[index] ? { ...input, value: roads[index]!.pnu } : spots[index] ? { ...input, value: spots[index]!.parcel.pnu } : input)
-  const byRow: Partial<Record<LinkConversionKey, LinkResult>>[] = inputs.map(() => ({}))
+  const byRow: Partial<ConversionParts>[] = inputs.map(() => ({}))
   await Promise.all([...new Set(types)].map(async inputType => {
     const indexes = types.flatMap((type, index) => type === inputType ? [index] : []), group = indexes.map(index => effective[index]!)
     if (inputType === 'postcode') { indexes.forEach((index, n) => { for (const key of linkConversionKeys) byRow[index]![key] = postcodeInput(group[n]!) }); return }
@@ -217,26 +223,38 @@ export async function resolveAllRows(inputs: InputRow[], provided: Partial<LinkO
     byRow[index]!.location = { ...location, status: 'ok', format: 'valid', errors: [], candidates: [], warnings: [fixed.note], evidence: [fixed.evidence],
       output: { code: formatLocation(point), x: String(point.x), y: String(point.y), crs: point.crs, longitude: String(fixed.lon), latitude: String(fixed.lat), code_kind: 'location', location_method: fixed.method } }
   })
+  const partsByRow = byRow.map(parts => {
+    if (!hasConversionParts(parts)) throw new Error('변환 항목 결과가 누락되었습니다.')
+    return parts
+  })
   const postcodes = await Promise.all(inputs.map((input, index): Promise<LinkConversion> | LinkConversion => {
     const road = roads[index]
     if (road?.postcode) return { status: 'ok', value: road.postcode, code: road.postcode, errors: [], warnings: ['도로명주소 DB의 우편번호(기초구역번호)입니다.'], candidates: [], evidence: ['VWorld 검색 API (도로명주소); 조회 시각 ' + road.checkedAt] }
-    return postcodeOf(input, types[index]!, byRow[index] as Record<LinkConversionKey, LinkResult>, options.sourceCrs || 'EPSG:4326', cached.reverseLocation)
+    return postcodeOf(input, types[index]!, partsByRow[index]!, options.sourceCrs || 'EPSG:4326', cached.reverseLocation)
   }))
   // 법정동에 행정동이 여럿이면 필지·건물 위치를 역조회한 행정동으로 정한다 (우편번호 확인과 같은 역조회를 공유)
   const placed = await Promise.all(inputs.map(async (_, index) => {
-    const part = byRow[index]!.administrative_region, location = byRow[index]!.location
-    if (part?.status !== 'needs_selection' || location?.status !== 'ok' || !byRow[index]!.pnu?.pnu) return undefined
+    const { administrative_region: part, location, pnu } = partsByRow[index]!
+    if (part.status !== 'needs_selection' || location.status !== 'ok' || !pnu.pnu) return undefined
     const found = await cached.reverseLocation({ x: Number(location.output.longitude), y: Number(location.output.latitude), crs: 'EPSG:4326' }).catch(() => undefined)
     const chosen = found && part.candidates.find(item => item.code === found.administrativeCode)
     return chosen ? { status: 'ok', value: `${chosen.code} · ${chosen.name}`, code: chosen.code, name: chosen.name, errors: [], warnings: ['필지·건물 위치를 역조회한 행정동입니다. 경계 부근은 다를 수 있습니다.'], candidates: [], evidence: [found.source + '; 조회 시각 ' + found.checkedAt] } satisfies LinkConversion : undefined
   }))
   const rows = inputs.map((input, index): LinkResult => {
-    const parts = byRow[index] as Record<LinkConversionKey, LinkResult>
-    const conversions = { ...Object.fromEntries(linkConversionKeys.map(key => [key, conversion(key, parts[key])])), postcode: postcodes[index]!, ...placed[index] && { administrative_region: placed[index] } } as Record<LinkConversionKey, LinkConversion>
+    const parts = partsByRow[index]!
+    const conversions: NonNullable<LinkResult['conversions']> = {
+      address: conversion('address', parts.address),
+      pnu: conversion('pnu', parts.pnu),
+      legal_region: conversion('legal_region', parts.legal_region),
+      administrative_region: placed[index] ?? conversion('administrative_region', parts.administrative_region),
+      location: conversion('location', parts.location),
+      postcode: postcodes[index]!,
+    }
     const values = Object.values(conversions)
     const status = values.some(value => value.status === 'needs_selection') ? 'needs_selection' : values.some(value => value.status === 'ok') ? 'ok' : parts.address.status
-    const output: Record<string, string> = { address: conversions.address.value, pnu: conversions.pnu.value, legal_code: conversions.legal_region.code || '', legal_name: conversions.legal_region.name || '', administrative_code: conversions.administrative_region.code || '', administrative_name: conversions.administrative_region.name || '', location: conversions.location.value, postcode: conversions.postcode.value, x: parts.location.output.x || '', y: parts.location.output.y || '', crs: parts.location.output.crs || '', location_method: parts.location.output.location_method || '' }
-    const region = conversions.legal_region.status === 'ok' ? byCode.get(output.legal_code) : undefined
+    const legalCode = conversions.legal_region.code || ''
+    const output: Record<string, string> = { address: conversions.address.value, pnu: conversions.pnu.value, legal_code: legalCode, legal_name: conversions.legal_region.name || '', administrative_code: conversions.administrative_region.code || '', administrative_name: conversions.administrative_region.name || '', location: conversions.location.value, postcode: conversions.postcode.value, x: parts.location.output.x || '', y: parts.location.output.y || '', crs: parts.location.output.crs || '', location_method: parts.location.output.location_method || '' }
+    const region = conversions.legal_region.status === 'ok' ? byCode.get(legalCode) : undefined
     const path: LinkRegion[] = []; let current = region
     while (current && !path.some(item => item.code === current!.code)) { path.unshift(current); current = current.parentCode ? byCode.get(current.parentCode) : undefined }
     const hasRi = path.some(item => item.level === 'ri')
@@ -248,7 +266,7 @@ export async function resolveAllRows(inputs: InputRow[], provided: Partial<LinkO
     const road = roads[index]
     const roadNotes = road ? [`도로명주소 ${road.road}의 건물 대표지번으로 PNU를 정했습니다. 여러 필지에 걸친 건물은 관련지번이 더 있을 수 있습니다.`, ...(road.filled ? ['입력에 없는 시도·시군구를 도로명주소 검색 결과에서 채웠습니다.'] : [])]
       : spots[index] ? ['좌표가 들어 있는 필지(연속지적도)로 PNU를 정했습니다.'] : []
-    return { ...parts.address, id: input.id, inputId: input.id, original: { ...input.original }, value: input.value, ...road && { inputType: 'address' as const }, ...spots[index] && { inputType: 'location' as const }, status, format: Object.values(parts).some(part => part.format === 'valid') ? 'valid' : parts.address.format, pnu: output.pnu, regionCode: output.legal_code, address: output.address, parcel: 'not_checked', output, conversions, candidates: [], errors,
+    return { ...parts.address, id: input.id, inputId: input.id, original: { ...input.original }, value: input.value, ...road && { inputType: 'address' as const }, ...spots[index] && { inputType: 'location' as const }, status, format: Object.values(parts).some(part => part.format === 'valid') ? 'valid' : parts.address.format, pnu: conversions.pnu.value, regionCode: legalCode, address: conversions.address.value, parcel: 'not_checked', output, conversions, candidates: [], errors,
       warnings: [...new Set([...roadNotes, ...values.flatMap(value => value.warnings)])], evidence: [...new Set(values.flatMap(value => value.evidence))] }
   })
   if (options.details && provider.parcelByPnu) await addDetails(rows, provider)

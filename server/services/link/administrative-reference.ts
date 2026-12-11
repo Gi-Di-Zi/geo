@@ -153,7 +153,7 @@ export async function activateAdministrativeReference(data: Buffer, meta: { sour
   if (parsed.regions.length < 2500 || parsed.relations.length < 15_000 || (previous.available && parsed.regions.length < previous.regions.length * .9)) throw new Error('전국 행정동 자료가 불완전하거나 코드 수가 급감했습니다.')
   const checksum = hash(data), version = 'mois-admin-' + parsed.sourceDate.replaceAll('-', '') + '-' + hash('administrative-normalization-2:' + checksum).slice(0, 16), folder = join(root, 'versions', version)
   let snapshot: AdministrativeSnapshot = { version, available: true, source: '행정안전부 주민등록 행정기관 및 관할구역 현황', sourceUrl: meta.sourceUrl, sourceDate: parsed.sourceDate, publishedAt: meta.publishedAt || null,
-    checkedAt: meta.checkedAt || new Date().toISOString(), coverage: 'national', codeSystem: 'mois_administrative_region', codeLength: 10, ...parsed,
+    checkedAt: meta.checkedAt || new Date().toISOString(), coverage: 'national', codeSystem: 'mois_administrative_region', codeLength: 10, regions: parsed.regions, relations: parsed.relations,
     warning: '행안부 주민등록용 10자리 행정동코드입니다. 기관코드·통계청 코드는 별개입니다. 관할 관계만으로 개별 필지의 행정동을 확정하지 않습니다. 법정 사전에 없는 원문 자기참조 관계 ' + parsed.relations.filter(relation => !relation.verified).length + '개는 보존하되 변환에 사용하지 않습니다.' }
   await mkdir(folder, { recursive: true }); await mkdir(join(root, 'activations'), { recursive: true })
   const manifestPath = join(folder, 'manifest.json')
@@ -206,7 +206,10 @@ async function refresh(force: boolean) {
     if (prior.state === 'checking') {
       let alive = false
       if (Number.isSafeInteger(prior.pid) && prior.pid > 0) { try { process.kill(prior.pid, 0); alive = true } catch (error) { alive = (error as NodeJS.ErrnoException).code === 'EPERM' } }
-      if (alive && Date.parse(prior.leaseUntil) > Date.now()) return { state: 'checking', checkedAt: prior.checkedAt, ...await administrativeInfo() }
+      if (alive && Date.parse(prior.leaseUntil) > Date.now()) {
+        const { checkedAt: sourceCheckedAt, ...info } = await administrativeInfo()
+        return { state: 'checking', checkedAt: sourceCheckedAt, ...info }
+      }
       const interrupted = { state: 'failed', checkedAt: prior.checkedAt || checkedAt, finishedAt: checkedAt, code: 'CHECK_INTERRUPTED', message: '이전 행정동 자료 확인이 중단되었습니다. 잠시 후 다시 확인하세요.', previousVersion: (await getAdministrativeReference()).version }
       await writeFile(history, JSON.stringify(interrupted)); return interrupted
     }

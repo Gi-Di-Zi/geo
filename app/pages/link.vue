@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { linkConversionKeys } from '#shared/link/types'
 import type { LinkBatch, LinkOptions, LinkResult, LinkConversionKey } from '#shared/link/types'
 import { formatLocation, parseLocation, transformLocation } from '#shared/link/location'
 
@@ -77,10 +78,12 @@ async function run() {
   finally { if (me === generation && live) busy.value = false }
 }
 async function choose(row: LinkResult, kind: LinkConversionKey, candidateId: string) {
-  if (kind !== 'administrative_region' && /^\d{10}$/.test(candidateId)) {
+  const selectionKind = linkConversionKeys.find(key => key === kind)
+  if (!selectionKind) return
+  if (selectionKind !== 'administrative_region' && /^\d{10}$/.test(candidateId)) {
     legalSelections.value = { ...legalSelections.value, [row.inputId]: candidateId }
     selections.value = Object.fromEntries(Object.entries(selections.value).map(([key, values]) => [key, key === 'administrative_region' ? values : Object.fromEntries(Object.entries(values || {}).filter(([id]) => id !== row.inputId))]))
-  } else selections.value = { ...selections.value, [kind]: { ...selections.value[kind], [row.inputId]: candidateId } }
+  } else selections.value = { ...selections.value, [selectionKind]: { ...selections.value[selectionKind], [row.inputId]: candidateId } }
   await run()
 }
 /** 필지 경계를 GeoJSON 파일로 (결과에 받은 도형 그대로, EPSG:4326) */
@@ -194,14 +197,14 @@ onBeforeUnmount(() => { live = false; generation++; clearTimeout(linkedTimer) })
                   <template v-if="kind.id === 'legal_region' && row.conversions.legal_region?.status === 'ok'">
                     <ul class="region-levels"><li v-for="[level, name] in regionLevels.filter(([level]) => row.output[level + '_code'])" :key="level"><span>{{ name }} <span v-if="row.output[level + '_name']">{{ row.output[level + '_name'] }}</span></span><code>{{ row.output[level + '_code'] }}</code></li></ul>
                     <button class="btn boundary" type="button" :disabled="busy || downloads[row.id]?.busy || !row.conversions.legal_region.code" @click="downloadBoundary(row)">{{ downloads[row.id]?.busy ? '경계 다운로드 중…' : '법정동 경계 SHP 다운로드' }}</button>
-                    <p v-if="downloads[row.id]?.error" class="row-error" role="alert">{{ downloads[row.id].error }}</p><p v-if="downloads[row.id]?.message" class="input-hint" role="status">{{ downloads[row.id].message }}</p>
+                    <p v-if="downloads[row.id]?.error" class="row-error" role="alert">{{ downloads[row.id]?.error }}</p><p v-if="downloads[row.id]?.message" class="input-hint" role="status">{{ downloads[row.id]?.message }}</p>
                   </template>
                   <ul v-if="(kind.id === 'land' || kind.id === 'parcel') && row.conversions[kind.id]?.details" class="region-levels"><li v-for="[name, value] in Object.entries(row.conversions[kind.id]?.details || {})" :key="name"><span>{{ name }}</span><code>{{ value }}</code></li></ul>
                   <button v-if="kind.id === 'parcel' && row.conversions.parcel?.geometry" class="btn boundary" type="button" @click="downloadParcel(row)">필지 경계 GeoJSON 다운로드</button>
                   <p v-if="(kind.id === 'parcel' || kind.id === 'building') && row.conversions[kind.id]?.status === 'ok' && row.conversions[kind.id]?.warnings[0]" class="input-hint">{{ row.conversions[kind.id]?.warnings[0] }}</p>
                   <p v-for="issue in row.conversions[kind.id]?.errors || []" :key="issue.code" class="row-issue">{{ issue.message }}</p>
                   <p v-if="!row.conversions[kind.id]?.value && !row.conversions[kind.id]?.errors.length && !row.conversions[kind.id]?.candidates.length" class="muted">확인할 수 없습니다.</p>
-                  <ul v-if="row.conversions[kind.id]?.candidates.length" class="candidates"><li v-for="candidate in row.conversions[kind.id].candidates" :key="candidate.id"><span>{{ candidate.name }} <small>{{ candidate.code }}</small></span><button class="btn" type="button" :disabled="busy" :aria-label="kind.name + ': ' + candidate.name + ' 선택'" @click="choose(row, kind.id, candidate.id)">선택</button></li></ul>
+                  <ul v-if="row.conversions[kind.id]?.candidates.length" class="candidates"><li v-for="candidate in row.conversions[kind.id]?.candidates" :key="candidate.id"><span>{{ candidate.name }} <small>{{ candidate.code }}</small></span><button class="btn" type="button" :disabled="busy" :aria-label="kind.name + ': ' + candidate.name + ' 선택'" @click="choose(row, kind.id, candidate.id)">선택</button></li></ul>
                   <p v-if="kind.id === 'location' && row.output.location_method === 'region_representative'" class="input-hint">구역 명칭으로 조회한 대표 위치입니다. 구역 중심점·개별 필지 좌표가 아닙니다.</p>
                   <p v-else-if="kind.id === 'location' && row.output.location_method === 'address_point'" class="input-hint">원천의 주소 대표점입니다. 필지 중심점은 아닙니다.</p>
                 </dd>
