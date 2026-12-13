@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // QGIS 연결 방법: ① 플러그인(사용자 지정 저장소 plugins.xml 하나) ② 결과 주소를 QGIS에 바로 ③ 공간 서비스(WMS·WMTS·WFS·OGC API·벡터 타일) 연결.
 // 예시 주소는 공개 사이트의 예시 결과·서버이며 QGIS 3.44에서 열리는 것을 확인한 것. 플러그인 원본은 qgis/, 저장소는 빌드 때 scripts/qgis-plugins.ts
-useHead({ title: 'QGIS 연결 (베타)', meta: [{ name: 'description', content: 'QGIS에서 geo-web-bridge를 쓰는 방법: 플러그인 두 개(웹 지도 변환·주소·코드 변환), 결과 주소 바로 열기, WMS·WFS·OGC API·벡터 타일 연결.' }] })
+useHead(pageHead('/qgis', 'QGIS 연결 (베타)', 'QGIS 플러그인 두 개를 설치하고 변환 결과 주소와 WMS·WFS·벡터 타일 서비스를 여는 방법을 안내합니다.'))
 const site = 'https://geospatial.kro.kr'
 const repo = `${site}/qgis/plugins.xml`
 const copied = ref('')

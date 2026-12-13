@@ -6,7 +6,7 @@
 import type { Component } from 'vue'
 import type { Note } from '~/utils/notes'
 
-useHead({ title: '개념 정리노트' })
+useHead(pageHead('/notes', '개념 정리노트', '좌표계, 벡터, 래스터, 3D와 BIM에 관한 질문을 골라 답과 그림, 출처를 함께 읽어 보세요.'))
 
 const figFiles = new Map(Object.entries(import.meta.glob<Component>('~/note-figs/*.vue', { import: 'default' }))
   .map(([path, load]) => [path.slice(path.lastIndexOf('/') + 1, -'.vue'.length), defineAsyncComponent(load)]))

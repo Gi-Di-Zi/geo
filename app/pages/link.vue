@@ -3,7 +3,8 @@ import { linkConversionKeys } from '#shared/link/types'
 import type { LinkBatch, LinkOptions, LinkResult, LinkConversionKey } from '#shared/link/types'
 import { formatLocation, parseLocation, transformLocation } from '#shared/link/location'
 
-useHead({ title: '주소·코드 변환', meta: [{ name: 'description', content: 'PNU·법정동코드·행정동코드·지번·도로명주소·좌표를 넣으면 주소·코드·위치·우편번호를 한 번에. 경계 SHP 다운로드.' }, { name: 'referrer', content: 'no-referrer' }] })
+useHead(pageHead('/link', '주소·코드 변환', 'PNU, 지번, 도로명주소, 좌표로 주소와 행정구역 코드를 찾고 필지 경계를 내려받을 수 있습니다.'))
+useHead({ meta: [{ name: 'referrer', content: 'no-referrer' }] })
 type SearchAddress = { address: string; jibunAddress: string; legalCode: string }
 const detectedNames: Record<LinkResult['inputType'], string> = { pnu: 'PNU', code: '법정동코드', administrative: '행정동코드', address: '주소', location: '좌표', postcode: '우편번호' }
 // 도로명주소·필지·건물·토지 속성은 PNU가 정해지고 위치 조회를 켠 줄에만 있다

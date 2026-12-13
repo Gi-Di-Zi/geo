@@ -9,7 +9,7 @@ const notes: Record<Source['scope'], string> = {
 const groups = (Object.keys(scopeLabels) as Source['scope'][])
   .map(scope => ({ scope, title: scopeLabels[scope], note: notes[scope], list: sources.filter(s => s.scope === scope) }))
   .filter(g => g.list.length)
-useHead({ title: '데이터 받는 곳 · 공간 데이터 시각화' })
+useHead(pageHead('/viz/sources', '데이터 받는 곳 · 공간 데이터 시각화', '국내 공공기관, 해외 플랫폼, 개인 저장소로 나누어 공간 데이터의 출처와 다운로드 링크를 소개합니다.'))
 </script>
 
 <template>

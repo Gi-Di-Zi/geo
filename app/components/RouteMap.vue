@@ -220,6 +220,11 @@ const lines = rows.map(({ c, list, ls, y, dys }, i) => {
 /** 노선마다 출발 시점을 어긋나게 한다 (초) */
 const lag = (i: number, k: number) => ((i * 0.61 + k * 1.37) % FLOW).toFixed(2)
 // 마우스·포커스가 닿은 노선만 또렷하게, 나머지는 흐리게 → 얽힌 곡선 속에서 노선 하나를 따라갈 수 있다
+// SSR 문서의 페이지 제목과 SVG 툴팁을 구분한다. 도표 설명은 처음부터 제공한다.
+const showTooltips = ref(false)
+
+onMounted(() => { showTooltips.value = true })
+
 const hot = ref('')
 const dim = (id: string) => ({ dim: !!hot.value && hot.value !== id })
 </script>
@@ -235,7 +240,7 @@ const dim = (id: string) => ({ dim: !!hot.value && hot.value !== id })
     </label>
   <div class="route-map-scroll" tabindex="0" role="region" aria-label="데이터 처리 흐름도">
   <svg class="route-map" :viewBox="`0 0 ${W} ${H}`" role="img" aria-labelledby="map-title">
-    <title id="map-title">데이터 유형 {{ categories.length }}개가 수집(확장자 수), 전처리(정리 작업), 웹 형태 변환(파일, 또는 저장 형태 › 서버 › 서비스)을 지나 시각화·렌더링(웹 렌더러 4종{{ engineShown ? ', 엔진 Cesium for Unreal' : '' }})으로 갈라지는 노선도</title>
+    <desc id="map-title">데이터 유형 {{ categories.length }}개가 수집(확장자 수), 전처리(정리 작업), 웹 형태 변환(파일, 또는 저장 형태 › 서버 › 서비스)을 지나 시각화·렌더링(웹 렌더러 4종{{ engineShown ? ', 엔진 Cesium for Unreal' : '' }})으로 갈라지는 노선도</desc>
     <!-- 과정 판: 노선이 가로지르도록 맨 먼저 그린다 -->
     <g v-for="s in stations" :key="s.id">
       <rect :x="s.x" y="24" :width="s.w" :height="BOTTOM + 4 - 24" rx="12" class="panel" />
@@ -277,7 +282,7 @@ const dim = (id: string) => ({ dim: !!hot.value && hot.value !== id })
       @click="emit('pick', l.c.id)" @mouseenter="hot = l.c.id" @mouseleave="hot = ''"
     >
       <g v-for="c in l.chips" :key="`${c.x},${c.y}`" class="chip" :class="c.style">
-        <title>{{ c.title }}</title>
+        <title v-if="showTooltips">{{ c.title }}</title>
         <rect :x="c.x" :y="c.y - 8" :width="c.w" height="16" rx="8" />
         <text :x="c.x + c.w / 2" :y="c.y + 3.5" text-anchor="middle">{{ c.label }}</text>
       </g>
@@ -290,7 +295,7 @@ const dim = (id: string) => ({ dim: !!hot.value && hot.value !== id })
     </g>
     <!-- 엔진: 변환 판의 엔진 가지가 들어오는 역. 웹 밖이라 확인은 수동 -->
     <g v-if="engineShown" class="engine">
-      <title>{{ engine.summary }} 연결: {{ engineCats.map(c => c.name).join(', ') }}</title>
+      <title v-if="showTooltips">{{ engine.summary }} 연결: {{ engineCats.map(c => c.name).join(', ') }}</title>
       <rect :x="TX - 2" :y="ENGINE_Y - 14" width="14" height="28" rx="7" class="station" />
       <text :x="TX + 24" :y="ENGINE_Y + 1" class="label">{{ engine.name }}</text>
       <text :x="TX + 24" :y="ENGINE_Y + 19" class="dims">{{ engine.dims }} · 수동 확인</text>

@@ -164,7 +164,12 @@ const service = computed(() => {
 
 const stepLink = (id: FlowStep) => ({ path: stepPath(spec, id), query: route.query })
 
-useHead(() => ({ title: `${spec.extensions[0]} ${spec.name} · ${flow[at.value]!.name} · 공간 데이터 시각화` }))
+useHead(() => {
+  const stage = flow[at.value]!
+  const format = `${spec.extensions[0]} ${spec.name}`
+
+  return pageHead(route.path, `${format} · ${stage.name} · 공간 데이터 시각화`, `${cat.name} 예시 · ${format} ${stage.name}. ${stage.text}`)
+})
 </script>
 
 <template>

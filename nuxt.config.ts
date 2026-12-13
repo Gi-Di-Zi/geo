@@ -10,14 +10,10 @@ export default defineNuxtConfig({
       htmlAttrs: { lang: 'ko' },
       title: 'geo-web-bridge · 공간 데이터 시각화',
       meta: [
-        { name: 'description', content: '실제 공개 공간데이터의 수집·전처리·웹 변환 과정과 지도·3D 결과를 비교하는 공간 데이터 시각화.' },
         // 링크 공유 미리보기 (카카오톡·슬랙·LinkedIn 등). 그림은 public/og.jpg, 주소는 공개 사이트 절대 URL
         { property: 'og:type', content: 'website' },
         { property: 'og:locale', content: 'ko_KR' },
         { property: 'og:site_name', content: 'geo-web-bridge' },
-        { property: 'og:url', content: 'https://geospatial.kro.kr/' },
-        { property: 'og:title', content: 'geo-web-bridge · 공간 데이터 시각화' },
-        { property: 'og:description', content: '공개 공간 데이터를 수집·전처리하고 웹 형식으로 바꿔 OpenLayers·MapLibre·Deck.gl·CesiumJS에서 비교합니다. 국내 주소·코드 변환 포함.' },
         { property: 'og:image', content: 'https://geospatial.kro.kr/og.jpg' },
         { property: 'og:image:width', content: '1200' },
         { property: 'og:image:height', content: '630' },

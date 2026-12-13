@@ -3,7 +3,7 @@
 import { tools } from '#shared/catalog/tools'
 import { viewers } from '#shared/viewers'
 
-useHead({ title: 'geo-web-bridge · 공간 데이터 시각화' })
+useHead(pageHead('/', 'geo-web-bridge · 공간 데이터 시각화', '공개 공간 데이터 예시를 둘러보고 내 파일 변환, 국내 주소·코드 조회, AI와 QGIS 연결 방법을 찾아보세요.'))
 const base = useRuntimeConfig().app.baseURL
 
 // 숫자는 카탈로그에서 센다 → 확장자·레시피가 늘면 같이 바뀐다

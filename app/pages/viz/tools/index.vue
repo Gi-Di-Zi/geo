@@ -5,7 +5,7 @@ const statusLabels = { active: '사용 중', stale: '업데이트 중단', dead:
 const filter = ref<string>('')
 const groups = computed(() => toolTypes.filter(t => !filter.value || t.id === filter.value)
   .map(t => ({ ...t, items: tools.filter(x => x.type === t.id) })))
-useHead({ title: '뷰어와 변환 도구 · 공간 데이터 시각화' })
+useHead(pageHead('/viz/tools', '뷰어와 변환 도구 · 공간 데이터 시각화', '공간 데이터를 변환하는 도구와 웹 뷰어를 종류별로 살펴보고 개별 도구의 사용 예시를 찾아보세요.'))
 </script>
 
 <template>

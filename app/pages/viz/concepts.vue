@@ -2,7 +2,7 @@
 import { terms } from '#shared/catalog/terms'
 
 const label = (id: string) => terms.find(t => t.id === id)!.label
-useHead({ title: '개념 · 공간 데이터 시각화' })
+useHead(pageHead('/viz/concepts', '개념 · 공간 데이터 시각화', '확장자별 예시에서 밑줄로 표시한 공간 데이터 용어를 목차에서 골라 뜻을 확인하세요.'))
 </script>
 
 <template>

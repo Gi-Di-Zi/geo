@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const route = useRoute()
 const router = useRouter()
-useHead({ title: '공간 데이터 시각화' })
+useHead(pageHead('/viz', '유형별 공간 데이터 시각화 예시', '데이터 유형과 확장자를 골라 공개 원본부터 전처리, 웹 변환, 지도와 3D 결과까지 예시별로 비교하세요.'))
 const base = useRuntimeConfig().app.baseURL
 
 // 확장자 선택 창은 주소(?type=)로 연다. 뒤로 가기로 창이 다시 열리고, 다른 화면에서 이 창으로 바로 올 수 있다.

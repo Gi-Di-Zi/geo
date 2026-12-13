@@ -1,6 +1,6 @@
 <script setup lang="ts">
 definePageMeta({ path: '/link/reference' })
-useHead({ title: '주소·코드 기준자료' })
+useHead(pageHead('/link/reference', '주소·코드 기준자료', '법정동·행정동 코드의 기준자료와 갱신 상태를 확인하고 원문을 열어 볼 수 있습니다.'))
 type Source = { id: string; label: string; available: boolean; source: string; sourceUrl: string; version: string; count: number; relationCount?: number; sourceDate?: string | null; publishedAt?: string | null; checkedAt?: string | null; activatedAt?: string | null; ingestedAt?: string | null; warning?: string; state: string; message?: string }
 type Status = { day: string; state: 'ready' | 'checking' | 'done' | 'failed'; canUpdate: boolean; retryAt?: string; message: string; lastCheckedAt: string | null; lastUpdatedAt: string | null; sources: Source[] }
 // 갱신은 서버가 하루 한 번 자동으로 한다 (server/plugins/link-reference.ts). 이 화면은 상태만 본다

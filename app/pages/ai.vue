@@ -1,5 +1,5 @@
 <script setup lang="ts">
-useHead({ title: 'AI 연결 (베타)' })
+useHead(pageHead('/ai', 'AI 연결 (베타)', 'Claude Code와 Codex CLI에서 지도 변환과 주소 조회 도구를 연결하는 명령과 대화 예시를 확인하세요.'))
 
 const origin = ref('https://geospatial.kro.kr')
 

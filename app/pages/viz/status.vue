@@ -49,7 +49,7 @@ const planned = [
 ]
 const candidates = 'KML, GPX, DXF, ECW, ASC, HGT, E57, PLY, OBJ, FBX, OSM PBF, COPC'
 
-useHead({ title: '확장자별 현황 · 공간 데이터 시각화' })
+useHead(pageHead('/viz/status', '확장자별 현황 · 공간 데이터 시각화', '확장자별 처리 현황과 OpenLayers, MapLibre, Deck.gl, CesiumJS의 지원 수준을 표로 비교하세요.'))
 </script>
 
 <template>
