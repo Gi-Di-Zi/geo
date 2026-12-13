@@ -70,6 +70,7 @@ const files = [
   'tests/viz/mcp-app-host.ts',
   'tests/viz/recommend.test.ts',
   'tests/viz/page-head.test.ts',
+  'tests/viz/project-readiness.test.ts',
   'tests/viz/delivery.test.ts',
   'tests/viz/snippets.test.ts',
   'tests/link/reference-updates.test.ts',

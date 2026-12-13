@@ -5,7 +5,7 @@
   ],
   "authentication": "none",
   "donation": false,
-  "monetization": "unknown",
+  "monetization": "none",
   "documents": [
     "legacy:wiki/qa-standards.md"
   ],
