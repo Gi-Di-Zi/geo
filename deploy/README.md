@@ -1,5 +1,9 @@
 # 배포 설정
 
+## 자체 서버 배포
+
+등록된 작업공간에서 저장소의 로컬 시험을 통과한 뒤 `"$WORKSPACE/ops/bin/release" geo web dev --sha "$(git rev-parse HEAD)"`를 실행합니다. WORKSPACE는 서버 작업공간 루트입니다. dev 감시 원장에서 CI·DEV·운영 준비 결과를 확인합니다. `web prod`는 승인 대기를 표시합니다. 소유자 승인 후 dev → main 승격 결과는 같은 명령에 `--status`를 붙여 확인합니다. Geo는 웹만 지원합니다. 데이터베이스와 변환 작업자 자료를 별도로 보존합니다.
+
 공개 사이트(https://geospatial.kro.kr)를 띄우는 설정 파일입니다. 운영 절차·서버 주소·키 관리 같은 내부 내용은 저장소 밖에서 관리합니다.
 
 | 파일 | 역할 |
