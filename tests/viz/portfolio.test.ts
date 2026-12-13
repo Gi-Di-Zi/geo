@@ -1,14 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
+import { z } from 'zod'
 
 // 실행 중인 dev/preview 서버의 탐색·표시 검사. 실제 변환 산출물 검사를 대신하지 않는다.
 const base = process.env.VIZ_TEST_URL || 'http://localhost:3000'
+
 const examples = [
   { name: 'CityGML → 3D Tiles', path: '/viz/model-3d/citygml' },
   { name: 'LAS 점군 → 웹 시각화', path: '/viz/pointcloud/las' },
   { name: '같은 CSV, 파일과 서버로', path: '/viz/attribute/csv' },
 ]
+
 const launch = () => chromium.launch({ headless: true, ...(process.env.VIZ_BROWSER_PATH ? { executablePath: process.env.VIZ_BROWSER_PATH } : { channel: 'chrome' }) })
 
 test('홈·시각화 탐색은 데스크톱과 모바일에서 대표 예시와 두 도구 펼침·외부 도구 연결을 보여 준다', { timeout: 60_000 }, async t => {
@@ -16,25 +19,37 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 대표 예시와 
   const page = await browser.newPage()
   const faults: string[] = []
   page.on('pageerror', error => faults.push(error.message))
-  for (const width of [1440, 768, 390]) {
+
+  for (const width of [1440, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 })
+
     for (const path of ['/', '/viz']) {
       assert.equal((await page.goto(base + path))?.status(), 200)
       await expect(page.locator('h1')).toContainText(path === '/' ? '공간 데이터를 웹으로 잇는 두 도구' : '공간 데이터 시각화')
+
+      if (width <= 390) {
+        const nav = page.getByRole('navigation', { name: '프로젝트', exact: true })
+        await expect(nav.locator('ul.projects li')).toHaveCount(3)
+        assert.equal(await nav.locator('ul.projects li').evaluateAll(items => new Set(items.map(item => item.getBoundingClientRect().top)).size), 1)
+      }
+
       const section = page.getByRole('region', { name: path === '/' ? '대표 예시' : '대표 예시로 시작하기', exact: true })
+
       for (const example of examples) {
         const link = section.getByRole('link', { name: new RegExp(example.name) })
         await expect(link).toHaveAttribute('href', example.path + '/view')
         await expect(link.locator('img')).toBeVisible()
-        await expect.poll(() => link.locator('img').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+        await expect.poll(() => link.locator('img').evaluate(img => img instanceof HTMLImageElement ? img.naturalWidth : 0)).toBeGreaterThan(0)
       }
+
       // 주소·코드 변환은 정식 기능 (개발 중 표시 없음)
       await expect(page.locator('.flow-bar').getByRole('link', { name: /국내 주소·코드 변환/ })).not.toContainText('개발 중')
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${path}: ${width}px 가로 넘침`)
     }
   }
+
   // 두 도구 펼침: 주소·코드 변환 띠를 누르면 그쪽이 펼쳐지고(제목으로 초점) 시각화는 띠로 접힌다, 다시 누르면 반대로
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 900 })
     // 띠 버튼은 서버가 그린 HTML에 이미 있으므로 화면이 살아난(hydration) 뒤에 누른다
     await page.goto(base, { waitUntil: 'networkidle' })
@@ -49,9 +64,12 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 대표 예시와 
     await expect(featured).toBeVisible()
     await expect(linkTitle).toBeHidden()
   }
-  // 외부 도구 연결: 버튼 하나 → QGIS(개발 중)·AI(MCP) 두 갈래, Esc로 닫힘
+
+  // 외부 도구 연결: 버튼 하나 → QGIS(베타)·AI(MCP) 두 갈래, Esc로 닫힘
   await page.getByRole('button', { name: '외부 도구 연결' }).click()
-  await expect(page.getByRole('link', { name: /QGIS 연결/ })).toContainText('개발 중')
+  const qgis = page.getByRole('link', { name: /QGIS 연결/ })
+  await expect(qgis).toContainText('베타')
+  await expect(qgis).toHaveAttribute('href', '/qgis')
   await expect(page.getByRole('link', { name: /AI 연결 \(MCP\)/ })).toHaveAttribute('href', '/ai')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('link', { name: /QGIS 연결/ })).toBeHidden()
@@ -70,16 +88,20 @@ test('기존 유형 선택과 대표 예시의 수집·전처리·변환·결과
   await expect(picker).toBeVisible()
   await picker.getByRole('link', { name: /CSV/ }).click()
   await expect(page).toHaveURL(base + '/viz/attribute/csv')
+
   for (const example of examples) {
     for (const [suffix, heading] of [['', '수집'], ['/preprocess', '전처리'], ['/convert', '웹 형태 변환']]) {
       assert.equal((await page.goto(base + example.path + suffix))?.status(), 200)
       await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()
       await expect(page.getByRole('navigation', { name: '변환 단계' }).getByRole('link', { name: /시각화·렌더링/ })).toHaveAttribute('href', example.path + '/view')
     }
+
     // 데이터가 없는 환경에서도 경로·메뉴만 검사한다. 지도 로드 성공으로 보고하지 않는다.
     assert.equal((await page.goto(base + example.path + '/view'))?.status(), 200)
-    await expect(page.getByRole('region', { name: '렌더러별 결과 (웹 뷰어 4종 + 엔진)', exact: true })).toBeVisible()
+    await expect(page.getByRole('region', { name: '렌더러별 결과 (웹 뷰어 4종)', exact: true })).toBeVisible()
+    await expect(page.getByRole('region', { name: '렌더러별 결과 (웹 뷰어 4종 + 엔진)', exact: true })).toHaveCount(0)
   }
+
   assert.equal((await page.goto(base + '/link'))?.status(), 200)
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   await expect(page).not.toHaveTitle(/개발 중/)
@@ -94,11 +116,95 @@ test('프로덕션 MCP 리소스에 설치 SDK가 포함된다 (외부 자산 �
     headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri: 'ui://geo/app.html' } }),
   })
+
   assert.equal(response.status, 200)
   const body = await response.json()
   assert.equal(body.error, undefined)
-  const html = body.result?.contents?.[0]?.text
-  assert.equal(typeof html, 'string')
+  const html = z.string().min(1).parse(body.result?.contents?.[0]?.text)
   assert.match(html, /globalThis\.McpApps/)
   assert.ok(!html.includes('__MCP_APPS_SDK__'), 'SDK 치환 자리 표시자가 남으면 안 됨')
+})
+
+test('홈 본문에서 노트 목록과 다섯 질문으로 직접 이동하고 첫 질문을 새로고침해도 열린다', { timeout: 90_000 }, async t => {
+  const browser = await launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const faults: string[] = []
+  page.on('pageerror', error => faults.push(error.message))
+
+  const notebook = page.getByRole('region', { name: '개념 정리노트', exact: true })
+
+  const topics = [
+    ['좌표계', 'crs'], ['벡터 타일', 'vtile'], ['래스터', 'raster'], ['3D Tiles', 'tiles3d'], ['BIM', 'bim'],
+  ] as const
+
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto(base)
+    const all = notebook.getByRole('link', { name: '개념 정리노트', exact: true })
+    await expect(all).toBeInViewport()
+    await expect(all).toHaveAttribute('href', '/notes')
+    await all.click()
+    await expect(page).toHaveURL(base + '/notes')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('공간 데이터 개념 정리')
+
+    for (const [name, id] of topics) {
+      await page.getByRole('link', { name: '소개로' }).click()
+      const link = notebook.getByRole('link', { name, exact: true })
+      await expect(link).toHaveAttribute('href', '/notes#' + id)
+      await link.click()
+      await expect(page).toHaveURL(base + '/notes#' + id)
+      const title = page.locator('details#' + id + '[open] > summary')
+      await expect(title).toContainText(name)
+      await expect(title).toBeInViewport()
+
+      if (id === 'crs') {
+        await page.reload()
+        await expect(title).toBeInViewport()
+      }
+
+      await expect.poll(() => page.evaluate(note => {
+        const bar = document.querySelector('.flow-bar')
+        const item = document.querySelector('details#' + note + ' > summary')
+
+        return !!bar && !!item && item.getBoundingClientRect().top >= bar.getBoundingClientRect().bottom - 1
+      }, id)).toBe(true)
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, name)
+    }
+  }
+
+  assert.deepEqual(faults, [])
+})
+
+test('업로드 보관 안내는 서버 응답을 따르고 조회 실패 시 기간을 단정하지 않는다', async t => {
+  const browser = await launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const status = page.getByRole('status').filter({ hasText: '민감한 자료' })
+
+  const cases = [
+    { settings: { ephemeral: true, resultMinutes: 25, downloadGraceMinutes: 7 }, expected: /첫 다운로드 완료 7분 후.*변환 완료 25분 후/ },
+    { settings: { ephemeral: false }, expected: /운영자가 정리할 때까지/ },
+    { settings: null, expected: /보관 기간을 확인할 수 없습니다/ },
+  ]
+
+  for (const { settings, expected } of cases) {
+    await page.route('**/api/jobs/capabilities', route => settings
+      ? route.fulfill({ json: { service: false, ...settings } })
+      : route.fulfill({ status: 404 }), { times: 1 })
+    const response = await page.goto(base + '/viz/upload')
+    assert.ok(response)
+    assert.doesNotMatch(await response.text(), /운영자가 정리할 때까지/)
+    await expect(status).toHaveText(expected)
+  }
+
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+
+  for (const path of ['/ai', '/qgis']) {
+    await page.goto(base + path)
+    await expect(page.getByRole('main')).toHaveCount(1)
+    await expect(page.getByText(/첫 다운로드 완료 10분 후.*변환 완료 30분 후/)).toBeVisible()
+    await page.locator('.addr button').click()
+    await expect(page.locator('.addr button')).toContainText('직접 선택해 복사하세요')
+  }
 })

@@ -4,16 +4,13 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { DOWNLOAD_GRACE_MINUTES, RESULT_MINUTES } from '../../shared/upload-retention.ts'
 import type { Job } from '../../shared/types.ts'
 
 /** 공개 배포: 업로드 원본·결과를 보관하지 않는다 */
 export const ephemeralUploads = () => process.env.GEO_PUBLIC_CONVERSIONS === '1'
 
-/** 변환이 끝난 뒤 결과를 남겨 두는 최대 시간 (내려받지 않아도 이 뒤엔 지움) */
-export const RESULT_MINUTES = 30
-
-/** 내려받기를 마친 뒤 남겨 두는 시간 (다른 결과 파일·HTML 지도도 이어서 받을 수 있게) */
-export const DOWNLOAD_GRACE_MINUTES = 10
+export { DOWNLOAD_GRACE_MINUTES, RESULT_MINUTES }
 
 /** 올렸지만 변환을 시작하지 않은 파일을 남겨 두는 시간 */
 export const STAGE_MINUTES = 30

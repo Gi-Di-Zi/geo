@@ -1,14 +1,12 @@
 <script setup lang="ts">
+import { publicUploadNotice } from '#shared/upload-retention'
+
 // QGIS 연결 방법: ① 플러그인(사용자 지정 저장소 plugins.xml 하나) ② 결과 주소를 QGIS에 바로 ③ 공간 서비스(WMS·WMTS·WFS·OGC API·벡터 타일) 연결.
 // 예시 주소는 공개 사이트의 예시 결과·서버이며 QGIS 3.44에서 열리는 것을 확인한 것. 플러그인 원본은 qgis/, 저장소는 빌드 때 scripts/qgis-plugins.ts
 useHead(pageHead('/qgis', 'QGIS 연결 (베타)', 'QGIS 플러그인 두 개를 설치하고 변환 결과 주소와 WMS·WFS·벡터 타일 서비스를 여는 방법을 안내합니다.'))
+
 const site = 'https://geospatial.kro.kr'
 const repo = `${site}/qgis/plugins.xml`
-const copied = ref('')
-
-function copy(text: string) {
-  void navigator.clipboard?.writeText(text).then(() => { copied.value = text; setTimeout(() => { copied.value = '' }, 1500) })
-}
 
 const ways = [
   { href: '#plugins', title: '플러그인', text: '레이어를 웹 지도 결과 파일·HTML 지도로 변환하고, 속성 표의 주소·PNU를 코드·위치 열로 바꿉니다. 저장소 주소 하나로 설치·업데이트.' },
@@ -75,7 +73,7 @@ const services = [
 <template>
   <div>
     <FlowSteps />
-    <main class="wrap page">
+    <div class="wrap page">
       <h1>QGIS 연결 <small class="beta">베타</small></h1>
       <p class="prose lead">QGIS에서 geo-web-bridge를 쓰는 세 가지 방법입니다. 이 사이트의 공간 데이터 시각화·주소·코드 변환과 같은 서버·규칙을 씁니다.</p>
       <p class="prose beta-note"><strong>베타:</strong> 외부 도구 연결은 이 사이트의 변환·주소 기능을 QGIS에서 이렇게 활용할 수 있다는 것을 보여 주는 기능입니다. 두 플러그인은 아직 충분히 시험하지 않아 오류가 날 수 있습니다. 문제가 생기면 <a href="https://github.com/Gi-Di-Zi/geo/issues">GitHub 이슈</a>로 알려 주세요.</p>
@@ -85,7 +83,7 @@ const services = [
 
       <section id="plugins" class="part" aria-labelledby="install">
         <h2 id="install">① 플러그인 설치</h2>
-        <p class="addr">저장소 주소 <code>{{ repo }}</code> <button class="btn" type="button" @click="copy(repo)">{{ copied === repo ? '복사됨' : '복사' }}</button></p>
+        <p class="addr">저장소 주소 <code>{{ repo }}</code> <CopyButton :text="repo" /></p>
         <ol class="flow prose">
           <li>QGIS 메뉴 <strong>플러그인 → 플러그인 관리 및 설치</strong>를 엽니다.</li>
           <li><strong>설정</strong> 탭에서 <strong>추가…</strong>를 누르고 이름은 <strong>geo-web-bridge</strong>, URL은 위 저장소 주소를 넣습니다. 같은 탭의 <strong>실험적인 플러그인도 표시</strong>(Show also experimental plugins)를 켭니다. 두 플러그인은 베타라 QGIS 저장소에 실험 버전으로 등록되어 있어 이 항목을 켜야 목록에 나옵니다.</li>
@@ -116,7 +114,7 @@ const services = [
           <li v-for="u in urls" :key="u.kind">
             <b>{{ u.kind }}</b>
             <span>{{ u.how }}</span>
-            <span class="url"><code>{{ u.url }}</code> <button class="btn" type="button" @click="copy(u.url)">{{ copied === u.url ? '복사됨' : '복사' }}</button></span>
+            <span class="url"><code>{{ u.url }}</code> <CopyButton :text="u.url" /></span>
           </li>
         </ul>
       </section>
@@ -128,7 +126,7 @@ const services = [
           <li v-for="s in services" :key="s.kind">
             <b>{{ s.kind }}</b>
             <span>{{ s.how }}</span>
-            <span class="url"><code>{{ s.url }}</code> <button class="btn" type="button" @click="copy(s.url)">{{ copied === s.url ? '복사됨' : '복사' }}</button></span>
+            <span class="url"><code>{{ s.url }}</code> <CopyButton :text="s.url" /></span>
           </li>
         </ul>
         <p class="prose small muted">업로드한 내 파일의 임시 공간 서비스(48시간)는 공개 서버에서 제공하지 않습니다. 직접 설치한 서버에서는 결과 화면의 서비스 주소를 같은 방법으로 연결합니다.</p>
@@ -137,7 +135,7 @@ const services = [
       <section class="part" aria-labelledby="server">
         <h2 id="server">서버 고르기</h2>
         <p class="prose">플러그인은 공개 서버(<code>{{ site }}</code>)를 씁니다. 화면에 서버 칸은 없습니다. 외부로 내보낼 수 없는 자료는 저장소를 받아 서버를 직접 설치하고, QGIS <strong>설정 → 옵션 → 고급</strong>의 고급 설정 편집기에서 <code>geo_web_bridge/server_override</code>·<code>geo_address_link/server_override</code>를 그 서버 주소로 넣습니다(패널에 개발 서버로 표시).</p>
-        <p class="prose small muted">공개 서버에 올린 원본·결과는 운영자가 정리할 때까지 보관되고 결과 주소를 아는 사람은 열 수 있습니다. 민감한 자료는 공개 서버에 올리지 마세요.</p>
+        <p class="prose small muted">공개 서버에서는 {{ publicUploadNotice }} 삭제 전에는 결과 주소를 아는 사람도 파일을 열 수 있습니다. 민감한 자료는 올리지 마세요.</p>
         <details class="dev">
           <summary>개발·시험 (저장소를 받은 경우)</summary>
           <ul class="small limits">
@@ -157,7 +155,7 @@ const services = [
           <li><strong>결과 열 이름이 짧음:</strong> Shapefile로 저장해도 깨지지 않게 10자 이하로 짓고, 레이어 속성의 별칭에 한글 이름이 있습니다.</li>
         </ul>
       </section>
-    </main>
+    </div>
   </div>
 </template>
 

@@ -13,7 +13,7 @@
 | `worker.proxy.conf` | 업로드 변환 작업자로 넘기는 경로 설정 |
 | `geo-conversion-worker.service` | 업로드 변환 작업자(systemd 사용자 서비스). 변환 도구는 별도 rootless Docker 엔진에서 메모리·CPU·시간을 제한해 실행 |
 | `compose.coolify.json` | 웹 컨테이너 구성 |
-| `selfhost-ci.json` | 자체 서버 CI의 필수 단계 (설치 → lint → 단위 시험 → 업로드 격리 시험 → 빌드) |
+| `selfhost-ci.json` | 자체 서버 CI의 필수 단계 (설치 → lint → 타입 검사 → 빌드) |
 
 ## 공개 배포에서 지키는 것
 

@@ -13,7 +13,9 @@
 
 ## 실제 검사 범위
 
-`npm run lint`는 `scripts/lint-scope.mjs`를 실행합니다. 스크립트가 아래 파일의 존재를 모두 확인한 뒤, 같은 `.oxlintrc.json`과 `--deny-warnings`로 실제 Oxlint를 실행합니다. 파일이 누락되거나 검사기/플러그인 로딩이 실패하면 성공으로 처리하지 않습니다.
+`npm run lint`는 `scripts/lint-scope.mjs`를 실행합니다. 스크립트가 등록된 파일의 존재를 모두 확인한 뒤, 같은 `.oxlintrc.json`과 `--deny-warnings`로 실제 Oxlint를 실행합니다. 파일이 누락되거나 검사기/플러그인 로딩이 실패하면 성공으로 처리하지 않습니다.
+
+전체 목록은 [검사 스크립트](../scripts/lint-scope.mjs)에서 관리합니다. 주요 대상은 아래와 같습니다.
 
 - `server/routes/mcp.ts`
 - `server/utils/jobs.ts`, `stage.ts`, `catalog.ts`, `upload-storage.ts`, `job-files.ts`
@@ -22,7 +24,8 @@
 - `server/api/jobs.post.ts`, `server/api/stage.ts`
 - `server/api/jobs/[id]/files/[...path].get.ts`
 - `server/api/jobs/[id]/download/[output].ts`
-- `shared/conversion.ts`
+- `shared/conversion.ts`, `shared/upload-retention.ts`
+- 홈과 QGIS 안내, 복사 버튼, `tests/viz/portfolio.test.ts`, `tests/viz/visit-analytics.test.ts`
 - `app/pages/ai.vue`, `app/pages/viz/upload.vue`, `app/pages/viz/[category]/[format]/[[step]].vue`의 SFC script
 - `scripts/pipeline.ts`
 - `scripts/lint-scope.mjs`, `scripts/lint-scope.test.mjs`
@@ -34,7 +37,7 @@
 
 일반 규칙18개와 native `oxc/no-accumulating-spread`를 모두 `error`로 등록했습니다. Effect 직접 의존성이나 사용 요청이 없어 opt-in Effect 규칙은 켜지 않았습니다. `no-runtime-typeof`에는 공식 `allowInTypeGuards:true`를 사용해 명시적 type predicate/assertion의 경계 검사만 허용하며, 그 밖의 임의 타입 분기는 오류로 남습니다. 이 옵션은 데이터의 업무 유효성을 대신 검증하지 않습니다. assertion에 형식적인 주석만 붙여 통과시키지 않고 실제 불변 조건을 확인해야 합니다.
 
-`.github/workflows/quality.yml`은 PR 및 `main`·`deploy/**` push에서 Node24의 `npm ci → npm run lint → npm run test:lint → npm run test:reference-updates → npm run build`를 실행합니다. 공식 `actions/checkout`·`actions/setup-node` v7 태그를 upstream에서 조회해 각각 `3d3c42e5aac5ba805825da76410c181273ba90b1`·`949feb2413d6458794dcd2491c4babbbce0c15c1` commit으로 고정했습니다. 워크플로 작성과 GitHub에서 실제 통과한 상태는 구분합니다. 자동 배포·추가 secret·다른 프로젝트 작업은 넣지 않았습니다.
+[자체 서버 CI](../deploy/selfhost-ci.json)는 설치 후 lint, 타입 검사, 빌드를 실행합니다. 검사기 자체의 정상·위반 입력 시험은 로컬 `npm test`에 포함됩니다.
 
 기존 명령은 보존하고 `dev`, `build`, `generate`, `setup`, `pipeline`, `check`, `test:viz`, `test:mcp-app`, `test:lint`, `test:reference-updates`, `test:link:unit`, `test:link`의 npm 선행 hook에 린트를 연결했습니다. 데이터 준비나 웹 시작보다 먼저 검사합니다. 직접 Node/CLI를 호출하는 실행까지 자동 통제한다는 뜻은 아닙니다. 배포 전에 정식 npm 진입점과 필요한 실제 검증을 실행해야 합니다.
 

@@ -16,14 +16,18 @@ const externals = [
   { to: '/qgis', name: 'QGIS 연결', badge: '베타', text: '플러그인 · 결과 주소 · 공간 서비스', icon: 'M12 4 3 9l9 5 9-5zM3 14l9 5 9-5' },
   { to: '/ai', name: 'AI 연결 (MCP)', badge: '베타', text: 'Claude·ChatGPT 대화에서 변환·주소 연계', icon: 'M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4h0A1.5 1.5 0 0 1 4 14.5z' },
 ]
+
 const external = computed(() => externals.some(l => route.path === l.to))
+
 // 메뉴는 popover(맨 위 층, 바깥 누르기·Esc 닫기는 브라우저 몫). 열기 직전에 버튼 아래로 붙인다:
 // 버튼이 오른쪽 절반이면 오른쪽 끝, 왼쪽이면 왼쪽 끝을 맞춘다 (상단바는 sticky라 열린 동안 제자리)
 const extButton = ref<HTMLButtonElement>(), extMenu = ref<HTMLElement>()
+
 function placeMenu(e: Event) {
-  if ((e as ToggleEvent).newState !== 'open' || !extButton.value || !extMenu.value) return
+  if (!('newState' in e) || e.newState !== 'open' || !extButton.value || !extMenu.value) return
   const r = extButton.value.getBoundingClientRect(), s = extMenu.value.style
   s.top = `${r.bottom + 8}px`
+
   if (r.left > innerWidth / 2) { s.right = `${innerWidth - r.right}px`; s.left = 'auto' }
   else { s.left = `${r.left}px`; s.right = 'auto' }
 }
@@ -140,14 +144,23 @@ function placeMenu(e: Event) {
 .home svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (max-width: 768px) {
   .inner { gap: 6px 12px; }
+  .projects { gap: 4px 10px; }
+  .projects li + li { padding-left: 10px; }
   /* 좁으면 단계 줄만 옆으로 밀린다 */
   .steps { order: 3; width: 100%; overflow-x: auto; scrollbar-width: none; }
   .extra { margin-left: 0; }
 }
 /* 아주 좁으면 지금 단계만 이름을 보이고 나머지는 번호만 (이름은 title로) */
 @media (max-width: 480px) {
+  .projects { width: 100%; gap: 4px 6px; justify-content: space-between; font-size: clamp(0.8125rem, 4vw, var(--fs-0)); }
+  .projects li + li { padding-left: 0; border-left: 0; }
+  .project { display: inline-block; }
   .steps li:not(.now) .label { display: none; }
   .steps li:not(.now) a { padding-right: 4px; }
   .steps li + li::before { width: 12px; }
+}
+@media (max-width: 360px) {
+  .inner { padding-inline: 8px; }
+  .projects { column-gap: 4px; }
 }
 </style>

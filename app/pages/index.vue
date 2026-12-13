@@ -4,10 +4,21 @@ import { tools } from '#shared/catalog/tools'
 import { viewers } from '#shared/viewers'
 
 useHead(pageHead('/', 'geo-web-bridge · 공간 데이터 시각화', '공개 공간 데이터 예시를 둘러보고 내 파일 변환, 국내 주소·코드 조회, AI와 QGIS 연결 방법을 찾아보세요.'))
+
 const base = useRuntimeConfig().app.baseURL
+
+// 홈에서는 노트 본문 전체를 불러오지 않고, 해당 질문을 펼치는 주소만 연결한다.
+const noteLinks = [
+  { id: 'crs', label: '좌표계' },
+  { id: 'vtile', label: '벡터 타일' },
+  { id: 'raster', label: '래스터' },
+  { id: 'tiles3d', label: '3D Tiles' },
+  { id: 'bim', label: 'BIM' },
+]
 
 // 숫자는 카탈로그에서 센다 → 확장자·레시피가 늘면 같이 바뀐다
 const open = formats.filter(f => !f.closed)
+
 const stats = [
   [categories.length, '데이터 유형'],
   [open.length, '확장자 예시'],
@@ -25,11 +36,13 @@ const uses = [
 ]
 
 const linkInputs = ['지번·도로명주소', 'PNU (19자리)', '법정동코드 (10자리)', '행정동코드', '우편번호', '좌표 (5개 좌표계)']
+
 const linkOutputs = [
   { name: '주소·코드', items: ['지번주소 · 도로명주소', '우편번호', 'PNU', '시도·시군구·읍면동·리 코드', '행정동코드'] },
   { name: '위치', items: ['대표 좌표 (5개 좌표계로)', '법정동 경계 SHP'] },
   { name: '필지 단위', items: ['필지 실재 · 경계 GeoJSON', '건물 유무 · 이름 · 층수', '지목 · 면적 · 용도지역 · 공시지가'] },
 ]
+
 const linkUses = [
   { to: '/link', title: '웹에서 찾기', text: '한 번에 20줄. 주소는 검색 후보에서 고르고, 좌표로도 찾기' },
   { to: '/qgis', title: 'QGIS에서 쓰기', text: '속성 표의 한 열이나 도형 위치를 결과 열·점·필지 레이어로 (베타)' },
@@ -51,13 +64,16 @@ const panels = [
   { ...vizProject, no: '01', keys: ['3D Tiles', 'PMTiles', '점군', '웹 지도 4종'], color: 'var(--link)' },
   { ...linkProject, no: '02', keys: ['PNU', '법정동·행정동', '필지 경계', '공시지가'], color: '#0F766E' },
 ]
+
 const shown = ref(vizProject.id)
 const box = ref<HTMLElement>()
+
 // 누른 띠는 사라지므로 펼친 쪽 제목으로 초점을 옮기고, 묶음 머리가 화면 위로 지나갔으면 끌어올린다
 async function show(id: string) {
   shown.value = id
   await nextTick()
   document.getElementById(`${id}-title`)?.focus({ preventScroll: true })
+
   if (box.value && box.value.getBoundingClientRect().top < 0) box.value.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
 }
 </script>
@@ -66,11 +82,29 @@ async function show(id: string) {
   <div>
     <FlowSteps />
     <div class="wrap page">
-      <header class="hero">
-        <p class="eyebrow">geo-web-bridge</p>
-        <h1>공간 데이터를 웹으로 잇는 두 도구</h1>
-        <p class="lead">공개 원본을 다듬어 웹 지도·3D로 바꾸는 공간 데이터 시각화와, 국내 주소·코드를 서로 바꾸고 필지·위치를 붙이는 주소·코드 변환입니다. 웹에서 바로 쓰고, QGIS와 AI 대화(MCP)에도 연결합니다.</p>
-      </header>
+      <div class="intro">
+        <header class="hero">
+          <p class="eyebrow">geo-web-bridge</p>
+          <h1>공간 데이터를 웹으로 잇는 두 도구</h1>
+          <p class="lead">내 파일을 웹 지도와 3D로 바꾸거나, 국내 주소와 코드로 위치와 필지 정보를 찾아보세요. 두 도구 모두 QGIS와 AI 대화에서도 쓸 수 있습니다.</p>
+        </header>
+
+        <section class="notebook" aria-labelledby="notebook-title">
+          <h2 id="notebook-title">
+            <NuxtLink :to="notesProject.base" class="notebook-link">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14" /></svg>
+              {{ notesProject.name }}
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6" /></svg>
+            </NuxtLink>
+          </h2>
+          <p>{{ notesProject.summary }}</p>
+          <ul>
+            <li v-for="topic in noteLinks" :key="topic.id">
+              <NuxtLink :to="`${notesProject.base}#${topic.id}`">{{ topic.label }}</NuxtLink>
+            </li>
+          </ul>
+        </section>
+      </div>
 
       <div ref="box" class="tools">
         <section v-for="p in panels" :key="p.id" class="tool" :class="{ open: shown === p.id }" :style="{ '--c': p.color }" :aria-label="p.name">
@@ -193,9 +227,27 @@ async function show(id: string) {
 
 <style scoped>
 .page { padding-top: 48px; padding-bottom: 24px; }
-.hero { max-width: 52rem; }
+.intro { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(22rem, 1fr); gap: 24px 4%; align-items: center; }
+.hero { min-width: 0; }
 .eyebrow { display: flex; align-items: center; gap: 8px; font-size: var(--fs-0); font-weight: 600; color: var(--ink-2); }
-.hero h1 { margin-top: 6px; font-size: var(--fs-5); }
+.hero h1 { margin-top: 6px; font-size: clamp(1.875rem, 3.3vw, var(--fs-5)); text-wrap: balance; }
+.notebook {
+  --accent: #5141a4;
+  padding: 18px 22px 12px;
+  border: 1px solid #d9d4ed;
+  border-radius: 18px;
+  background: #f8f7ff;
+}
+.notebook h2 { font-size: var(--fs-2); }
+.notebook-link { display: flex; align-items: center; gap: 10px; min-height: 36px; color: var(--ink); text-decoration: none; }
+.notebook-link svg { width: 23px; height: 23px; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+.notebook-link svg:last-child { margin-left: auto; transition: translate 0.2s; }
+.notebook-link:is(:hover, :focus-visible) { color: var(--accent); }
+.notebook-link:is(:hover, :focus-visible) svg:last-child { translate: 3px 0; }
+.notebook p { margin-top: 6px; color: var(--ink-2); }
+.notebook ul { display: flex; flex-wrap: wrap; gap: 0 16px; list-style: none; padding: 0; margin: 8px 0 0; }
+.notebook li a { display: inline-flex; align-items: center; min-height: 36px; font-size: var(--fs-0); font-weight: 600; color: var(--accent); text-decoration-color: #b4abdc; }
+.notebook li a:hover { text-decoration-color: currentColor; }
 .lead { margin-top: 14px; font-size: var(--fs-2); line-height: 1.6; color: var(--ink-2); }
 .go { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
 .btn-go { padding: 9px 16px; border: 1px solid var(--rule); border-radius: var(--r-panel); background: var(--surface); color: var(--ink); font-weight: 600; text-decoration: none; }
@@ -296,6 +348,10 @@ async function show(id: string) {
 
 /* 좁으면 위아래로: 닫힌 쪽은 한 줄 띠, 폭 애니메이션 없이 내용만 떠오른다 */
 @media (max-width: 860px) {
+  .intro { grid-template-columns: minmax(0, 1fr); }
+  .page { padding-top: 28px; }
+  .notebook { padding: 14px 18px 10px; }
+  .tools { margin-top: 24px; }
   .tools { flex-direction: column; }
   .tool { flex: none; }
   .rail { position: static; width: 100%; min-height: 0; padding: 22px 18px 18px; gap: 8px; }
@@ -306,4 +362,9 @@ async function show(id: string) {
   .arrow { rotate: 90deg; justify-self: center; }
 }
 @media (max-width: 560px) { .stack li { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
+@media (max-width: 480px) {
+  .lead { font-size: 1.0625rem; }
+  .notebook ul { gap: 0 8px; justify-content: space-between; }
+  .full h2 { font-size: var(--fs-3); text-wrap: balance; }
+}
 </style>

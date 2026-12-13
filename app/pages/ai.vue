@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { publicUploadNotice } from '#shared/upload-retention'
+
 useHead(pageHead('/ai', 'AI 연결 (베타)', 'Claude Code와 Codex CLI에서 지도 변환과 주소 조회 도구를 연결하는 명령과 대화 예시를 확인하세요.'))
 
 const origin = ref('https://geospatial.kro.kr')
@@ -6,12 +8,6 @@ const origin = ref('https://geospatial.kro.kr')
 onMounted(() => { origin.value = location.origin })
 
 const endpoint = computed(() => `${origin.value}/mcp`)
-const copied = ref('')
-
-async function copy(key: string, text: string) {
-  await navigator.clipboard.writeText(text)
-  copied.value = key
-}
 
 const clients = computed(() => [
   { name: 'Claude Code', command: `claude mcp add --transport http geo-web-bridge ${endpoint.value}`, check: '/mcp에서 연결 확인' },
@@ -43,11 +39,11 @@ const tools = [
 <template>
   <div>
     <FlowSteps />
-    <main class="wrap page">
+    <div class="wrap page">
       <h1>AI 연결 (MCP Apps) <small class="beta">베타</small></h1>
       <p class="prose lead">쓸 웹 지도 라이브러리와 목적을 말하면 → 파일을 올리고 → 서버가 맞는 변환을 추천하고 → 확인·변경한 조건으로 변환해 → 그 라이브러리에 바로 쓸 결과 파일·주소·적용 코드를 받습니다. 변환 도구 이름을 몰라도 됩니다.</p>
       <p class="prose beta-note"><strong>베타:</strong> 외부 도구 연결은 이 사이트의 변환·주소 기능을 AI 대화에서 이렇게 활용할 수 있다는 것을 보여 주는 기능입니다. 대화 안 화면과 파일 내려받기 지원은 호스트에 따라 달라집니다. 연결이 원활하지 않으면 <NuxtLink to="/viz/upload">웹 업로드</NuxtLink>를 이용하세요. 웹 업로드도 같은 추천 규칙을 씁니다.</p>
-      <p class="addr">연결 주소 <code>{{ endpoint }}</code> <button class="btn" type="button" @click="copy('endpoint', endpoint)">{{ copied === 'endpoint' ? '복사됨' : '복사' }}</button></p>
+      <p class="addr">연결 주소 <code>{{ endpoint }}</code> <CopyButton :text="endpoint" /></p>
 
       <section class="part" aria-labelledby="connect">
         <h2 id="connect">연결과 사용</h2>
@@ -77,7 +73,7 @@ const tools = [
             <ul class="small limits">
               <li>여러 파일 결과(타일 폴더·3D Tiles·지형)는 폴더 구조 그대로 zip. 결과 안에 이 서버 주소 의존이 없는지 서버가 검사</li>
               <li>좌표계·범위·레이어 이름, 형식별 호스팅 조건(MIME·Range 요청·CORS), 대상 라이브러리 적용 코드 제공</li>
-              <li>내려받은 파일은 이 서버와 무관하게 계속 사용. 서버는 원본·결과를 보관하지 않음 — 내려받고 10분 뒤(늦어도 변환 완료 30분 뒤) 지움</li>
+              <li>내려받은 파일은 서버에서 결과가 삭제된 후에도 사용할 수 있습니다. <a href="#deployment">공개 서버의 보관 기간 확인</a></li>
             </ul>
           </article>
           <article class="vendor">
@@ -97,7 +93,7 @@ const tools = [
         <div class="vendors">
           <article v-for="client in clients" :key="client.name" class="vendor">
             <h3>{{ client.name }}</h3>
-            <div class="cmd"><pre>{{ client.command }}</pre><button class="btn" type="button" @click="copy(client.name, client.command)">{{ copied === client.name ? '복사됨' : '복사' }}</button></div>
+            <div class="cmd"><pre>{{ client.command }}</pre><CopyButton :text="client.command" /></div>
             <p class="small muted">{{ client.check }}.</p>
           </article>
         </div>
@@ -115,7 +111,7 @@ const tools = [
         <ul class="prose limits">
           <li>파일은 최대 200MB, 업로드는 접속자별 하루 1GiB, 변환은 한 번에 하나입니다. 저장 공간이 부족하거나 다른 작업이 진행 중이면 새 요청을 거절합니다.</li>
           <li>파일 결과를 만드는 경로만 제공합니다. 서버 로컬 파일 경로·외부 URL 가져오기·새 공간 서비스 발행은 제공하지 않습니다.</li>
-          <li>서버는 올린 원본과 결과를 보관하지 않습니다. 내려받기를 마치고 10분 뒤, 내려받지 않아도 변환 완료 30분 뒤 지웁니다. 결과는 바로 내려받으세요.</li>
+          <li>{{ publicUploadNotice }}</li>
           <li>준비된 26개 예시와 기존 공간 서버 데이터는 계속 조회할 수 있습니다.</li>
           <li><NuxtLink to="/link">국내 주소·코드 변환</NuxtLink>는 즉시 변환·조회·경계 SHP를 제공합니다. 위치·우편번호·경계처럼 외부 원천(VWorld)을 부르는 조회는 접속자별 하루 2,000줄까지이며, 대량 파일 작업은 공개하지 않습니다.</li>
         </ul>
@@ -130,7 +126,7 @@ const tools = [
           <li>실제 Claude·ChatGPT 계정에서의 연결과 호스트별 앱 표시·도구 승인·내려받기는 아직 확인하지 않았습니다.</li>
         </ul>
       </section>
-    </main>
+    </div>
   </div>
 </template>
 

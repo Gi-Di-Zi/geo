@@ -2,7 +2,8 @@
 import { sniff, type Sniff } from '#shared/sniff'
 import { kindLabels, viewers } from '#shared/viewers'
 import type { Form, FormatSpec, Priority, Recipe, ViewerId } from '#shared/types'
-import { fileUploadRecipes, publishesService, SERVICE_HOURS } from '#shared/conversion'
+import { temporaryUploadNotice } from '#shared/upload-retention'
+import { MAX_UPLOAD_BYTES, fileUploadRecipes, publishesService, SERVICE_HOURS } from '#shared/conversion'
 import { deliveries, forms, priorities, readIntent, recommend, type Delivery, type Intent } from '#shared/recommend'
 
 // 내 파일로 해 보기: ① 파일 넣기(형식 판별) → ② 형식 고르기 → ③ 대상 라이브러리·목적·제공 방식 → 추천 (고급 설정에서 다른 방식) → ④ 변환 시작
@@ -34,16 +35,22 @@ watch(() => route.query, () => {
 /** 이 서버가 48시간 임시 서비스 발행을 허용하는지 (공개 배포는 false). 묻지 못하면 미제공으로 본다 */
 const serviceOn = ref(false)
 
-/** 공개 배포: 올린 파일·결과를 보관하지 않음 (내려받은 뒤·시간이 지나면 지움). 분 단위 기준은 서버가 알려 준다 */
-const keep = ref<{ ephemeral: boolean; resultMinutes: number; downloadGraceMinutes: number } | null>(null)
+const retention = ref('파일 보관 기간을 확인하고 있습니다.')
 
-onMounted(() => $fetch<{ service: boolean; ephemeral?: boolean; resultMinutes?: number; downloadGraceMinutes?: number }>('/api/jobs/capabilities').then(r => {
-  serviceOn.value = r.service
-  keep.value = { ephemeral: !!r.ephemeral, resultMinutes: r.resultMinutes ?? 30, downloadGraceMinutes: r.downloadGraceMinutes ?? 10 }
+onMounted(async () => {
+  const settings = await $fetch('/api/jobs/capabilities').catch(() => null)
+  serviceOn.value = settings?.service === true
 
-  // 서비스를 제공하지 않는 서버는 파일 방식만 (제공 방식 선택을 숨긴다)
-  if (!r.service) delivery.value = 'file'
-}, () => { serviceOn.value = false; delivery.value = 'file' }))
+  if (!serviceOn.value) delivery.value = 'file'
+
+  if (settings?.ephemeral === true && settings.downloadGraceMinutes > 0 && settings.resultMinutes > 0) {
+    retention.value = temporaryUploadNotice(settings.downloadGraceMinutes, settings.resultMinutes)
+  } else if (settings?.ephemeral === false) {
+    retention.value = '원본과 결과는 운영자가 정리할 때까지 서버에 보관됩니다. 보관 기간은 보장되지 않습니다.'
+  } else {
+    retention.value = '파일 보관 기간을 확인할 수 없습니다. 결과는 바로 내려받으세요.'
+  }
+})
 
 /** 사용자가 고급 설정에서 방식을 직접 골랐는지. 조건을 바꿔도 그 방식이 맞으면 유지 */
 const picked = ref(false)
@@ -66,7 +73,6 @@ const over = ref(false)
 /** 파일에 좌표계가 없을 때 고른 원본 좌표계 */
 const srs = ref('')
 let run = 0
-const LIMIT = 200 * 1024 ** 2
 
 // 국내 파일에 흔한 좌표계. 목록 밖 값도 EPSG:번호로 입력 가능
 const SRS_LIST = [
@@ -136,7 +142,7 @@ async function take(f?: File | null) {
   file.value = f; found.value = null; format.value = undefined; error.value = ''; shown.value = 1
   const result = await sniff(f, f.name, formats).catch<Sniff>(error => ({ ext: '', byExt: [], facts: [], picks: [], warns: [], note: error instanceof Error ? `파일 읽기 실패: ${error.message}` : '파일을 읽지 못했습니다.' }))
 
-  if (f.size > LIMIT) Object.assign(result, { picks: [], note: `${bytes(f.size)} — 업로드 상한 ${bytes(LIMIT)} 넘음` })
+  if (f.size > MAX_UPLOAD_BYTES) Object.assign(result, { picks: [], note: `${bytes(f.size)} — 업로드 상한 ${bytes(MAX_UPLOAD_BYTES)} 넘음` })
   srs.value = result.srs?.guess ?? ''
 
   // 판별은 수십 ms. 단계마다 잠깐 머물러 무엇을 보고 정했는지 보이게 한다 (새 파일을 놓으면 앞 판별 표시는 멈춤)
@@ -197,13 +203,11 @@ function drop(e: DragEvent) {
 <template>
   <div>
     <FlowSteps />
-    <main class="wrap body">
+    <div class="wrap body">
       <header class="head">
         <h1>내 파일로 해 보기</h1>
-        <p class="lead">파일을 넣으면 형식 판별 → 쓸 웹 지도 라이브러리·목적에 맞는 변환 추천 → 변환 과정 실시간 표시 → 지도·적용 코드. 최대 200MB, 한 번에 한 파일을 변환합니다.
-          <template v-if="keep?.ephemeral">이 서버는 올린 파일과 결과를 <strong>보관하지 않습니다</strong> — 결과는 내려받고 {{ keep.downloadGraceMinutes }}분 뒤(내려받지 않아도 변환 완료 {{ keep.resultMinutes }}분 뒤) 지우니 바로 내려받으세요.</template>
-          <template v-else>서버의 원본·결과 파일은 운영자가 정리할 때까지 보관되며(기간 보장 없음) 결과 링크를 아는 사용자가 열 수 있습니다.</template>
-          지원하는 대화 호스트에서도 사용할 수 있습니다: <NuxtLink to="/ai">MCP Apps 연결 (베타)</NuxtLink>.</p>
+        <p class="lead">파일 형식을 확인하고 사용할 지도에 맞는 변환 방법을 추천합니다. 한 번에 파일 한 개(최대 {{ MAX_UPLOAD_BYTES / 1024 ** 2 }}MB)를 변환할 수 있습니다. <NuxtLink to="/ai">AI 대화에서 사용하기</NuxtLink></p>
+        <p class="small muted" role="status">{{ retention }} 결과 링크를 아는 사람도 파일을 열 수 있습니다. 민감한 자료는 올리지 마세요.</p>
       </header>
 
       <ol class="flow">
@@ -214,7 +218,7 @@ function drop(e: DragEvent) {
               <input type="file" class="sr-only" :disabled="sent !== null" @change="take(($event.target as HTMLInputElement).files?.[0])">
               <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /></svg>
               <span><strong>파일 끌어 놓기</strong> 또는 <span class="pick">고르기</span></span>
-              <span class="small muted">SHP는 zip으로(폴더째 가능), 타일셋은 zip 하나로. 받는 형식: 홈의 유형 카드</span>
+              <span class="small muted">SHP는 zip으로(폴더째 가능), 타일셋은 zip 하나로. 지원 형식은 시각화 목록에서 확인하세요.</span>
             </label>
           </div>
           <ol v-if="file" class="sniff" aria-live="polite">
@@ -347,7 +351,7 @@ function drop(e: DragEvent) {
           <p v-if="error" class="small err" role="alert">{{ error }}</p>
         </li>
       </ol>
-    </main>
+    </div>
   </div>
 </template>
 
