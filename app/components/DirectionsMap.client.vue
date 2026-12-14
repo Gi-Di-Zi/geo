@@ -18,7 +18,9 @@ import { busColor, railColors } from '#shared/directions/transit'
 import type { Journey } from '#shared/directions/transit'
 import { journeyStyle, stopSymbol } from '../utils/journey-style'
 
-const props = defineProps<{ stations?: Place[]; collapsed: boolean; start?: Place; end?: Place; place?: Place; journey?: Journey; transit: boolean; traffic: boolean; focus: number }>()
+type Origin = { place: Place; label: string; route?: Journey; active: boolean }
+
+const props = defineProps<{ starts?: Origin[]; stations?: Place[]; collapsed: boolean; start?: Place; end?: Place; place?: Place; journey?: Journey; transit: boolean; traffic: boolean; focus: number }>()
 const emit = defineEmits<{ pick: [value: Place]; resetFocus: [] }>()
 const target = ref<HTMLDivElement>()
 const unavailable = ref(false)
@@ -51,6 +53,8 @@ function drawStops() {
   if (!props.stations || zoom < 12 || (!showBus.value && !showRail.value)) return
   const [west, south, east, north] = transformExtent(view.calculateExtent(map.getSize()), 'EPSG:3857', 'EPSG:4326')
 
+  const pinned = [props.start, props.end, props.place, ...(props.starts?.map(origin => origin.place) ?? [])]
+
   for (const place of props.stations) {
     const [x, y] = place.point
 
@@ -59,7 +63,7 @@ function drawStops() {
 
     if (bus ? !showBus.value || zoom < 16 : !showRail.value) continue
 
-    if ([props.start, props.end, props.place].some(p => p?.point[0] === x && p.point[1] === y)) continue
+    if (pinned.some(p => p?.point[0] === x && p.point[1] === y)) continue
     const color = bus ? busColor : railColors.get(place.detail?.split(' · ')[0] ?? '') ?? '#40546c'
     const feature = new Feature(new Point(fromLonLat(place.point)))
 
@@ -159,6 +163,24 @@ function draw() {
     return
   }
 
+  for (const origin of props.starts ?? []) {
+    pin(origin.place.point, origin.label, origin.active ? '#00694e' : '#495e79')
+
+    if (props.focus >= 0) continue
+    points.push(origin.place.point)
+
+    if (origin.active) continue
+
+    for (const leg of origin.route?.legs ?? []) {
+      const path = new LineString(leg.path.map(point => fromLonLat(point)))
+      const line = new Feature(path)
+
+      line.setStyle(journeyStyle(path, leg, true, false, 0))
+      source.addFeature(line)
+      points.push(...leg.path)
+    }
+  }
+
   const legs = props.journey?.legs ?? []
   const selected = legs[props.focus]
   const extent = boundingExtent(selected?.path ?? legs.flatMap(leg => leg.path))
@@ -248,7 +270,7 @@ watch(target, element => {
   draw()
 }, { flush: 'post' })
 
-watch(() => [props.start, props.end, props.place, props.journey, props.focus, props.collapsed], draw, { flush: 'post' })
+watch(() => [props.starts, props.start, props.end, props.place, props.journey, props.focus, props.collapsed], draw, { flush: 'post' })
 
 watch([() => props.stations, showRail, showBus], drawStops)
 
@@ -350,6 +372,9 @@ svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.8; fill: 
   .hint { bottom: 18px; }
 }
 :deep(.ol-attribution) { background: #fffffff2; }
+@media (min-width: 801px) {
+  .legend { left: 426px; max-width: calc(100% - 545px); }
+}
 @media (max-width: 800px) {
   .legend { top: 12px; left: 10px; max-width: calc(100% - 114px); gap: 4px 9px; padding: 9px; }
   .legend span { gap: 4px; }

@@ -3,7 +3,7 @@ import { legColor } from '#shared/directions/transit'
 import type { Journey, Leg } from '#shared/directions/transit'
 import { distanceText } from '#shared/directions/road'
 
-defineProps<{ routes: Journey[]; selected: number; focus: number; transit: boolean }>()
+defineProps<{ routes: Journey[]; selected: number; focus: number; transit: boolean; title?: string }>()
 
 defineEmits<{ choose: [index: number]; zoom: [index: number] }>()
 
@@ -34,7 +34,7 @@ function summary(route: Journey, transit: boolean) {
   }
 
   const walk = route.legs.filter(leg => leg.mode === 'walk')
-  const transfers = route.legs.length - walk.length - 1
+  const transfers = Math.max(0, route.legs.length - walk.length - 1)
   const distance = walk.reduce((sum, leg) => sum + leg.distance, 0)
 
   return (transfers ? '환승 ' + transfers + '회' : '환승 없음') + ' · 도보 ' + distanceText(distance)
@@ -43,10 +43,11 @@ function summary(route: Journey, transit: boolean) {
 
 <template>
   <section v-if="routes[selected]" aria-label="탐색 결과" class="results">
-    <h2>추천 경로 {{ routes.length }}개 <span>{{ routes.length > 1 ? '경로를 선택하세요' : '예상 소요 시간' }}</span></h2>
+    <h2 v-if="title">{{ title }}</h2>
+    <h2 v-else>추천 경로 {{ routes.length }}개 <span>{{ routes.length > 1 ? '경로를 선택하세요' : '예상 소요 시간' }}</span></h2>
     <button v-for="(route, i) in routes" :key="i" class="option" :aria-pressed="i === selected" @click="$emit('choose', i)">
       <b>
-        <span class="number">{{ i + 1 }}</span>
+        <span v-if="!title" class="number">{{ i + 1 }}</span>
         약 {{ duration(route.seconds) }}
       </b>
       <span v-if="route.criteria" class="criteria">{{ route.criteria.join(' · ') }}</span>
@@ -61,7 +62,7 @@ function summary(route: Journey, transit: boolean) {
         <span class="stats">{{ summary(route, transit) }}</span>
       </span>
     </button>
-    <h3 aria-live="polite">{{ selected + 1 }}번 경로 상세 안내</h3>
+    <h3 aria-live="polite">{{ title ? '상세 안내' : (selected + 1) + '번 경로 상세 안내' }}</h3>
     <ol :key="selected">
       <li v-for="(leg, i) in routes[selected]?.legs" :key="i" :class="[leg.mode, { active: i === focus }]" :style="{ '--line': legColor(leg) }">
         <button class="segment" :aria-pressed="focus === i" @click="$emit('zoom', i)">

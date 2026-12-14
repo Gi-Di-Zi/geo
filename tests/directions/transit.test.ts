@@ -297,3 +297,57 @@ test('경사는 도보와 자전거 프로필에 별도로 적용하고 자전�
   messages[0] = ['NodeTags']
   await assert.rejects(activeDirections('bike', a, c, options, signal), /자전거길로만/)
 })
+
+test('도착지 추천은 승차 대기와 도보를 포함한 시간, 환승과 수단을 지킨다', () => {
+  const { suggest } = transitPlanner(sample)
+  const { stations } = stationIndex(sample)
+  const options = { filter: 'all', minutes: 15, order: 'distance', direct: true } as const
+
+  assert.deepEqual(suggest(stations, [a], options).map(item => item.place.name), ['나역'])
+  assert.deepEqual(suggest(stations, [a], { ...options, minutes: 4 }), [])
+  assert.deepEqual(suggest(stations, [a], { ...options, filter: 'bus' }), [])
+  const connected = suggest(stations, [a], { ...options, direct: false })
+
+  assert.equal(connected[0]?.place.name, '다역')
+  assert.deepEqual(connected[0]?.routes[0]?.legs.map(leg => leg.mode), ['rail', 'walk', 'bus'])
+  assert.equal(connected[0]?.longest, connected[0]?.routes[0]?.seconds)
+  assert.equal(suggest(stations, [a], { ...options, minutes: 32 })[0]?.place.name, '다역')
+  assert.equal(suggest(stations, [a], { ...options, minutes: 32, order: 'time' })[0]?.place.name, '나역')
+})
+
+test('모임 후보는 전원이 도달 가능해야 하며 최장 시간과 합계 순위를 따로 비교한다', () => {
+  const net: Network = {
+    stops: [a, b, c, stop('라', 127.09), stop('마', 127.12)],
+    lines: [
+      { kind: 'rail', name: '1호선', stops: [0, 2], times: [300] },
+      { kind: 'rail', name: '2호선', stops: [1, 2], times: [300] },
+      { kind: 'rail', name: '3호선', stops: [0, 3], times: [60] },
+      { kind: 'rail', name: '4호선', stops: [1, 3], times: [420] },
+      { kind: 'rail', name: '5호선', stops: [1, 4], times: [10] },
+    ],
+  }
+
+  const { suggest } = transitPlanner(net)
+  const { stations } = stationIndex(net)
+  const options = { filter: 'rail', minutes: 10, direct: true, order: 'longest' } as const
+  const balanced = suggest(stations, [a, b], options)
+
+  assert.deepEqual(balanced.map(item => item.place.name), ['다역', '라역'])
+  assert.deepEqual(balanced[0]?.routes.map(route => route?.seconds), [480, 480])
+  assert.equal(balanced[1]?.total, 840)
+  assert.equal(balanced[1]?.longest, 600)
+  assert.equal(suggest(stations, [a, b], { ...options, order: 'total' })[0]?.place.name, '라역')
+  assert.deepEqual(suggest(stations, [a, b], { ...options, minutes: 7 }), [])
+  assert.deepEqual(suggest(stations, [a, b, c], options), [])
+})
+
+test('정한 도착지에 대해서는 출발지별 도착·도보·대중교통·연결 실패를 구분한다', () => {
+  const { fixed } = transitPlanner(sample)
+  const options = { filter: 'all', minutes: 1, order: 'longest', direct: false } as const
+
+  assert.equal(fixed(a, a, options)?.seconds, 0)
+  assert.equal(fixed(d, b, options)?.legs[0]?.mode, 'walk')
+  assert.deepEqual(fixed(a, c, options)?.legs.map(leg => leg.mode), ['rail', 'walk', 'bus'])
+  assert.equal(fixed(c, a, options), undefined)
+  assert.equal(fixed(a, c, { ...options, filter: 'rail' }), undefined)
+})

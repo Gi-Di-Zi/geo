@@ -4,8 +4,8 @@ import { addressQuery, locateAddress, searchAddresses } from '#shared/directions
 import type { Address } from '#shared/directions/addresses'
 import type { Place } from '#shared/directions/network'
 
-const props = defineProps<{ label: string; allowLocation?: boolean; locating?: boolean; selected?: Place; lookup?: (query: string) => Place[] }>()
-const emit = defineEmits<{ choose: [place?: Place]; locate: [] }>()
+const props = defineProps<{ label: string; allowLocation?: boolean; placeholder?: string; locating?: boolean; selected?: Place; lookup?: (query: string) => Place[] }>()
+const emit = defineEmits<{ choose: [place?: Place]; locate: []; typing: [value: boolean] }>()
 const query = ref(props.selected?.name ?? '')
 const open = ref(false), loading = ref(false), message = ref('')
 const matches = ref<(Place | Address)[]>([])
@@ -46,6 +46,7 @@ function update() {
   dismiss()
 
   if (props.selected || props.locating) emit('choose')
+  emit('typing', !!query.value.trim())
   open.value = true
 }
 
@@ -148,13 +149,13 @@ onBeforeUnmount(dismiss)
   <form class="field" role="search" :aria-label="label + ' 검색'" @submit.prevent="search" @keydown.esc="dismiss(); input?.focus()" @keydown.down.prevent="navigate" @keydown.up.prevent="navigate" @focusout="leave">
     <label>
       <span>{{ label }}</span>
-      <input ref="input" v-model="query" type="text" maxlength="100" autocomplete="off" enterkeyhint="search" :placeholder="locating ? '위치 확인 중…' : allowLocation ? '장소 · 주소' : '장소 · 도로명 · 지번'" :aria-description="selected?.shortName ? selected.detail : undefined" @focus="activate" @input="update">
+      <input ref="input" v-model="query" type="text" maxlength="100" autocomplete="off" enterkeyhint="search" :placeholder="locating ? '위치 확인 중…' : placeholder ?? '장소 · 주소'" :aria-description="selected?.shortName ? selected.detail : undefined" @focus="activate" @input="update">
       <span v-if="selected?.shortName" class="picked" aria-hidden="true">
         <strong>{{ selected.name }}</strong>
         <small>{{ selected.detail }}</small>
       </span>
     </label>
-    <button v-if="allowLocation" type="button" class="locate" :aria-label="label + '지에 내 위치 사용'" :aria-busy="locating" title="내 위치" :disabled="locating" @mousedown.prevent @click="dismiss(); $emit('locate')">
+    <button v-if="allowLocation" type="button" class="locate" :aria-label="label + (label.startsWith('출발지 ') ? '에' : '지에') + ' 내 위치 사용'" :aria-busy="locating" title="내 위치" :disabled="locating" @mousedown.prevent @click="dismiss(); $emit('locate')">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5" /><circle cx="12" cy="12" r="3" /><path d="M12 1v3m0 16v3M1 12h3m16 0h3" /></svg>
     </button>
     <button :type="canClear ? 'button' : 'submit'" :aria-label="label + (canClear ? ' 지우기' : ' 장소 검색')" :aria-disabled="!canClear && !query.trim()" @mousedown.prevent @click.prevent="canClear ? clearField() : search()">
@@ -187,6 +188,9 @@ input:focus + .picked { display: none; }
 .picked { position: relative; display: grid; align-self: stretch; align-content: center; gap: 2px; padding-block: 5px; overflow-wrap: anywhere; word-break: keep-all; color: var(--ink); font-size: .875rem; line-height: 1.3; background: var(--surface); pointer-events: none; }
 .picked small { font-weight: 400; }
 button { display: grid; place-items: center; min-width: 34px; min-height: 40px; padding: 0; background: transparent; color: var(--ink-2); border: 0; font: inherit; cursor: pointer; }
+.field > button { min-width: 29px; min-height: 34px; border-radius: 7px; }
+.field > button:last-of-type { margin-right: 3px; }
+.field > button svg { width: 15px; height: 15px; }
 .locate { display: flex; align-items: center; justify-content: center; gap: 4px; color: var(--link); }
 .locate:disabled { opacity: .6; cursor: wait; }
 button[aria-disabled=true] { opacity: .6; cursor: default; }
