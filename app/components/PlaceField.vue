@@ -158,7 +158,6 @@ onBeforeUnmount(dismiss)
     </label>
     <button v-if="allowLocation" type="button" class="locate" :aria-label="label + '지에 내 위치 사용'" :aria-busy="locating" title="내 위치" :disabled="locating" @mousedown.prevent @click="dismiss(); $emit('locate')">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5" /><circle cx="12" cy="12" r="3" /><path d="M12 1v3m0 16v3M1 12h3m16 0h3" /></svg>
-      <span v-if="!query && !locating">내 위치</span>
     </button>
     <button :type="canClear ? 'button' : 'submit'" :aria-label="label + (canClear ? ' 지우기' : ' 장소 검색')" :aria-disabled="!canClear && !query.trim()" @mousedown.prevent @click.prevent="canClear ? clearField() : search()">
       <svg v-if="canClear" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
@@ -191,7 +190,6 @@ input:focus + .picked { display: none; }
 .picked small { font-weight: 400; }
 button { display: grid; place-items: center; min-width: 34px; min-height: 40px; padding: 0; background: transparent; color: var(--ink-2); border: 0; font: inherit; cursor: pointer; }
 .locate { display: flex; align-items: center; justify-content: center; gap: 4px; color: var(--link); }
-.locate span { color: inherit; font-size: .8125rem; padding-right: 4px; }
 .locate:disabled { opacity: .6; cursor: wait; }
 button[aria-disabled=true] { opacity: .6; cursor: default; }
 button:hover:enabled, .more { color: var(--link); background: var(--paper); }

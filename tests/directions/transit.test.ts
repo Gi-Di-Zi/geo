@@ -8,6 +8,7 @@ import { networkSchema } from '../../shared/directions/network.ts'
 import type { Network, Stop } from '../../shared/directions/network.ts'
 import { stationIndex } from '../../shared/directions/search.ts'
 import { railColors, transitPlanner } from '../../shared/directions/transit.ts'
+import { activeDirections } from '../../shared/directions/active.ts'
 import { roadDirections } from '../../shared/directions/road.ts'
 import { addressQuery, locateAddress, searchAddresses } from '../../shared/directions/addresses.ts'
 
@@ -255,4 +256,44 @@ test('경로는 노선색과 함께 실선·원, 긴 파선·네모, 도보 점�
   assert.ok(inactive.every(s => !s.getText()))
   assert.equal(railColors.size, 18)
   assert.equal(new Set(railColors.values()).size, railColors.size)
+})
+
+test('환승 없이에서는 최적·최소 도보와 대안도 한 번만 탑승한다', () => {
+  const plan = transitPlanner(sample)
+
+  assert.deepEqual(plan(a, c, 'all', true).map(route => route.legs.map(leg => leg.line)), [['101']])
+  assert.deepEqual(plan(a, c, 'rail', true), [])
+  assert.deepEqual(plan(a, c, 'mixed', true), [])
+  assert.ok(plan(a, c, 'mixed').length)
+})
+
+test('경사는 도보와 자전거 프로필에 별도로 적용하고 자전거길은 모든 구간을 검증한다', async t => {
+  const signal = new AbortController().signal
+  const messages = [['WayTags'], ['highway=cycleway'], ['highway=path bicycle=designated']]
+
+  const feature = {
+    properties: { 'total-time': '1510', 'track-length': '5300', 'filtered ascend': '32', messages, voicehints: [[3, 2, 0, 100]] },
+    geometry: { type: 'LineString', coordinates: [[...a.point, 12], [...c.point, 44]] },
+  }
+
+  const request = t.mock.method(globalThis, 'fetch', async () => Response.json({ features: [feature] }))
+  const options = { hills: true, cycleways: true }
+  const [bike] = await activeDirections('bike', a, c, options, signal)
+
+  assert.match(String(request.mock.calls[0]!.arguments[0]), /profile%3Auphillcost=80/)
+  assert.match(String(request.mock.calls[0]!.arguments[0]), /profile%3Astick_to_cycleroutes=1/)
+  assert.equal(bike?.legs[0]?.climb, 32)
+  assert.deepEqual(bike?.legs[0]?.path, [a.point, c.point])
+  assert.deepEqual(bike?.legs[0]?.via, ['좌회전 · 100m 이동'])
+  messages.push(['highway=primary route_bicycle_rcn=yes'])
+  await assert.rejects(activeDirections('bike', a, c, options, signal), /자전거길로만/)
+  const [walk] = await activeDirections('foot', a, c, options, signal)
+
+  assert.match(String(request.mock.calls[2]!.arguments[0]), /profile%3Auphillcostvalue=80/)
+  assert.doesNotMatch(String(request.mock.calls[2]!.arguments[0]), /stick_to_cycleroutes/)
+  assert.equal(walk?.legs[0]?.mode, 'walk')
+  messages.pop()
+  await assert.rejects(activeDirections('bike', b, c, options, signal), /자전거길로만/)
+  messages[0] = ['NodeTags']
+  await assert.rejects(activeDirections('bike', a, c, options, signal), /자전거길로만/)
 })

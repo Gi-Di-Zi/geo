@@ -26,13 +26,15 @@
 길찾기는 대중교통으로 시작합니다. 출발과 도착 입력칸에서 각각 내 위치를 선택할 수 있습니다. 전체·버스·지하철·버스 + 지하철 중에서 선택합니다. 마지막 항목은 두 수단을 모두 타는 경로입니다. 최적 경로는 예상 소요 시간, 최소 환승은 갈아타는 횟수, 최소 도보는 환승을 포함한 총 보행 거리를 기준으로 고릅니다. 한 경로가 여러 기준에 해당하면 함께 표시하고 다른 노선의 대안을 포함해 최대 세 개를 안내합니다. 경로를 선택하면 지도와 상세 안내가 함께 바뀝니다. 구간을 누르면 지도에서 해당 구간이 확대됩니다.
 
 - 지도에서 지하철은 [서울교통공사 노선도](https://www.seoulmetro.co.kr/kr/cyberStation.do)의 노선색을 쓴 실선과 동그라미로, 버스는 긴 파선과 네모로, 환승 도보는 점선으로 표시합니다. 축소하면 가까운 중간 정류장 기호가 일부 생략됩니다.
-- 대중교통 경로는 브라우저에서 계산합니다. 연결선은 정류장 순서를 나타냅니다. 출발과 도착 반경 850m, 환승 반경 300m, 최대 세 번의 환승을 허용합니다. 총 소요 시간은 정류장 사이의 거리와 구간 시간으로 추정합니다. 실제 도보 연결과 첫차·막차, 현재 도착 정보는 계산에 반영하지 않습니다. 시간 추정 기준과 데이터 원본 링크는 화면의 ‘경로 계산 방식과 데이터 출처’에서 확인할 수 있습니다.
+- 대중교통 경로는 브라우저에서 계산합니다. 연결선은 정류장 순서를 나타냅니다. 출발과 도착 반경 850m, 환승 반경 300m, 최대 세 번의 환승을 허용합니다. 총 소요 시간은 정류장 사이의 거리와 구간 시간으로 추정합니다. 실제 도보 연결과 첫차·막차, 현재 도착 정보는 계산에 반영하지 않습니다. 경로 옵션에서 환승 없이 가는 경로로 제한할 수 있습니다. 버스와 지하철을 함께 타는 조건은 환승이 필요합니다.
 - [서울대중교통](https://bus.go.kr/app/)에서 서울 버스의 다음 도착 정보와 지하철 1~9호선 일반 열차의 위치를 조회합니다. 장소 찾기에서 역·정류장을 선택하거나 대중교통 경로의 승차 구간을 펼쳐 확인합니다. 지하철은 방면과 역 순서, 열차의 최근 관측 시각과 구간별 이동 시간으로 다음 열차가 몇 분 뒤에 도착할지 추정합니다. 탑승 전 종착역과 정차 여부를 확인하세요.
 - 실시간 표시 중에는 브라우저에서 정류소 ID나 호선만 서울대중교통으로 보내 약 30초마다 조회합니다. 탭을 숨기면 중지하며 같은 조회는 기기에서 25초간 공유합니다. 공개 웹 안내의 응답 형식이 바뀌거나 정보가 비면 실시간 안내가 제한됩니다. 이 경우에도 기기 내 경로 탐색은 계속됩니다.
 - 역명과 정류장명은 한글을 우선합니다. 로마자 역명은 한글 음절을 옮긴 보조 색인으로 검색하며, 행정구역과 도로명은 현지어 표기를 사용합니다.
 - [노선 자료 준비](scripts/transit-data.ts)는 dev·build·generate 전 [서울시 버스 노선별 정류소](https://data.seoul.go.kr/dataList/OA-1095/A/1/datasetView.do), [서울교통공사 역간거리 및 소요시간](https://data.seoul.go.kr/dataList/OA-12034/S/1/datasetView.do), [OpenStreetMap 기반 전철 정류장과 운행 순서](https://github.com/helloGoni/korea-isochrone-map/tree/5ba15ea15b611ea3fc6c13e42cb75256fc812171)를 내려받아 SHA-256을 확인합니다. 첫 실행에는 네트워크가 필요하며 확인한 원본은 `.data/transit`에 재사용합니다. 전철 자료의 리비전을 변경할 때는 선택한 노선의 정류장 순서, 지선과 순환 방향을 다시 확인합니다.
-- 배경지도와 전철 자료는 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)입니다. 지도 화면에서 가공한 노선 자료(ODbL)를 내려받을 수 있습니다. 역·정류장 검색은 로컬에서 처리합니다. 도로명과 건물번호 또는 법정동과 지번을 입력하고 돋보기나 Enter를 누르면 [Postcodify](https://www.poesis.dev/postcodify/)에서 두 주소를 함께 찾습니다. 상세주소는 입력하지 마세요. 선택한 주소의 건물 위치를 확인할 수 없으면 지도에서 직접 선택할 수 있습니다.
-- 주소를 선택하면 연결된 도로명주소를, 장소를 검색하면 검색어를 [Photon 검색 API](https://github.com/komoot/photon/blob/master/docs/api-v1.md)에 보냅니다. 도보·자동차·자전거 경로를 요청하면 [FOSSGIS](https://routing.openstreetmap.de/about.html)의 [OSRM Route API](https://project-osrm.org/docs/v26.6.1/http)로 두 좌표를 보냅니다. 공개 서비스의 이용 한도에 맞춰 경로는 수동 요청 시에만 조회합니다.
+- 배경지도와 전철 자료는 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)입니다. [가공한 노선 자료(ODbL)](https://geospatial.kro.kr/seoul-transit-v2.json)를 내려받을 수 있습니다. 역·정류장 검색은 로컬에서 처리합니다. 도로명과 건물번호 또는 법정동과 지번을 입력하고 돋보기나 Enter를 누르면 [Postcodify](https://www.poesis.dev/postcodify/)에서 두 주소를 함께 찾습니다. 상세주소는 입력하지 마세요. 선택한 주소의 건물 위치를 확인할 수 없으면 지도에서 직접 선택할 수 있습니다.
+- 주소를 선택하면 연결된 도로명주소를, 장소를 검색하면 검색어를 [Photon 검색 API](https://github.com/komoot/photon/blob/master/docs/api-v1.md)에 보냅니다. 기본 도보·자동차·자전거 경로를 요청하면 [FOSSGIS](https://routing.openstreetmap.de/about.html)의 [OSRM Route API](https://project-osrm.org/docs/v26.6.1/http)로 두 좌표를 보냅니다. 공개 서비스의 이용 한도에 맞춰 경로는 수동 요청 시에만 조회합니다.
+- 도보·자전거에서 오르막 고려 또는 자전거길만 타기를 선택하면 두 좌표를 [BRouter](https://brouter.de/brouter-web/)로 보내 추천 경로를 구합니다. 오르막에 추가 비용을 적용하며 자전거길 전용은 모든 구간의 도로 태그를 확인합니다. 연결을 확인할 수 없으면 일반 도로로 대체하지 않습니다.
+- [OpenStreetMap 벡터 지도](https://operations.osmfoundation.org/policies/vector/)에서 장소, 지하철역, 버스 정류장 표시를 각각 바꿀 수 있습니다. 자동차의 실시간 교통 상황은 [서울 TOPIS](https://topis.seoul.go.kr/map/openTrafficMap.do)에서 화면에 보이는 서울 도로의 소통 정보를 1분마다 갱신합니다. 경로와 예상 소요 시간에는 반영하지 않습니다.
 
 ## 기술 스택
 

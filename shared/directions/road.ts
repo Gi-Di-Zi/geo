@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { activeDirections, type ActiveOptions } from './active.ts'
 import { coordinates } from './network.ts'
 import type { Place } from './network.ts'
 import type { Journey } from './transit.ts'
@@ -40,10 +41,15 @@ function instruction({ name, maneuver, distance }: z.infer<typeof step>) {
 
 let lastRequest = -Infinity
 
-export async function roadDirections(mode: RoadMode, from: Place, to: Place, signal: AbortSignal): Promise<Journey[]> {
+export async function roadDirections(mode: RoadMode, from: Place, to: Place, signal: AbortSignal, options?: ActiveOptions): Promise<Journey[]> {
   // 공개 서비스의 초당 1회 한도. 버튼을 누른 경우에만 호출한다.
   if (Date.now() - lastRequest < 1050) throw new Error('잠시 뒤 경로를 다시 찾아주세요.')
   lastRequest = Date.now()
+
+  if (mode !== 'car' && options && (options.hills || (mode === 'bike' && options.cycleways))) {
+    return activeDirections(mode, from, to, options, signal)
+  }
+
   const points = [from, to].map(p => p.point.map(n => n.toFixed(6)).join(',')).join(';')
   const url = 'https://routing.openstreetmap.de/routed-' + mode + '/route/v1/driving/' + points
 

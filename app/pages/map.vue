@@ -25,6 +25,22 @@ type Endpoint = 'start' | 'end'
 const mode = ref<(typeof modes)[number]['id']>('transit')
 const transit = computed(() => mode.value === 'transit')
 const filter = ref<Filter>('all')
+const direct = ref(false)
+const hills = reactive({ foot: false, bike: false })
+const cycleways = ref(false)
+const traffic = ref(false)
+const optionsOpen = ref(false)
+const optionsButton = ref<HTMLButtonElement>()
+
+const hasOptions = computed(() => {
+  switch (mode.value) {
+    case 'transit': return direct.value || filter.value !== 'all'
+    case 'car': return traffic.value
+    case 'foot': return hills.foot
+    case 'bike': return hills.bike || cycleways.value
+  }
+})
+
 const exploring = ref(false)
 const start = ref<Place>(), end = ref<Place>(), place = ref<Place>()
 const target = ref<Endpoint>('start')
@@ -39,13 +55,13 @@ const error = ref('')
 const collapsed = ref(false)
 const panel = ref<HTMLElement>()
 const itinerary = ref<HTMLElement>()
-const filterBar = ref<HTMLElement>()
 const edit = ref<HTMLButtonElement>()
 const swapping = ref(false)
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
 function changeTab(places: boolean) {
   if (places) locating.value = undefined
+  optionsOpen.value = false
   exploring.value = places
   collapsed.value = false
   panel.value?.scrollTo(0, 0)
@@ -147,13 +163,12 @@ function locate(key: Endpoint) {
   }, { timeout: 10000 })
 }
 
-function changeFilter(next: Filter) {
-  if (filter.value === next) return
-  filter.value = next
-
-  if (routes.value.length || (error.value && start.value && end.value)) void search()
-  else clearResult()
+function closeOptions() {
+  optionsOpen.value = false
+  optionsButton.value?.focus()
 }
+
+watch([filter, direct, () => hills.foot, () => hills.bike, cycleways], clearResult)
 
 function showOnMap() {
   if (matchMedia('(max-width: 800px)').matches) collapsed.value = false
@@ -169,7 +184,7 @@ function showResult() {
   void nextTick(() => {
     if (panel.value && itinerary.value) {
       edit.value?.focus({ preventScroll: true })
-      const top = filterBar.value ? filterBar.value.offsetTop - 6 : itinerary.value.offsetTop
+      const top = itinerary.value.offsetTop
 
       panel.value.scrollTo({ top, behavior: reduced() ? 'instant' : 'smooth' })
     }
@@ -193,6 +208,7 @@ async function search() {
     return
   }
 
+  optionsOpen.value = false
   const current = new AbortController()
 
   pending = current
@@ -201,13 +217,15 @@ async function search() {
   try {
     if (mode.value === 'transit') {
       if (!plan.value) return
-      routes.value = plan.value(from, to, filter.value)
+      routes.value = plan.value(from, to, filter.value, direct.value)
 
-      if (!routes.value.length) error.value = filter.value === 'mixed'
+      if (!routes.value.length && direct.value) error.value = '환승 없이 가는 경로가 없습니다. 경로 옵션에서 환승을 허용해 주세요.'
+      else if (!routes.value.length) error.value = filter.value === 'mixed'
         ? '버스와 지하철을 모두 타는 경로가 없습니다. 다른 종류를 선택해 주세요.'
         : '주변 850m 안에서 연결되는 노선이 없습니다. 다른 위치나 이동 수단을 선택해 주세요.'
     } else {
-      const results = await roadDirections(mode.value, from, to, AbortSignal.any([current.signal, AbortSignal.timeout(15000)]))
+      const options = mode.value === 'car' ? undefined : { hills: hills[mode.value], cycleways: cycleways.value }
+      const results = await roadDirections(mode.value, from, to, AbortSignal.any([current.signal, AbortSignal.timeout(20000)]), options)
 
       if (!current.signal.aborted) routes.value = results
     }
@@ -253,13 +271,31 @@ async function search() {
                 <button v-for="item in modes" :key="item.id" :aria-pressed="mode === item.id" @click="mode = item.id; clearResult()">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="item.icon" /></svg>{{ item.name }}
                 </button>
+                <button ref="optionsButton" type="button" class="options-button" :class="{ changed: hasOptions }" :aria-expanded="optionsOpen"
+                  aria-controls="route-options" aria-label="경로 옵션" title="경로 옵션" @click="optionsOpen = !optionsOpen" @keydown.esc="closeOptions">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>
+                </button>
+              </div>
+              <div v-show="optionsOpen" id="route-options" class="route-options" role="group" aria-label="경로 옵션" @keydown.esc="closeOptions">
+                <template v-if="mode === 'transit'">
+                  <div class="filters" role="group" aria-label="대중교통 종류">
+                    <button v-for="item in filters" :key="item.id" :disabled="direct && item.id === 'mixed'"
+                      :aria-pressed="filter === item.id" @click="filter = item.id">{{ item.name }}</button>
+                  </div>
+                  <label><input v-model="direct" type="checkbox" :disabled="filter === 'mixed'">환승 없이
+                    <small v-if="filter === 'mixed'">버스와 지하철을 함께 타면 환승이 필요해요.</small>
+                  </label>
+                </template>
+                <label v-else-if="mode === 'car'"><input v-model="traffic" type="checkbox">실시간 교통 상황
+                  <small>서울 도로에 표시 · 예상 시간에는 미반영</small>
+                </label>
+                <template v-else>
+                  <label><input v-model="hills[mode]" type="checkbox">오르막 고려<small>경사가 완만한 길 우선</small></label>
+                  <label v-if="mode === 'bike'"><input v-model="cycleways" type="checkbox">자전거길만 타기</label>
+                </template>
               </div>
               <button class="primary" :disabled="busy || (transit && !plan)" @click="search">{{ busy ? '경로 탐색 중…' : '경로 찾기' }}</button>
-              <div v-if="transit" ref="filterBar" class="filters" role="group" aria-label="대중교통 종류">
-                <button v-for="item in filters" :key="item.id" :aria-pressed="filter === item.id" @click="changeFilter(item.id)">{{ item.name }}</button>
-              </div>
               <p v-if="error" class="error" role="alert">{{ error }}</p>
-              <p v-if="!transit" class="notice">경로 탐색 시 두 지점의 좌표가 <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">OSRM 제공 서버</a>에 전송·기록됩니다. 실시간 교통은 반영하지 않습니다.</p>
             </template>
             <template v-else>
               <PlaceField label="장소" :lookup="lookup" :selected="place" @choose="place = $event" />
@@ -277,7 +313,6 @@ async function search() {
             </template>
             <p v-if="failed" class="error" role="alert">노선 자료를 불러오지 못했습니다. <button @click="loadNetwork">다시 받기</button></p>
             <p v-else-if="!plan" class="notice" role="status">정류장과 노선을 불러오는 중…</p>
-            <p v-if="exploring || !routes.length" class="notice">주소·장소는 돋보기로 외부 검색합니다. 동·호수는 빼고 입력하세요.</p>
           </aside>
           <div ref="itinerary" v-if="routes.length && !exploring && !collapsed" class="itinerary">
             <button ref="edit" type="button" class="edit" :aria-label="start?.name + ' → ' + end?.name + ' 경로 수정'" @click="editPoints">
@@ -287,21 +322,12 @@ async function search() {
             <JourneyList :routes="routes" :selected="selected" :transit="transit" :focus="focus"
               @choose="selected = $event; focus = -1; showOnMap()" @zoom="focus = $event; showOnMap()" />
           </div>
-          <details class="sources">
-            <summary>경로 계산 방식과 데이터 출처</summary>
-            <p>주소 검색 시 <a href="https://www.poesis.dev/postcodify/">Postcodify</a>에 건물번호 또는 지번까지 전송합니다. 주소를 선택하면 연결된 도로명주소를, 장소를 검색하면 검색어를 <a href="https://photon.komoot.io/">Photon</a>에 보내 지도 위치를 찾습니다. 동·호수 등 상세주소는 입력하지 마세요.</p>
-            <p><a href="https://bus.go.kr/app/">서울대중교통</a>에서 버스 도착 정보와 지하철 1~9호선 일반 열차 위치를 약 30초마다 조회합니다. 지하철 도착 시간은 열차 위치와 구간별 소요 시간으로 추정합니다. 기기에서 정류소 번호 또는 호선만 전송합니다. 탑승 전 행선지와 정차역을 확인하세요.</p>
-            <p>최적 경로는 예상 시간이 가장 짧은 경로입니다. 최소 환승은 갈아타는 횟수, 최소 도보는 환승을 포함한 전체 보행 거리를 비교합니다. 총 소요 시간은 실시간 도착 정보나 첫차·막차를 반영하지 않은 추정치입니다. 서울 버스와 수도권 전철 일부를 기기 안에서 계산합니다. 출발·도착지 반경 850m에서 탑승과 하차가 가능하고, 반경 300m 내에서 최대 세 번 갈아탈 수 있습니다. 지도 선은 정류장 순서를 뜻합니다. 실제 도로와 도보 통행 가능 여부는 별도로 확인하세요.</p>
-            <p>도보는 직선거리의 1.25배와 시속 4.5km를 적용합니다. 버스는 정류장 간 직선거리 기준 초속 5m, 최소 35초로 추정합니다. 전철은 공개된 역간 시간 또는 초속 10m와 최소 1분을 적용합니다. 탑승 대기는 전철 3분, 버스 5분, 환승 여유는 2분으로 계산합니다.</p>
-            <p><a href="https://data.seoul.go.kr/dataList/OA-1095/A/1/datasetView.do">서울시 버스 노선별 정류소</a> (2026.11.02, 심야·출퇴근 전용 등 제외) · <a href="https://data.seoul.go.kr/dataList/OA-12034/S/1/datasetView.do">서울교통공사 역간거리 및 소요시간</a> (2024.08.10) · <a href="https://github.com/helloGoni/korea-isochrone-map/tree/5ba15ea15b611ea3fc6c13e42cb75256fc812171">전철 정류장 원본</a> (2026.06, OpenStreetMap) · <a :href="base + networkFile" download>사용한 노선 자료 받기</a></p>
-            <p>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL) · <a href="https://www.openstreetmap.org/fixthemap">지도 오류 제보</a></p>
-          </details>
           <footer><SiteCredits /></footer>
         </div>
       </div>
       <div class="map-box">
         <DirectionsMap :stations="lookup?.stations" :collapsed="collapsed" :start="exploring ? undefined : start" :end="exploring ? undefined : end" :place="exploring ? place : undefined"
-          :journey="exploring ? undefined : routes[selected]" :focus="exploring ? -1 : focus" :transit="transit" :hint="hint" @pick="pick" @reset-focus="focus = -1" />
+          :journey="exploring ? undefined : routes[selected]" :focus="exploring ? -1 : focus" :transit="transit" :hint="hint" :traffic="mode === 'car' && traffic && !exploring" @pick="pick" @reset-focus="focus = -1" />
       </div>
     </div>
   </div>
@@ -313,7 +339,7 @@ async function search() {
 .planner.collapsed { --left-gap: 0px; }
 .sheet { position: absolute; z-index: 4; top: 18px; bottom: 18px; left: 18px; width: 388px; pointer-events: none; }
 .panel { position: relative; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #b4c1d0 transparent; max-height: 100%; background: white; border-radius: 18px; box-shadow: 0 5px 24px #1228462e, 0 1px 4px #162e4626; pointer-events: auto; }
-aside, .itinerary, .sources { padding-inline: 18px; }
+aside, .itinerary { padding-inline: 18px; }
 aside { padding-block: 5px 12px; }
 header, .tabs, h1, button, .modes, .filters, .assign { display: flex; align-items: center; }
 header { justify-content: space-between; }
@@ -334,16 +360,25 @@ svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke
 .swap { position: absolute; right: -3px; top: calc(50% - 19px); width: 38px; background: #edf3fb; color: #174992; border-radius: 50%; }
 .swapping svg { rotate: 180deg; }
 .modes { margin: 8px 0; gap: 2px; }
-.modes button { flex: 1; min-height: 34px; border-radius: 7px; gap: 4px; font-size: .8125rem; }
+.modes button { flex: 1 0 auto; min-height: 34px; border-radius: 7px; gap: 4px; font-size: .8125rem; }
 .modes svg { width: 16px; height: 16px; }
 .modes button[aria-pressed=true] { background: #e9f1ff; color: #104ebb; }
 .primary { width: 100%; background: var(--blue); color: white; min-height: 40px; font-size: .9375rem; border-radius: 9px; }
-.filters { margin-top: 8px; gap: 2px; padding: 2px; background: #edf1f6; border-radius: 9px; }
+.modes .options-button { flex: none; width: 34px; position: relative; color: var(--ink); border: 1px solid var(--rule); margin-left: 3px; }
+.modes .options-button svg { display: block; width: 18px; height: 18px; }
+.options-button[aria-expanded=true] { color: var(--blue); border-color: currentColor; }
+.options-button.changed::after { content: ''; position: absolute; top: -2px; right: -2px; width: 8px; height: 8px; border-radius: 50%; background: var(--blue); box-shadow: 0 0 0 2px white; }
+.route-options { padding: 3px 0 7px; }
+.route-options label { display: flex; align-items: center; gap: 7px; min-height: 36px; padding: 3px 4px; font-size: .875rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.route-options input { accent-color: var(--blue); width: 16px; height: 16px; flex: none; }
+.route-options label:has(:disabled) { color: #607186; cursor: default; }
+.route-options small { color: #52647b; font-size: .75rem; white-space: normal; word-break: keep-all; font-weight: 400; }
+.filters { gap: 2px; padding: 2px; background: #edf1f6; border-radius: 9px; }
 .filters button { flex: 1; min-height: 30px; border-radius: 7px; font-size: .8125rem; white-space: nowrap; }
 .filters button:last-child { flex: 1.6; }
 .filters button[aria-pressed=true] { background: white; color: #144ba9; box-shadow: 0 1px 4px #18345424; }
 .primary:hover:enabled { background: #0b48af; color: white; }
-.notice, .error, .sources, .place p { color: #50637a; font-size: .8125rem; line-height: 1.65; overflow-wrap: anywhere; word-break: keep-all; }
+.notice, .error, .place p { color: #50637a; font-size: .8125rem; line-height: 1.65; overflow-wrap: anywhere; word-break: keep-all; }
 .error { margin-top: 10px; color: #ac2b20; }
 .error button { display: inline; text-decoration: underline; }
 .notice { margin-top: 9px; }
@@ -360,10 +395,7 @@ svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke
 .edit strong { flex: none; margin-left: auto; color: var(--blue); font-size: .8125rem; }
 .edit:focus-visible { outline-offset: -3px; }
 .itinerary :deep(.segment) { scroll-margin-top: 56px; }
-.sources { border-top: 1px solid #e1e7ef; padding-block: 12px 15px; }
-.sources p { margin-top: 10px; }
 footer { padding: 0 18px 14px; font-size: .75rem; color: #546679; }
-summary { cursor: pointer; font-weight: 600; }
 @media (max-width: 800px) {
   .planner { --left-gap: 0px; --sheet-height: min(53%, 432px); }
   .planner.collapsed { --sheet-height: 48px; }
@@ -382,12 +414,13 @@ summary { cursor: pointer; font-weight: 600; }
   .sheet:has(.choices) { height: min(94%, 520px); }
 }
 @media (max-width: 380px) {
-  aside, .itinerary, .sources { padding-inline: 12px; }
+  aside, .itinerary { padding-inline: 12px; }
   h1 { font-size: 1rem; }
   h1 svg, .modes svg { display: none; }
   .tabs { gap: 11px; }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .route-options { animation: enter .16s ease-out; }
   .swap svg { transition: rotate .25s ease-out; }
   .panel { animation: enter .22s ease-out; }
   @keyframes enter { from { opacity: .75; transform: translateY(8px); } }

@@ -27,7 +27,12 @@ function description(legs: Leg[], index: number) {
 }
 
 function summary(route: Journey, transit: boolean) {
-  if (!transit) return distanceText(route.legs[0]!.distance)
+  if (!transit) {
+    const { distance, climb } = route.legs[0]!
+
+    return distanceText(distance) + (climb === undefined ? '' : ' · 누적 상승 ' + climb + 'm')
+  }
+
   const walk = route.legs.filter(leg => leg.mode === 'walk')
   const transfers = route.legs.length - walk.length - 1
   const distance = walk.reduce((sum, leg) => sum + leg.distance, 0)

@@ -14,6 +14,7 @@ export type Leg = {
   path: Coordinates[]
   via: string[]
   wait: number
+  climb?: number
 }
 
 type Criterion = '최적 경로' | '최소 환승' | '최소 도보'
@@ -190,7 +191,8 @@ export function transitPlanner(net: Network) {
     return ready
   }
 
-  return (from: Place, to: Place, filter: Filter): Journey[] => {
+  return (from: Place, to: Place, filter: Filter, direct = false): Journey[] => {
+    const rounds = direct ? 1 : 4
     const origins: Reachable = new Map()
     const targets = nearby(to.point, walkLimit)
 
@@ -209,7 +211,7 @@ export function transitPlanner(net: Network) {
       const improvements: Arrival[] = []
       let best: Arrival | undefined
 
-      for (let round = 0; round < 4 && ready.size; round++) {
+      for (let round = 0; round < rounds && ready.size; round++) {
         const arrivals = board(net, ready, filter, round, priority, excluded)
         const finished = arrivals.get(goal)
 
@@ -227,7 +229,7 @@ export function transitPlanner(net: Network) {
 
         ready = new Map()
 
-        if (round < 3) {
+        if (round + 1 < rounds) {
           for (const [used, reached] of arrivals) ready.set(used, change(reached, priority))
         }
       }
