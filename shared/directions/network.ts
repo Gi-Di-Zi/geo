@@ -11,7 +11,19 @@ export type Board = { kind: 'bus'; stopId: string; line?: string; order?: number
 
 export type Place = { name: string; shortName?: string; point: Coordinates; detail?: string; board?: Board }
 
-const stop = z.object({ name: z.string().min(1), point: coordinates, code: z.string(), stopId: z.string().regex(/^\d{9}$/).optional() })
+const peakPair = z.tuple([z.int().nonnegative(), z.int().nonnegative()])
+
+const district = z.object({
+  borough: z.string().min(1), name: z.string().min(1), satisfaction: z.number().min(0).max(10),
+  homes: z.int().nonnegative().optional(), workers: z.int().nonnegative().optional(),
+})
+
+export type District = z.infer<typeof district>
+
+const stop = z.object({
+  name: z.string().min(1), point: coordinates, code: z.string(), stopId: z.string().regex(/^\d{9}$/).optional(),
+  district: z.string().optional(), boardings: peakPair.optional(),
+})
 
 const line = z.object({
   name: z.string().min(1), kind: z.enum(['rail', 'bus']),
@@ -19,11 +31,14 @@ const line = z.object({
   firstOrder: z.int().nonnegative().optional(),
   track: z.int().min(0).max(6).optional(),
   times: z.array(z.int().positive()),
+  occupancy: z.array(z.tuple([z.number().positive(), z.number().positive()]).nullable()).optional(),
 })
 
 export const networkSchema = z.object({
   stops: z.array(stop).min(2), lines: z.array(line).min(1),
-}).refine(net => net.lines.every(l => l.times.length === l.stops.length - 1 && l.stops.every(id => id < net.stops.length)))
+  districts: z.record(z.string(), district).optional(), busyStop: peakPair.optional(),
+}).refine(net => net.lines.every(l => l.times.length === l.stops.length - 1 && l.stops.every(id => id < net.stops.length)
+  && (!l.occupancy || l.occupancy.length === l.times.length)))
 
 export type Network = z.infer<typeof networkSchema>
 
@@ -37,4 +52,4 @@ export function metres(a: Coordinates, b: Coordinates) {
   return Math.round(111195 * Math.hypot((a[0] - b[0]) * longitudeScale, a[1] - b[1]))
 }
 
-export const networkFile = 'seoul-transit-v2.json'
+export const networkFile = 'seoul-transit-v3.json'

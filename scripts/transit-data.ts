@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import ExcelJS from 'exceljs-community'
 import { z } from 'zod'
+import { destinations, quarter } from './destination-data.ts'
 import { metres, networkFile, networkSchema } from '../shared/directions/network.ts'
 import type { Network, Stop, Line } from '../shared/directions/network.ts'
 
@@ -21,7 +22,7 @@ function register(id: string, stop: Stop) {
   return index
 }
 
-async function source(hash: string, url: string, body?: URLSearchParams) {
+async function source(hash: string, url: string, body?: URLSearchParams, select?: (bytes: Buffer) => Buffer) {
   const file = cache + '/' + hash
   const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
   const local = await readFile(file).catch(() => null)
@@ -31,7 +32,8 @@ async function source(hash: string, url: string, body?: URLSearchParams) {
   const response = await fetch(url, { method: body ? 'POST' : 'GET', body, signal: AbortSignal.timeout(45000) })
 
   if (!response.ok) throw new Error('노선 자료 다운로드 오류 ' + response.status)
-  const data = Buffer.from(await response.arrayBuffer())
+  const raw = Buffer.from(await response.arrayBuffer())
+  const data = select ? select(raw) : raw
 
   if (digest(data) !== hash) throw new Error('노선 원본이 달라졌습니다. 자료와 열 구성을 확인하세요.')
   await writeFile(file, data)
@@ -171,6 +173,19 @@ addRail(await source('b8b1cc32d5f10d334a00a6123b1c6c3029c6f3fffa9905cbf89c1b31e1
   'https://raw.githubusercontent.com/helloGoni/korea-isochrone-map/5ba15ea15b611ea3fc6c13e42cb75256fc812171/data/transit-graph.json'))
 
 await addBus(await seoul('OA-1095', '2', '61', 'f69a815276cc8208138f53e28f5a6b6a1de86d7cf3c604eec8bdcb2478d4c039'))
+
+function statistics(infId: string, hash: string) {
+  return source(hash, 'https://datafile.seoul.go.kr/bigfile/iot/sheet/csv/download.do',
+    new URLSearchParams({ infId, infSeq: '1', srvType: 'S', serviceKind: '1' }), quarter)
+}
+
+await destinations(net, {
+  boundaries: await seoul('OA-22160', '3', '1', '969f7033bd3609a5fd586790f5b2cfedc638d7647ef45c78f9c75e1dabf79f68'),
+  apartments: await statistics('OA-22163', 'b635b8eb21a58d85259dcadb82cfdbaf32c738737fb764d6edbc78e22b823d9a'),
+  workers: await statistics('OA-22184', '1de80a197174f58e545d5ceeeae07cb8b36741a5959c93f305f819d673b6d708'),
+  trains: await seoul('OA-12928', '1', '24', '3de8b7bc6d78f9e10ecf553171b6b5fe4b099010dd4077763621bb96334a811b'),
+  buses: await seoul('OA-12913', '3', '116', '0b688a4ffcbdec60a1b95365c52771905e29ab73f41407da0941404e38c61e2e'),
+})
 
 await writeFile('public/' + networkFile, JSON.stringify(networkSchema.parse(net)))
 

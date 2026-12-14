@@ -1,6 +1,6 @@
 import { metres } from './network.ts'
 import { approach } from './arrivals.ts'
-import type { Board, Coordinates, Line, Network, Place, Stop } from './network.ts'
+import type { Board, Coordinates, District, Line, Network, Place, Stop } from './network.ts'
 
 export type Leg = {
   mode: 'walk' | 'rail' | 'bus' | 'car' | 'bike'
@@ -15,6 +15,8 @@ export type Leg = {
   via: string[]
   wait: number
   climb?: number
+  occupancy?: number
+  boardings?: number
 }
 
 type Criterion = '최적 경로' | '최소 환승' | '최소 도보'
@@ -27,7 +29,8 @@ export type TripOptions = {
   filter: Exclude<Filter, 'mixed'>
   direct: boolean
   minutes: number
-  order: 'distance' | 'time' | 'longest' | 'total'
+  order: 'home' | 'work' | 'longest' | 'total'
+  peak?: 'off' | 'morning' | 'evening'
 }
 
 export type TripChoice = {
@@ -35,7 +38,7 @@ export type TripChoice = {
   routes: (Journey | undefined)[]
   longest: number
   total: number
-  distance: number
+  district?: District
 }
 
 type Arrival = { seconds: number; walked: number; previous?: Arrival; leg: () => Leg }
@@ -74,7 +77,7 @@ function walk(from: Place, to: Place, distance: number, previous?: Arrival): Arr
   }
 }
 
-function ride(line: Line, stops: Stop[], start: number, end: number, previous: Arrival, seconds: number, wait: number): Arrival {
+function ride(line: Line, stops: Stop[], start: number, end: number, previous: Arrival, seconds: number, wait: number, peakValue?: number): Arrival {
   function leg(): Leg {
     const section = line.stops.slice(start, end + 1).map(id => stops[id]!)
     const from = section[0]!, to = section.at(-1)!
@@ -93,6 +96,7 @@ function ride(line: Line, stops: Stop[], start: number, end: number, previous: A
     for (let i = 1; i < section.length; i++) distance += metres(section[i - 1]!.point, section[i]!.point)
 
     return {
+      ...(peakValue !== undefined && (line.kind === 'rail' ? { occupancy: peakValue } : { boardings: peakValue })),
       ...(board && { board }), mode: line.kind, line: line.name, label, from, to, distance, seconds: seconds - previous.seconds, wait,
       path: section.map(stop => stop.point), via: section.slice(1, -1).map(stop => stop.name),
     }
@@ -114,23 +118,39 @@ function journey(last: Arrival): Journey {
 }
 
 // 같은 정류장까지 더 늦게 도착해도 보행 거리가 짧은 탑승 지점을 따로 탐색한다.
-function boardLine(stops: Stop[], line: Line, previous: Reachable, arrived: Reachable, round: number, priority: Priority) {
+function boardLine(net: Network, line: Line, previous: Reachable, arrived: Reachable, round: number, priority: Priority, peak?: 0 | 1) {
   const wait = (line.kind === 'bus' ? 300 : 180) + (round > 0 ? 120 : 0)
   let start = 0, time = Infinity
   let entry: Arrival | undefined
+  let peakValue: number | undefined
 
   for (const [index, id] of line.stops.entries()) {
+    // 하차 지점에서 새로 탈 수 있도록 혼잡한 구간만 끊는다.
+    if (entry && line.kind === 'rail' && peak !== undefined) {
+      const load = line.occupancy?.[index - 1]?.[peak]
+
+      if (load === undefined || load >= 100) entry = undefined
+      else peakValue = Math.max(peakValue ?? 0, load)
+    }
+
     if (entry) {
       time += line.times[index - 1]!
 
       if (improves(priority, arrived.get(id), time, entry.walked)) {
-        arrived.set(id, ride(line, stops, start, index, entry, time, wait))
+        arrived.set(id, ride(line, net.stops, start, index, entry, time, wait, peakValue))
       }
     }
 
     const next = previous.get(id)
 
     if (next && improves(priority, entry, next.seconds + wait, next.walked, time)) {
+      if (line.kind === 'bus' && peak !== undefined) {
+        const riders = net.stops[id]!.boardings?.[peak]
+
+        if (riders === undefined || !net.busyStop || riders >= net.busyStop[peak]) continue
+        peakValue = riders
+      } else peakValue = undefined
+
       entry = next
       start = index
       time = next.seconds + wait
@@ -139,7 +159,7 @@ function boardLine(stops: Stop[], line: Line, previous: Reachable, arrived: Reac
 }
 
 // 혼합 경로는 버스만, 전철만, 둘 다 탄 상태를 분리해야 환승 전의 후보가 사라지지 않는다.
-function board(net: Network, previous: Round, filter: Filter, round: number, priority: Priority, excluded: Set<string>) {
+function board(net: Network, previous: Round, filter: Filter, round: number, priority: Priority, excluded: Set<string>, peak?: 0 | 1) {
   const arrivals: Round = new Map()
 
   for (const [used, ready] of previous) {
@@ -148,7 +168,7 @@ function board(net: Network, previous: Round, filter: Filter, round: number, pri
       const state = filter !== 'mixed' ? 'all' : used === 'all' || used === line.kind ? line.kind : 'mixed'
       const arrived = arrivals.get(state) ?? new Map<number, Arrival>()
 
-      boardLine(net.stops, line, ready, arrived, round, priority)
+      boardLine(net, line, ready, arrived, round, priority, peak)
 
       if (arrived.size) arrivals.set(state, arrived)
     }
@@ -217,13 +237,13 @@ export function transitPlanner(net: Network) {
   }
 
   // 한 라운드마다 정확히 한 번 탑승한다. 처음 도착한 라운드가 최소 환승이다.
-  function* rounds(origins: Reachable, filter: Filter, direct: boolean, priority: Priority, excluded = new Set<string>()) {
+  function* rounds(origins: Reachable, filter: Filter, direct: boolean, priority: Priority, excluded = new Set<string>(), peak?: 0 | 1) {
     const limit = direct ? 1 : 4
     const goal = filter === 'mixed' ? 'mixed' : 'all'
     let ready: Round = new Map([['all', origins]])
 
     for (let round = 0; round < limit && ready.size; round++) {
-      const arrivals = board(net, ready, filter, round, priority, excluded)
+      const arrivals = board(net, ready, filter, round, priority, excluded, peak)
       const finished = arrivals.get(goal)
 
       if (finished) yield finished
@@ -319,7 +339,9 @@ export function transitPlanner(net: Network) {
   function reachable(from: Place, options: TripOptions) {
     const best: Reachable = new Map()
 
-    for (const reached of rounds(access(from), options.filter, options.direct, 'time')) {
+    const peak = options.peak === 'morning' ? 0 : options.peak === 'evening' ? 1 : undefined
+
+    for (const reached of rounds(access(from), options.filter, options.direct, 'time', undefined, peak)) {
       for (const [id, arrival] of reached) {
         if (improves('time', best.get(id), arrival.seconds, arrival.walked)) best.set(id, arrival)
       }
@@ -367,22 +389,28 @@ export function transitPlanner(net: Network) {
       const place = stations[id]!
 
       if (arrival.seconds > limit || (options.filter !== 'all' && (net.stops[id]!.code === '') !== (options.filter === 'rail'))) continue
-      const distance = metres(first.point, place.point)
+      const code = net.stops[id]!.district
+      const district = code && !meeting ? net.districts?.[code] : undefined
 
-      if (!meeting && distance < 10) continue
+      if (!meeting && (metres(first.point, place.point) < 10 || !district)) continue
+
+      if (options.order === 'home' && !district?.homes) continue
+
+      if (options.order === 'work' && !district?.workers) continue
       const times = tables.map(table => table.get(id)?.seconds ?? Infinity)
       const longest = Math.max(...times)
 
       if (longest > limit) continue
       const total = times.reduce((sum, time) => sum + time, 0)
 
-      candidates.push({ id, place, distance, longest, total })
+      candidates.push({ id, place, district, longest, total })
     }
 
     candidates.sort((a, b) => {
       switch (options.order) {
-        case 'distance': return b.distance - a.distance || a.longest - b.longest
-        case 'time': return a.longest - b.longest || b.distance - a.distance
+        case 'home': return (b.district?.satisfaction ?? 0) - (a.district?.satisfaction ?? 0)
+          || (b.district?.homes ?? 0) - (a.district?.homes ?? 0) || a.longest - b.longest
+        case 'work': return (b.district?.workers ?? 0) - (a.district?.workers ?? 0) || a.longest - b.longest
         case 'longest': return a.longest - b.longest || a.total - b.total
         case 'total': return a.total - b.total || a.longest - b.longest
       }
@@ -390,13 +418,19 @@ export function transitPlanner(net: Network) {
 
     const choices: TripChoice[] = []
 
-    for (const { id, ...candidate } of candidates) {
-      if (choices.some(item => metres(item.place.point, candidate.place.point) < transferLimit)) continue
-      const routes = tables.map(table => journey(table.get(id)!))
+    // 만족도는 자치구 단위이므로 각 구의 대표 동을 먼저 비교한다.
+    for (const distinct of options.order === 'home' ? [true, false] : [false]) {
+      for (const { id, ...candidate } of candidates) {
+        if (distinct && choices.some(item => item.district?.borough === candidate.district?.borough)) continue
 
-      choices.push({ ...candidate, routes })
+        if (choices.some(item => (candidate.district && item.district === candidate.district)
+          || metres(item.place.point, candidate.place.point) < transferLimit)) continue
+        const routes = tables.map(table => journey(table.get(id)!))
 
-      if (choices.length === 5) break
+        choices.push({ ...candidate, routes })
+
+        if (choices.length === 5) return choices
+      }
     }
 
     return choices

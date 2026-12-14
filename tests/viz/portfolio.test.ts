@@ -509,7 +509,7 @@ test('빈 지도와 드래그는 길찾기 입력을 유지하고 표시된 장�
   await page.route('https://vector.openstreetmap.org/**', route => route.fulfill({
     body: Buffer.alloc(0), contentType: 'application/vnd.mapbox-vector-tile', headers: { 'Access-Control-Allow-Origin': '*' },
   }))
-  await page.route('**/seoul-transit-v2.json', route => route.fulfill({ json: {
+  await page.route('**/seoul-transit-v3.json', route => route.fulfill({ json: {
     stops: [{ name: '중앙', point: [126.992, 37.553], code: '' }, { name: '동쪽', point: [127.06, 37.553], code: '' }],
     lines: [{ name: '2호선', kind: 'rail', stops: [0, 1], times: [300] }],
   } }))
@@ -602,6 +602,21 @@ test('추천 탭은 패널 밖에서 전환하며 도착지 후보와 모임의 
   await button('도착지 추천').click()
   await expect(page.getByRole('alert')).toContainText('180분')
   await limit.fill('30')
+  await expect(button('집 구하기')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('combobox', { name: '추천 기준' })).toHaveCount(0)
+  await button('도착지 추천').click()
+  await expect(candidates).toHaveCount(5)
+  await expect(candidates.first()).toContainText(/만족도 .*아파트 .*세대/)
+  await expect(page.locator('.basis')).toContainText('서울서베이')
+  await button('직장 찾기').click()
+  await expect(candidates).toHaveCount(0)
+  const crowd = page.getByRole('combobox', { name: '혼잡 피하기' })
+
+  await crowd.selectOption('morning')
+  await button('도착지 추천').click()
+  await expect(candidates.first()).toContainText(/직장인구 .*명.*지하철 최대 [0-9]{1,2}(?:[.][0-9])?%/)
+  await crowd.selectOption('evening')
+  await expect(candidates).toHaveCount(0)
   await button('도착지 추천').click()
   await expect(candidates).toHaveCount(5)
   await expect(page.locator('.option')).toContainText('환승 없음')

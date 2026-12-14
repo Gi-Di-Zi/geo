@@ -415,6 +415,7 @@ svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke
 .itinerary :deep(.segment) { scroll-margin-top: 56px; }
 @media (max-width: 800px) {
   .planner { --left-gap: 0px; --sheet-height: min(53%, 432px); }
+  .planner:has(.discovering) { --sheet-height: min(63%, 464px); }
   .planner:has(.gathering) { --sheet-height: min(68%, 500px); }
   .planner.collapsed { --sheet-height: 48px; }
   .sheet { inset: auto 0 0; width: 100%; height: var(--sheet-height); background: white; border-radius: 20px 20px 0 0; box-shadow: 0 -4px 20px #16334d26; pointer-events: auto; }

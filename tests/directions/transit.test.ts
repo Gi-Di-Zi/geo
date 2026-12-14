@@ -299,9 +299,16 @@ test('경사는 도보와 자전거 프로필에 별도로 적용하고 자전�
 })
 
 test('도착지 추천은 승차 대기와 도보를 포함한 시간, 환승과 수단을 지킨다', () => {
-  const { suggest } = transitPlanner(sample)
+  const { suggest } = transitPlanner({
+    ...sample, stops: [a, { ...b, district: 'b' }, { ...c, district: 'c' }, d],
+    districts: {
+      b: { name: '나동', borough: '나구', satisfaction: 7, homes: 900, workers: 3000 },
+      c: { name: '다동', borough: '다구', satisfaction: 8, homes: 700, workers: 1500 },
+    },
+  })
+
   const { stations } = stationIndex(sample)
-  const options = { filter: 'all', minutes: 15, order: 'distance', direct: true } as const
+  const options = { filter: 'all', minutes: 15, order: 'home', direct: true } as const
 
   assert.deepEqual(suggest(stations, [a], options).map(item => item.place.name), ['나역'])
   assert.deepEqual(suggest(stations, [a], { ...options, minutes: 4 }), [])
@@ -312,7 +319,7 @@ test('도착지 추천은 승차 대기와 도보를 포함한 시간, 환승과
   assert.deepEqual(connected[0]?.routes[0]?.legs.map(leg => leg.mode), ['rail', 'walk', 'bus'])
   assert.equal(connected[0]?.longest, connected[0]?.routes[0]?.seconds)
   assert.equal(suggest(stations, [a], { ...options, minutes: 32 })[0]?.place.name, '다역')
-  assert.equal(suggest(stations, [a], { ...options, minutes: 32, order: 'time' })[0]?.place.name, '나역')
+  assert.equal(suggest(stations, [a], { ...options, minutes: 32, order: 'work' })[0]?.place.name, '나역')
 })
 
 test('모임 후보는 전원이 도달 가능해야 하며 최장 시간과 합계 순위를 따로 비교한다', () => {
@@ -350,4 +357,54 @@ test('정한 도착지에 대해서는 출발지별 도착·도보·대중교통
   assert.deepEqual(fixed(a, c, options)?.legs.map(leg => leg.mode), ['rail', 'walk', 'bus'])
   assert.equal(fixed(c, a, options), undefined)
   assert.equal(fixed(a, c, { ...options, filter: 'rail' }), undefined)
+})
+
+test('도착지는 구 만족도와 동 세대수로 비교하고 같은 동의 가장 빠른 지점만 남긴다', () => {
+  const net: Network = {
+    stops: [a, { ...b, district: 'b' }, { ...c, district: 'c' }, { ...stop('라', 127.09), district: 'c' }, { ...stop('마', 127.12), district: 'e' }, stop('바', 127.15)],
+    lines: [{ kind: 'rail', name: '2호선', stops: [0, 1, 2, 3, 4, 5], times: [60, 60, 60, 60, 60] }],
+    districts: {
+      b: { name: '나동', borough: '가구', satisfaction: 7, homes: 10, workers: 5000 },
+      c: { name: '다동', borough: '가구', satisfaction: 7, homes: 100 },
+      e: { name: '마동', borough: '마구', satisfaction: 6, homes: 300 },
+    },
+  }
+
+  const { suggest } = transitPlanner(net)
+  const { stations } = stationIndex(net)
+  const options = { filter: 'rail', minutes: 20, order: 'home', direct: true } as const
+
+  assert.deepEqual(suggest(stations, [a], options).map(x => x.place.name), ['다역', '마역', '나역'])
+  assert.deepEqual(suggest(stations, [a], { ...options, order: 'work' }).map(x => x.place.name), ['나역'])
+  assert.deepEqual(suggest(stations, [a], { ...options, peak: 'morning' }), [])
+})
+
+test('출퇴근 혼잡을 피할 때만 방향별 구간과 버스 승차 지점을 검사하고 우회편을 찾는다', () => {
+  const net: Network = {
+    stops: [{ ...a, boardings: [10, 100] }, { ...b, boardings: [300, 300] }, { ...c, district: 'c' }],
+    lines: [
+      { kind: 'rail', name: '1호선', stops: [0, 1, 2], times: [30, 30], occupancy: [[20, 90], [100, 60]] },
+      { kind: 'rail', name: '2호선', stops: [0, 2], times: [120], occupancy: [[50, 20]] },
+      { kind: 'bus', name: '123', stops: [0, 1, 2], times: [60, 60] },
+    ],
+    districts: { c: { name: '다동', borough: '다구', satisfaction: 7, workers: 200 } },
+    busyStop: [20, 100],
+  }
+
+  const { suggest } = transitPlanner(net)
+  const { stations } = stationIndex(net)
+  const options = { filter: 'rail', minutes: 15, order: 'work', direct: true } as const
+  const morning = suggest(stations, [a], { ...options, peak: 'morning' })
+  const evening = suggest(stations, [a], { ...options, peak: 'evening' })
+
+  assert.equal(suggest(stations, [a], options)[0]?.longest, 240)
+  assert.equal(morning[0]?.longest, 300)
+  assert.equal(morning[0]?.routes[0]?.legs[0]?.occupancy, 50)
+  assert.equal(evening[0]?.routes[0]?.legs[0]?.occupancy, 90)
+  const busNet = { ...net, stops: [net.stops[0]!, net.stops[1]!, { ...net.stops[2]!, code: '01001' }] }
+  const buses = transitPlanner(busNet)
+  const bus = { ...options, filter: 'bus' } as const
+
+  assert.equal(buses.suggest(stations, [a], { ...bus, peak: 'morning' })[0]?.routes[0]?.legs[0]?.boardings, 10)
+  assert.deepEqual(buses.suggest(stations, [a], { ...bus, peak: 'evening' }), [])
 })
