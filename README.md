@@ -13,12 +13,21 @@
 | [공간 데이터 시각화](https://geospatial.kro.kr/viz) | 8개 데이터 유형, 26개 확장자의 실제 공개 원본과 72개 처리 경로. 경로마다 실행한 명령·로그·시간·결과 크기를 남기고, 결과를 웹 뷰어 4종에서 나란히 비교 |
 | [내 파일로 변환](https://geospatial.kro.kr/viz/upload) | 형식 자동 판별 → 대상 라이브러리·목적별 변환 추천 → 격리된 변환 → 결과 지도, 결과 파일 + 적용 코드 또는 바로 열리는 HTML 지도. 공개 사이트는 파일 방식만 제공하며, 원본과 결과는 임시 보관 후 삭제합니다. |
 | [국내 주소·코드 변환](https://geospatial.kro.kr/link) | PNU·법정동·행정동코드·지번·도로명주소·좌표를 서로 변환. 필지 경계·건물 유무·토지 속성까지 |
+| [지도 실험실](https://geospatial.kro.kr/map) | 역·정류장·장소 또는 지도에서 두 지점 선택. 서울 버스와 수도권 전철 일부의 승하차·환승·예상 시간 비교, 도보·자동차·자전거 길찾기 |
 | [개념 정리노트](https://geospatial.kro.kr/notes) | 좌표계·벡터·래스터·3D·BIM 개념을 질문 단위로 정리. 항목마다 출처 |
 | 외부 도구 연결 (베타) | [AI 대화(MCP Apps)](https://geospatial.kro.kr/ai)와 [QGIS 플러그인](https://geospatial.kro.kr/qgis)에서 같은 변환·주소 기능을 쓰는 방법. 이렇게 활용할 수 있다는 것을 보여 주는 단계 |
 
 | CityGML → 3D Tiles (도쿄역) | 변환 단계: 방식·도구 고르기와 실행 기록 |
 |---|---|
 | ![MapLibre + Deck.gl로 본 도쿄역 일대 CityGML 건물 3D Tiles](docs/images/view-citygml.jpg) | ![CSV를 GDAL·GeoPandas·GeoServer·martin으로 바꾸는 방식 비교와 실행 요약](docs/images/convert.jpg) |
+
+## 지도 실험실
+
+길찾기는 대중교통으로 시작합니다. 두 지점을 고르고 전체·지하철만·버스만 중 하나로 검색합니다. 더 빠른 경로와 환승이 적은 경로가 다르면 둘 다 표시합니다. 구간을 누르면 지도에서 해당 구간이 확대됩니다.
+
+- 대중교통 경로는 브라우저에서 계산합니다. 연결선은 정류장 순서를 나타냅니다. 출발과 도착 반경 850m, 환승 반경 300m, 최대 세 번의 환승을 허용합니다. 실제 도보 연결과 첫차·막차, 실시간 운행은 확인하지 않습니다. 시간 추정 기준과 데이터 원본 링크는 화면의 ‘경로 계산 방식과 데이터 출처’에서 확인할 수 있습니다.
+- [노선 자료 준비](scripts/transit-data.ts)는 dev·build·generate 전 [서울시 버스 노선별 정류소](https://data.seoul.go.kr/dataList/OA-1095/A/1/datasetView.do), [서울교통공사 역간거리 및 소요시간](https://data.seoul.go.kr/dataList/OA-12034/S/1/datasetView.do), [OpenStreetMap 기반 전철 정류장과 운행 순서](https://github.com/helloGoni/korea-isochrone-map/tree/5ba15ea15b611ea3fc6c13e42cb75256fc812171)를 내려받아 SHA-256을 확인합니다. 첫 실행에는 네트워크가 필요하며 확인한 원본은 `.data/transit`에 재사용합니다. 전철 자료의 리비전을 변경할 때는 선택한 노선의 정류장 순서, 지선과 순환 방향을 다시 확인합니다.
+- 배경지도와 전철 자료는 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)입니다. 지도 화면에서 가공한 노선 자료(ODbL)를 내려받을 수 있습니다. 역·정류장 검색은 로컬에서 처리합니다. 주소·장소 검색을 실행하면 [Photon 검색 API](https://github.com/komoot/photon/blob/master/docs/api-v1.md)에 검색어를, 도보·자동차·자전거 경로를 요청하면 [FOSSGIS](https://routing.openstreetmap.de/about.html)의 [OSRM Route API](https://project-osrm.org/docs/v26.6.1/http)로 두 좌표를 보냅니다. 공개 서비스의 이용 한도에 맞춰 경로는 수동 요청 시에만 조회합니다.
 
 ## 기술 스택
 

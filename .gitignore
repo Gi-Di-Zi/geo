@@ -26,3 +26,6 @@ pipeline/unreal/PixelStreaming
 # QGIS 플러그인 시험이 만드는 Python 캐시
 __pycache__/
 *.pyc
+
+# 고정된 교통 자료에서 빌드 시 생성
+public/seoul-transit-*.json

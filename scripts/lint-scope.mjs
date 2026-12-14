@@ -6,6 +6,16 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('../', import.meta.url))
 
 const files = [
+  'scripts/transit-data.ts',
+  'tests/directions/transit.test.ts',
+  'shared/directions/network.ts',
+  'shared/directions/search.ts',
+  'shared/directions/transit.ts',
+  'shared/directions/road.ts',
+  'app/pages/map.vue',
+  'app/components/DirectionsMap.client.vue',
+  'app/components/PlaceField.vue',
+  'app/components/JourneyList.vue',
   'server/routes/mcp.ts',
   'server/utils/jobs.ts',
   'server/utils/stage.ts',

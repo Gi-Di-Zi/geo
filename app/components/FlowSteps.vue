@@ -12,6 +12,8 @@ const cat = computed(() => props.spec && categoryOf(props.spec.category))
 const at = computed(() => flow.findIndex(s => s.id === props.step))
 const viz = vizProject
 
+const compactNames = new Map([['viz', '시각화'], ['link', '주소·코드'], ['notes', '개념노트']])
+
 const externals = [
   { to: '/qgis', name: 'QGIS 연결', badge: '베타', text: '플러그인 · 결과 주소 · 공간 서비스', icon: 'M12 4 3 9l9 5 9-5zM3 14l9 5 9-5' },
   { to: '/ai', name: 'AI 연결 (MCP)', badge: '베타', text: 'Claude·ChatGPT 대화에서 변환·주소 연계', icon: 'M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4h0A1.5 1.5 0 0 1 4 14.5z' },
@@ -53,7 +55,7 @@ function placeMenu(e: Event) {
       </template>
       <ul v-else class="projects">
         <li v-for="p in projects" :key="p.id">
-          <NuxtLink v-if="p.base" :to="p.base" class="project" :class="{ developing: p.status }" :aria-current="route.path.startsWith(p.base) ? 'page' : undefined">{{ p.name }}<small v-if="p.status" class="status">{{ p.status }}</small></NuxtLink>
+          <NuxtLink v-if="p.base" :to="p.base" class="project" :aria-label="p.name" :class="{ developing: p.status }" :aria-current="route.path.startsWith(p.base) ? 'page' : undefined"><span class="full">{{ p.name }}</span><span class="compact">{{ compactNames.get(p.id) ?? p.name }}</span><small v-if="p.status" class="status">{{ p.status }}</small></NuxtLink>
           <span v-else class="project soon" :title="p.summary">{{ p.name }}</span>
         </li>
       </ul>
@@ -96,6 +98,7 @@ function placeMenu(e: Event) {
   font-size: var(--fs-0); color: var(--ink-2); text-decoration: none; white-space: nowrap;
 }
 /* 프로젝트 이름들: 지금 프로젝트는 진하게 + 밑줄 */
+.compact { display: none; }
 .projects { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
 .project { font-weight: 700; color: var(--ink-2); text-decoration: none; letter-spacing: -0.02em; white-space: nowrap; padding-block: 4px; border-bottom: 2px solid transparent; }
 .project:hover { color: var(--ink); }
@@ -152,6 +155,8 @@ function placeMenu(e: Event) {
 }
 /* 아주 좁으면 지금 단계만 이름을 보이고 나머지는 번호만 (이름은 title로) */
 @media (max-width: 480px) {
+  .full { display: none; }
+  .compact { display: inline; }
   .projects { width: 100%; gap: 4px 6px; justify-content: space-between; font-size: clamp(0.8125rem, 4vw, var(--fs-0)); }
   .projects li + li { padding-left: 0; border-left: 0; }
   .project { display: inline-block; }

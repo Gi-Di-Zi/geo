@@ -29,7 +29,8 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 대표 예시와 
 
       if (width <= 390) {
         const nav = page.getByRole('navigation', { name: '프로젝트', exact: true })
-        await expect(nav.locator('ul.projects li')).toHaveCount(3)
+        await expect(nav.locator('ul.projects li')).toHaveCount(4)
+        await expect(nav.getByRole('link', { name: '지도 실험실' })).toHaveAttribute('href', '/map')
         assert.equal(await nav.locator('ul.projects li').evaluateAll(items => new Set(items.map(item => item.getBoundingClientRect().top)).size), 1)
       }
 
@@ -207,4 +208,58 @@ test('업로드 보관 안내는 서버 응답을 따르고 조회 실패 시 �
     await page.locator('.addr button').click()
     await expect(page.locator('.addr button')).toContainText('직접 선택해 복사하세요')
   }
+})
+
+test('지도 실험실은 역 이름으로 대중교통을 찾고 후보 전환과 출발지 변경을 반영한다', { timeout: 60_000 }, async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 850 } })
+  const faults: string[] = []
+  const lookups: string[] = []
+
+  page.on('pageerror', error => faults.push(error.message))
+  page.on('request', request => {
+    if (['photon.komoot.io', 'routing.openstreetmap.de'].includes(new URL(request.url()).hostname)) lookups.push(request.url())
+  })
+  await page.goto(base)
+  await page.getByRole('link', { name: '지도 실험실에서 길찾기' }).click()
+  await expect(page).toHaveURL(base + '/map')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const field = (name: string) => page.getByRole('textbox', { name, exact: true })
+
+  await expect(button('대중교통')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button('경로 찾기')).toBeEnabled()
+
+  for (const [label, keyword] of [['출발', '서울역'], ['도착', '강남역']] as const) {
+    const input = field(label)
+
+    await input.fill(keyword)
+    await input.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    await expect(input).toHaveValue(keyword)
+  }
+
+  await button('경로 찾기').click()
+  const result = page.getByRole('region', { name: '탐색 결과' })
+
+  await expect(result).toContainText('사당')
+  await expect(result).toContainText('환승 1회')
+  await result.getByRole('button', { name: /환승 없음/ }).click()
+  await expect(result).toContainText('402번 버스')
+  await button('출발지와 도착지 바꾸기').click()
+  await expect(result).toHaveCount(0)
+  await expect(field('출발')).toHaveValue('강남역')
+  await button('지하철만').click()
+  await button('경로 찾기').click()
+  await expect(result).toContainText('사당')
+  await expect(result).not.toContainText('버스')
+  await button('초기화').click()
+  await expect(field('출발')).toHaveValue('')
+  await expect(field('도착')).toHaveValue('')
+  await button('경로 찾기').click()
+  await expect(page.getByRole('alert')).toContainText('출발지')
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+  assert.deepEqual(lookups, [])
+  assert.deepEqual(faults, [])
 })

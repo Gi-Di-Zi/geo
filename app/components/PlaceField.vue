@@ -1,0 +1,130 @@
+<script setup lang="ts">
+import { pointText, searchPlaces } from '#shared/directions/search'
+import type { Place } from '#shared/directions/network'
+
+const props = defineProps<{ label: string; selected?: Place; lookup?: (query: string) => Place[] }>()
+const emit = defineEmits<{ choose: [place?: Place]; activate: [] }>()
+const query = ref(props.selected?.name ?? '')
+const open = ref(false), loading = ref(false), message = ref('')
+const matches = ref<Place[]>([])
+const input = ref<HTMLInputElement>()
+const choices = ref<HTMLElement>()
+const local = computed(() => props.lookup?.(query.value) ?? [])
+let request: AbortController | undefined
+
+function dismiss() {
+  request?.abort()
+  open.value = false
+  loading.value = false
+  message.value = ''
+  matches.value = []
+}
+
+function set(place?: Place) {
+  dismiss()
+  query.value = place?.name ?? ''
+  emit('choose', place)
+}
+
+function update() {
+  dismiss()
+
+  if (props.selected) emit('choose')
+  open.value = true
+}
+
+watch(() => props.selected, value => {
+  if (!value && open.value) return
+  dismiss()
+  query.value = value?.name ?? ''
+})
+
+function activate() {
+  emit('activate')
+
+  if (!props.selected) open.value = true
+}
+
+async function search() {
+  const text = query.value.trim()
+
+  if (!text || loading.value) return
+  dismiss()
+  open.value = true
+  loading.value = true
+  const current = new AbortController()
+
+  request = current
+
+  try {
+    const results = await searchPlaces(text, AbortSignal.any([current.signal, AbortSignal.timeout(8000)]))
+
+    if (current.signal.aborted) return
+    matches.value = results
+
+    if (!results.length) message.value = '검색 결과가 없습니다. 다른 이름이나 지도에서 찾아보세요.'
+  } catch {
+    if (!current.signal.aborted) message.value = '장소 검색에 연결할 수 없습니다. 지도에서 직접 선택해 주세요.'
+  } finally {
+    if (current === request) loading.value = false
+  }
+}
+
+function navigate(event: KeyboardEvent) {
+  const buttons = Array.from(choices.value?.querySelectorAll('button') ?? [])
+  const index = buttons.findIndex(button => button === document.activeElement)
+  const next = buttons[index + (event.key === 'ArrowDown' ? 1 : -1)]
+
+  if (next) next.focus()
+  else input.value?.focus()
+}
+
+function leave(event: FocusEvent) {
+  const root = event.currentTarget
+
+  if (root instanceof HTMLElement && event.relatedTarget instanceof Node && root.contains(event.relatedTarget)) return
+  dismiss()
+}
+
+onBeforeUnmount(dismiss)
+</script>
+
+<template>
+  <form class="field" role="search" :aria-label="label + ' 검색'" @submit.prevent="search" @keydown.esc="dismiss(); input?.focus()" @keydown.down.prevent="navigate" @keydown.up.prevent="navigate" @focusout="leave">
+    <label>
+      <span>{{ label }}</span>
+      <input ref="input" v-model="query" type="text" maxlength="100" autocomplete="off" enterkeyhint="search" placeholder="역 · 정류장 · 장소" @focus="activate" @input="update">
+    </label>
+    <button v-if="query" type="button" :aria-label="label + ' 지우기'" @click="set(); input?.focus()">
+      <svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6" /></svg>
+    </button>
+    <button type="submit" :aria-label="label + ' 장소 검색'" :disabled="loading || !query.trim()">
+      <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" /></svg>
+    </button>
+    <div v-if="open && query.trim()" ref="choices" class="choices">
+      <p v-if="loading || message" role="status">{{ loading ? '장소 검색 중…' : message }}</p>
+      <button v-for="p in [...matches, ...local]" :key="p.name + p.point + p.detail" type="button" @mousedown.prevent @click="set(p)">
+        <strong>{{ p.name }}</strong><small>{{ p.detail || pointText(p.point) }}</small>
+      </button>
+      <button v-if="!loading && !matches.length" class="more" type="submit" @mousedown.prevent>‘{{ query }}’ 주소·장소 검색</button>
+    </div>
+  </form>
+</template>
+
+<style scoped>
+.field { position: relative; display: flex; align-items: center; min-width: 0; background: var(--surface); border: 1px solid #abbac9; border-radius: var(--r-control); }
+.field:focus-within { border-color: var(--link); box-shadow: inset 0 0 0 1px var(--link); }
+label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding-left: 12px; }
+span { flex: none; color: var(--point, var(--link)); font-size: var(--fs-0); font-weight: 700; }
+input { min-width: 0; width: 100%; height: 44px; color: var(--ink); font: inherit; background: transparent; border: 0; outline: none; text-overflow: ellipsis; }
+input::placeholder { color: var(--ink-2); }
+button { display: grid; place-items: center; min-width: 34px; min-height: 40px; padding: 0; background: transparent; color: var(--ink-2); border: 0; font: inherit; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+button:hover:enabled, .more { color: var(--link); background: var(--paper); }
+svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; }
+.choices { position: absolute; inset: calc(100% + 5px) 0 auto; z-index: 8; max-height: min(310px, 40dvh); overflow: auto; background: white; box-shadow: 0 6px 22px #152a4430; border-radius: var(--r-control); }
+.choices button, p { text-align: left; width: 100%; padding: 9px 12px; justify-items: start; font-size: var(--fs-0); overflow-wrap: anywhere; }
+.choices button + button { border-top: 1px solid var(--rule); }
+.choices button:focus-visible { outline-offset: -3px; }
+small { font-size: .8125rem; color: var(--ink-2); }
+</style>

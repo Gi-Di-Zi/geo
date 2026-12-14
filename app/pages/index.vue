@@ -87,6 +87,10 @@ async function show(id: string) {
           <p class="eyebrow">geo-web-bridge</p>
           <h1>공간 데이터를 웹으로 잇는 두 도구</h1>
           <p class="lead">내 파일을 웹 지도와 3D로 바꾸거나, 국내 주소와 코드로 위치와 필지 정보를 찾아보세요. 두 도구 모두 QGIS와 AI 대화에서도 쓸 수 있습니다.</p>
+          <NuxtLink :to="mapProject.base" class="map-link">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="5" cy="6" r="3" /><circle cx="19" cy="18" r="3" /><path d="M8 6h9a3 3 0 1 1 0 6H7a3 3 0 1 0 0 6h9" /></svg>
+            지도 실험실에서 길찾기
+          </NuxtLink>
         </header>
 
         <section class="notebook" aria-labelledby="notebook-title">
@@ -229,6 +233,8 @@ async function show(id: string) {
 .page { padding-top: 48px; padding-bottom: 24px; }
 .intro { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(22rem, 1fr); gap: 24px 4%; align-items: center; }
 .hero { min-width: 0; }
+.map-link { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; margin-top: 10px; font-weight: 600; }
+.map-link svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 2; }
 .eyebrow { display: flex; align-items: center; gap: 8px; font-size: var(--fs-0); font-weight: 600; color: var(--ink-2); }
 .hero h1 { margin-top: 6px; font-size: clamp(1.875rem, 3.3vw, var(--fs-5)); text-wrap: balance; }
 .notebook {
