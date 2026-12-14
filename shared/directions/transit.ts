@@ -178,13 +178,11 @@ function board(net: Network, previous: Round, filter: Filter, round: number, pri
   return arrivals
 }
 
-// 서로 단위가 다른 세 지표는 서울 전체에서의 순위를 합산한다. 같은 값은 같은 순위로 둔다.
-function socialRanks(districts: Network['districts']) {
-  const places = Object.values(districts ?? {}).flatMap(area => area.social ?? [])
-  const scores = new Map<NonNullable<District['social']>, number>()
+// 단위가 다른 지표는 서울 전체에서의 순위를 합산한다. 같은 값은 같은 순위로 둔다.
+function combinedRanks<T>(places: T[], measures: ((place: T) => number)[]) {
+  const scores = new Map<T, number>()
 
-  for (const measure of ['shops', 'weekends', 'growth'] as const) {
-    const value = (place: NonNullable<District['social']>) => measure === 'growth' ? place.weekends / place.previous : place[measure]
+  for (const value of measures) {
     let rank = 0
 
     places.sort((a, b) => value(b) - value(a))
@@ -199,7 +197,16 @@ function socialRanks(districts: Network['districts']) {
 }
 
 export function transitPlanner(net: Network) {
-  const ranks = socialRanks(net.districts)
+  const districts = Object.values(net.districts ?? {})
+
+  const popular = combinedRanks(districts.flatMap(area => area.social ?? []), [
+    place => place.shops, place => place.weekends, place => place.weekends / place.previous,
+  ])
+
+  const work = combinedRanks(districts.filter(area => area.workers && area.employers !== undefined), [
+    area => area.workers!, area => area.employers!,
+  ])
+
   const blocks = new Map<string, number[]>()
   const transfers = new Map<number, Neighbor[]>()
 
@@ -420,14 +427,14 @@ export function transitPlanner(net: Network) {
 
       if (options.order === 'popular' && !district?.social) continue
 
-      if (options.order === 'work' && !district?.workers) continue
+      if (options.order === 'work' && (!district || !work.has(district))) continue
       const times = tables.map(table => table.get(id)?.seconds ?? Infinity)
       const longest = Math.max(...times)
 
       if (longest > limit) continue
       const total = times.reduce((sum, time) => sum + time, 0)
 
-      const rank = district?.social ? ranks.get(district.social) : undefined
+      const rank = options.order === 'work' && district ? work.get(district) : district?.social && popular.get(district.social)
 
       candidates.push({ id, place, district, longest, total, rank })
     }
@@ -438,7 +445,8 @@ export function transitPlanner(net: Network) {
           || (a.district?.rent?.monthly ?? Infinity) - (b.district?.rent?.monthly ?? Infinity)
           || (b.district?.rent?.contracts ?? 0) - (a.district?.rent?.contracts ?? 0) || a.longest - b.longest
         case 'popular': return (a.rank ?? Infinity) - (b.rank ?? Infinity) || a.longest - b.longest || a.total - b.total
-        case 'work': return (b.district?.workers ?? 0) - (a.district?.workers ?? 0) || a.longest - b.longest
+        case 'work': return (a.rank ?? Infinity) - (b.rank ?? Infinity)
+          || (b.district?.workers ?? 0) - (a.district?.workers ?? 0) || a.longest - b.longest
         case 'longest': return a.longest - b.longest || a.total - b.total
         case 'total': return a.total - b.total || a.longest - b.longest
       }

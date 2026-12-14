@@ -509,7 +509,7 @@ test('빈 지도와 드래그는 길찾기 입력을 유지하고 표시된 장�
   await page.route('https://vector.openstreetmap.org/**', route => route.fulfill({
     body: Buffer.alloc(0), contentType: 'application/vnd.mapbox-vector-tile', headers: { 'Access-Control-Allow-Origin': '*' },
   }))
-  await page.route('**/seoul-transit-v4.json', route => route.fulfill({ json: {
+  await page.route('**/seoul-transit-v5.json', route => route.fulfill({ json: {
     stops: [{ name: '중앙', point: [126.992, 37.553], code: '' }, { name: '동쪽', point: [127.06, 37.553], code: '' }],
     lines: [{ name: '2호선', kind: 'rail', stops: [0, 1], times: [300] }],
   } }))
@@ -626,6 +626,9 @@ test('추천 탭은 패널 밖에서 전환하며 도착지 후보와 모임의 
   await page.setViewportSize({ width: 1280, height: 812 })
   await button('도착지 추천').click()
   await expect(drawer).toBeVisible()
+  const socialMetrics = /외식업 [0-9,]+곳.*주말 추정 결제 [0-9,]+건/
+
+  await expect(candidates.first()).toContainText(socialMetrics)
   const left = await page.locator('.panel').boundingBox()
   const right = await drawer.boundingBox()
 
@@ -641,9 +644,10 @@ test('추천 탭은 패널 밖에서 전환하며 도착지 후보와 모임의 
 
   await crowd.selectOption('morning')
   await button('도착지 추천').click()
+  await expect(candidates.first()).toContainText(/직장인구 [0-9,]+명.*10인 이상 사업체 [0-9,]+곳/)
   await candidates.first().click()
   await button('추천 근거').click()
-  await expect(page.locator('.basis')).toContainText(/직장인구.*명.*지하철 최대 [0-9]{1,2}(?:[.][0-9])?%/)
+  await expect(page.locator('.basis')).toContainText(/직장인구.*명.*10인 이상 사업체.*곳.*지하철 최대 [0-9]{1,2}(?:[.][0-9])?%/)
   await button('상세 닫기').click()
   await crowd.selectOption('evening')
   await expect(candidates).toHaveCount(0)
@@ -664,6 +668,7 @@ test('추천 탭은 패널 밖에서 전환하며 도착지 후보와 모임의 
   await button('모임 장소 추천').click()
   await expect(page.getByRole('combobox', { name: '추천 기준' })).toHaveValue('popular')
   await expect(candidates.first()).toContainText('최장')
+  await expect(candidates.first()).toContainText(socialMetrics)
   await candidates.first().click()
   await button('추천 근거').click()
   await expect(page.locator('.basis')).toContainText('주말 추정 결제')

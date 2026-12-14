@@ -21,7 +21,7 @@ const survey = new Map<string, [string, number]>([
   ['11740', ['강동구', 6.93]],
 ])
 
-type Sources = { boundaries: Buffer; rent: Buffer; stores: Buffer; sales: Buffer; workers: Buffer; trains: Buffer; buses: Buffer }
+type Sources = { boundaries: Buffer; rent: Buffer; stores: Buffer; sales: Buffer; workers: Buffer; establishments: Buffer; trains: Buffer; buses: Buffer }
 
 type Peaks = [number, number]
 
@@ -104,7 +104,18 @@ async function neighborhoods(net: Network, sources: Sources) {
     if (area) area.workers = Number(row[3])
   })
 
+  // 서울특별시 기본통계 DT_201004_O040003_2015. 지도 경계에 맞춰 상일1·2동은 상일동으로 합산한다.
+  await readCsv(sources.establishments.toString(), ([code, borough, , total, small, medium]) => {
+    const area = districts[code!]
+    const employers = Number(total) - Number(small) - Number(medium)
+
+    if (!area || area.borough !== borough || !Number.isInteger(employers) || employers < 0) throw new Error('사업체 집계 자료 오류')
+    area.employers = (area.employers ?? 0) + employers
+  })
+
   const all = Object.values(districts)
+
+  if (all.some(d => d.employers === undefined) || all.reduce((sum, d) => sum + d.employers!, 0) !== 74983) throw new Error('서울시 10인 이상 사업체 합계 불일치')
 
   if (all.filter(d => d.social).length < 350 || all.filter(d => d.rent).length < 350) throw new Error('월세 또는 상권 자료 연결 부족')
   net.districts = districts

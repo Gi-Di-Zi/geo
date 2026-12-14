@@ -42,10 +42,15 @@ function change(current: number, previous: number) {
       <a href="https://data.seoul.go.kr/dataList/OA-22172/S/1/datasetView.do" target="_blank" rel="noopener">서울시 상권분석서비스 · 점포</a>
       <a href="https://data.seoul.go.kr/dataList/OA-22175/S/1/datasetView.do" target="_blank" rel="noopener">서울시 상권분석서비스 · 추정매출</a>
     </template>
-    <template v-else-if="order === 'work' && area.workers">
-      <dl><dt>직장인구</dt><dd>{{ number(area.workers) }}명</dd></dl>
-      <p>2026년 2분기에 이 동에서 일하는 사람이 많은 순으로 골랐어요.</p>
+    <template v-else-if="order === 'work' && area.workers && area.employers !== undefined">
+      <dl>
+        <dt>직장인구</dt><dd>{{ number(area.workers) }}명</dd>
+        <dt>10인 이상 사업체</dt><dd>{{ number(area.employers) }}곳</dd>
+      </dl>
+      <p>2026년 2분기 직장인구와 2024년 종사자 10인 이상 사업체 수의 서울 행정동별 순위를 같은 비중으로 반영했어요. 동점이면 직장인구가 많은 동을 먼저 보여줘요.</p>
+      <p>사업체 수는 일터가 얼마나 많은지 보여주는 지표예요. 현재 채용 중인 곳의 수와는 차이가 있어요.</p>
       <a href="https://data.seoul.go.kr/dataList/OA-22184/S/1/datasetView.do" target="_blank" rel="noopener">서울시 상권분석서비스 · 직장인구</a>
+      <a href="https://stat.eseoul.go.kr/statHtml/statHtml.do?conn_path=I2&amp;orgId=201&amp;tblId=DT_201004_O040003_2015" target="_blank" rel="noopener">서울시 사업체현황 · 종사자 규모별</a>
     </template>
     <template v-if="peak && peak !== 'off'">
       <h3>{{ peak === 'morning' ? '출근 · 07~09시' : '퇴근 · 18~20시' }}</h3>

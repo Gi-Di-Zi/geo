@@ -63,6 +63,7 @@ const end = computed(() => choice.value?.place ?? destination.value)
 const label = (i: number) => props.meeting ? '출발지 ' + (i + 1) : '출발'
 const minutes = (seconds: number) => Math.ceil(seconds / 60) + '분'
 const shownTotal = (item: TripChoice) => item.routes.reduce((sum, route) => sum + Math.ceil((route?.seconds ?? 0) / 60), 0)
+const number = (value: number) => value.toLocaleString('ko-KR')
 
 const starts = computed(() => rows.value.flatMap((row, i) => row.place
   ? [{ place: row.place, label: label(i), active: i === person.value, route: routes.value[i] }]
@@ -222,7 +223,7 @@ defineExpose({ drawer, starts, end, active, focus, assign, count: computed(() =>
       </div>
       <p v-if="housing" class="intro">구별 주거 만족도와 비아파트 월세를 비교해요.</p>
       <p v-else-if="popular" class="intro">식당과 카페가 많고 주말에 많이 찾는 동네를 골라요.</p>
-      <p v-else class="intro">서울에서 일하는 사람이 많은 동부터 찾아요.</p>
+      <p v-else class="intro">직장인구와 10인 이상 사업체가 많은 동네를 찾아요.</p>
     </template>
     <div ref="inputs" class="inputs">
       <div v-for="(row, i) in rows" :key="row.id" class="origin">
@@ -294,7 +295,15 @@ defineExpose({ drawer, starts, end, active, focus, assign, count: computed(() =>
           <span class="time">{{ meeting ? '최장 ' : '' }}{{ minutes(item.longest) }}
             <small v-if="meeting">합계 {{ shownTotal(item) }}분</small>
           </span>
-          <span v-if="housing && item.district?.rent" class="rent">월세 중앙값 {{ item.district.rent.monthly.toLocaleString('ko-KR') }}만 원</span>
+          <span v-if="housing && item.district?.rent" class="metrics">월세 중앙값 {{ number(item.district.rent.monthly) }}만 원</span>
+          <span v-else-if="options.order === 'work' && item.district?.workers && item.district.employers !== undefined" class="metrics">
+            <span>직장인구 {{ number(item.district.workers) }}명</span>
+            <span>10인 이상 사업체 {{ number(item.district.employers) }}곳</span>
+          </span>
+          <span v-else-if="popular && item.district?.social" class="metrics">
+            <span>외식업 {{ number(item.district.social.shops) }}곳</span>
+            <span>주말 추정 결제 {{ number(item.district.social.weekends) }}건</span>
+          </span>
         </button>
       </div>
     </section>
@@ -387,13 +396,14 @@ header { position: sticky; top: 0; z-index: 2; background: white; padding-block:
 header button { font-size: .8125rem; padding-inline: 5px; }
 .choices-list, .people { display: grid; gap: 4px; margin-bottom: 12px; }
 .candidate, .people button { gap: 9px; text-align: left; padding: 7px 9px; color: var(--ink); border: 1px solid #dce4ee; border-radius: 9px; }
-.candidate:has(.rent) { display: grid; grid-template-columns: 21px minmax(0,1fr) auto; row-gap: 3px; }
-.rent { grid-column: 2 / -1; font-size: .75rem; line-height: 1.4; font-weight: 500; word-break: keep-all; color: #2b5064; }
+.candidate:has(.metrics) { display: grid; grid-template-columns: 21px minmax(0,1fr) auto; row-gap: 3px; }
+.metrics { grid-column: 2 / -1; display: flex; flex-wrap: wrap; column-gap: 12px; font-size: .75rem; line-height: 1.4; font-weight: 500; font-variant-numeric: tabular-nums; color: #2b5064; }
+.metrics span { white-space: nowrap; }
 
 .candidate > b { display: grid; place-items: center; border-radius: 50%; width: 21px; height: 21px; background: #edf2f8; color: #445b72; }
 button[aria-pressed=true].candidate, .people button[aria-pressed=true] { color: #1048a8; background: #f0f6ff; border-color: #2a67d1; }
 .candidate[aria-pressed=true] > b { background: var(--blue); color: white; }
-.candidate span:first-of-type, .people span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.candidate > span:first-of-type, .people span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 small { display: block; font-weight: 400; font-size: .75rem; color: #52657c; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; }
 .time { text-align: right; }
 h3 { margin: 14px 0 8px; }

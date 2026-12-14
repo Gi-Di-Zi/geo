@@ -182,6 +182,7 @@ function statistics(infId: string, hash: string, series: 'sales' | 'stores' | 'w
 await destinations(net, {
   boundaries: await seoul('OA-22160', '3', '1', '969f7033bd3609a5fd586790f5b2cfedc638d7647ef45c78f9c75e1dabf79f68'),
   rent: await readFile('scripts/reference/seoul-monthly-rent-2026-09-11.csv'),
+  establishments: await readFile('scripts/reference/seoul-establishments-2024.csv'),
   stores: await statistics('OA-22172', '9ba9394b3d9e4112bda699ebba6eeda93fbee663554486a41dc71f03610830eb', 'stores'),
   sales: await statistics('OA-22175', 'a56e7aab289791b100258bea747c5dbab65216cbc5cade082430f9717f8f90eb', 'sales'),
   workers: await statistics('OA-22184', '1de80a197174f58e545d5ceeeae07cb8b36741a5959c93f305f819d673b6d708', 'workers'),

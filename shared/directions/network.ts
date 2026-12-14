@@ -22,6 +22,7 @@ const district = z.object({
     shops: z.int().positive(), weekends: z.int().positive(), previous: z.int().positive(),
   }).optional(),
   workers: z.int().nonnegative().optional(),
+  employers: z.int().nonnegative().optional(),
 })
 
 export type District = z.infer<typeof district>
@@ -58,4 +59,4 @@ export function metres(a: Coordinates, b: Coordinates) {
   return Math.round(111195 * Math.hypot((a[0] - b[0]) * longitudeScale, a[1] - b[1]))
 }
 
-export const networkFile = 'seoul-transit-v4.json'
+export const networkFile = 'seoul-transit-v5.json'

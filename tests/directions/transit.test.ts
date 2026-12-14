@@ -306,8 +306,8 @@ test('도착지 추천은 승차 대기와 도보를 포함한 시간, 환승과
   const { suggest } = transitPlanner({
     ...sample, stops: [a, { ...b, district: 'b' }, { ...c, district: 'c' }, d],
     districts: {
-      b: { name: '나동', borough: '나구', satisfaction: 7, rent: rent('나동', 55), workers: 3000 },
-      c: { name: '다동', borough: '다구', satisfaction: 8, rent: rent('다동', 75), workers: 1500 },
+      b: { name: '나동', borough: '나구', satisfaction: 7, rent: rent('나동', 55), workers: 3000, employers: 30 },
+      c: { name: '다동', borough: '다구', satisfaction: 8, rent: rent('다동', 75), workers: 1500, employers: 15 },
     },
   })
 
@@ -368,7 +368,7 @@ test('도착지는 구 만족도와 월세 중앙값으로 비교하고 같은 �
     stops: [a, { ...b, district: 'b' }, { ...c, district: 'c' }, { ...stop('라', 127.09), district: 'c' }, { ...stop('마', 127.12), district: 'e' }, stop('바', 127.15)],
     lines: [{ kind: 'rail', name: '2호선', stops: [0, 1, 2, 3, 4, 5], times: [60, 60, 60, 60, 60] }],
     districts: {
-      b: { name: '나동', borough: '가구', satisfaction: 7, rent: rent('나동', 78), workers: 5000 },
+      b: { name: '나동', borough: '가구', satisfaction: 7, rent: rent('나동', 78), workers: 5000, employers: 50 },
       c: { name: '다동', borough: '가구', satisfaction: 7, rent: rent('다동', 61) },
       e: { name: '마동', borough: '마구', satisfaction: 6, rent: rent('마동', 48) },
     },
@@ -393,7 +393,7 @@ test('출퇴근 혼잡을 피할 때만 방향별 구간과 버스 승차 지점
       { kind: 'rail', name: '2호선', stops: [0, 2], times: [120], occupancy: [[50, 20]] },
       { kind: 'bus', name: '123', stops: [0, 1, 2], times: [60, 60] },
     ],
-    districts: { c: { name: '다동', borough: '다구', satisfaction: 7, workers: 200 } },
+    districts: { c: { name: '다동', borough: '다구', satisfaction: 7, workers: 200, employers: 2 } },
     busyStop: [20, 100],
   }
 
@@ -459,4 +459,27 @@ test('인기 상권은 두 탭에서 점포 수, 주말 결제 건수와 증감�
   assert.deepEqual(together[0]?.routes.map(route => route?.seconds), [300, 600])
   assert.deepEqual(suggest(stations, [a, b], { ...options, minutes: 9 }).map(row => row.place.name), ['다역'])
   assert.deepEqual(suggest(stations, [a, b], { ...options, filter: 'bus' }), [])
+})
+
+test('직장 후보는 직장인구와 사업체 수의 순위를 합산하고 누락과 0을 구분한다', () => {
+  const net: Network = {
+    stops: [a, { ...b, district: 'b' }, { ...c, district: 'c' }, { ...stop('라', 127.09), district: 'd' }, { ...stop('마', 127.12), district: 'e' }],
+    lines: [{ kind: 'rail', name: '1호선', stops: [0, 1, 2, 3, 4], times: [60, 60, 60, 60] }],
+    districts: {
+      b: { name: '나동', borough: '가구', satisfaction: 8, workers: 6000, employers: 0 },
+      c: { name: '다동', borough: '나구', satisfaction: 7, workers: 5000, employers: 100 },
+      d: { name: '라동', borough: '나구', satisfaction: 7, workers: 4000, employers: 50 },
+      e: { name: '마동', borough: '나구', satisfaction: 7, workers: 8000 },
+    },
+  }
+
+  const { stations } = stationIndex(net)
+  const options = { filter: 'rail', minutes: 15, order: 'work', direct: true } as const
+  const results = () => transitPlanner(networkSchema.parse(net)).suggest(stations, [a], options).map(row => row.place.name)
+
+  assert.deepEqual(results(), ['다역', '나역', '라역'])
+  net.districts!.b!.employers = 50
+  assert.deepEqual(results(), ['나역', '다역', '라역'])
+  net.districts!.b!.employers = -1
+  assert.equal(networkSchema.safeParse(net).success, false)
 })
