@@ -47,7 +47,7 @@ export async function roadDirections(mode: RoadMode, from: Place, to: Place, sig
   const points = [from, to].map(p => p.point.map(n => n.toFixed(6)).join(',')).join(';')
   const url = 'https://routing.openstreetmap.de/routed-' + mode + '/route/v1/driving/' + points
 
-  const response = await fetch(url + '?steps=true&overview=full&geometries=geojson&alternatives=true&radiuses=300;300', {
+  const response = await fetch(url + '?steps=true&overview=full&geometries=geojson&alternatives=2&radiuses=300;300', {
     signal, credentials: 'omit', referrerPolicy: 'origin',
   })
 
@@ -56,7 +56,18 @@ export async function roadDirections(mode: RoadMode, from: Place, to: Place, sig
 
   if (!data.success) throw new Error('이동 가능한 경로가 없습니다. 다른 지점을 선택해 주세요.')
 
-  return data.data.routes.map(route => ({
+  // 같은 도로 선형이 여러 번 온 경우에는 소요 시간이 가장 짧은 하나만 표시한다.
+  const unique = new Map<string, z.infer<typeof osrm>['routes'][number]>()
+
+  for (const route of data.data.routes.toSorted((a, b) => a.duration - b.duration)) {
+    const key = JSON.stringify(route.geometry.coordinates)
+
+    if (!unique.has(key)) unique.set(key, route)
+
+    if (unique.size === 3) break
+  }
+
+  return [...unique.values()].map(route => ({
     seconds: route.duration,
     legs: [{
       from, to, mode: mode === 'foot' ? 'walk' : mode, seconds: route.duration, distance: route.distance, wait: 0,

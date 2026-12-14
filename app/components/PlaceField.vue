@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import { pointText, searchPlaces } from '#shared/directions/search'
+import { addressQuery, locateAddress, searchAddresses } from '#shared/directions/addresses'
+import type { Address } from '#shared/directions/addresses'
 import type { Place } from '#shared/directions/network'
 
 const props = defineProps<{ label: string; selected?: Place; lookup?: (query: string) => Place[] }>()
 const emit = defineEmits<{ choose: [place?: Place]; activate: [] }>()
 const query = ref(props.selected?.name ?? '')
 const open = ref(false), loading = ref(false), message = ref('')
-const matches = ref<Place[]>([])
+const matches = ref<(Place | Address)[]>([])
+const address = computed(() => addressQuery(query.value))
+const resolving = ref(false)
 const input = ref<HTMLInputElement>()
 const choices = ref<HTMLElement>()
-const local = computed(() => props.lookup?.(query.value) ?? [])
+const local = computed(() => address.value ? [] : props.lookup?.(query.value) ?? [])
 
 const options = computed(() => {
   const term = query.value.trim()
@@ -22,6 +26,7 @@ let request: AbortController | undefined
 
 function dismiss() {
   request?.abort()
+  resolving.value = false
   open.value = false
   loading.value = false
   message.value = ''
@@ -55,6 +60,39 @@ function activate() {
   if (!props.selected) open.value = true
 }
 
+async function choose(option: Place | Address) {
+  if (loading.value) return
+
+  if ('point' in option) {
+    set(option)
+
+    return
+  }
+
+  const current = new AbortController()
+
+  request = current
+  resolving.value = true
+  message.value = ''
+  loading.value = true
+
+  try {
+    const found = await locateAddress(option, AbortSignal.any([current.signal, AbortSignal.timeout(9000)]))
+
+    if (current.signal.aborted) return
+
+    if (found) set(found)
+    else message.value = '이 주소의 건물 위치를 확인할 수 없습니다. 건물명으로 검색하거나 지도에서 선택해 주세요.'
+  } catch {
+    if (!current.signal.aborted) message.value = '주소 위치를 불러오지 못했습니다. 다시 선택해 주세요.'
+  } finally {
+    if (current === request) {
+      resolving.value = false
+      loading.value = false
+    }
+  }
+}
+
 async function search() {
   const text = query.value.trim()
 
@@ -67,14 +105,17 @@ async function search() {
   request = current
 
   try {
-    const results = await searchPlaces(text, AbortSignal.any([current.signal, AbortSignal.timeout(8000)]))
+    const signal = AbortSignal.any([current.signal, AbortSignal.timeout(8000)])
+    const results = address.value ? await searchAddresses(address.value, signal) : await searchPlaces(text, signal)
 
     if (current.signal.aborted) return
     matches.value = results
 
-    if (!results.length) message.value = '검색 결과가 없습니다. 다른 이름이나 지도에서 찾아보세요.'
+    if (!results.length) message.value = address.value
+      ? '일치하는 주소가 없습니다. 시·군·구와 건물번호 또는 지번을 확인해 주세요.'
+      : '검색 결과가 없습니다. 다른 이름이나 지도에서 찾아보세요.'
   } catch {
-    if (!current.signal.aborted) message.value = '장소 검색에 연결할 수 없습니다. 지도에서 직접 선택해 주세요.'
+    if (!current.signal.aborted) message.value = '검색에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요.'
   } finally {
     if (current === request) loading.value = false
   }
@@ -103,23 +144,27 @@ onBeforeUnmount(dismiss)
   <form class="field" role="search" :aria-label="label + ' 검색'" @submit.prevent="search" @keydown.esc="dismiss(); input?.focus()" @keydown.down.prevent="navigate" @keydown.up.prevent="navigate" @focusout="leave">
     <label>
       <span>{{ label }}</span>
-      <input ref="input" v-model="query" type="text" maxlength="100" autocomplete="off" enterkeyhint="search" placeholder="역 · 정류장 · 장소" @focus="activate" @input="update">
+      <input ref="input" v-model="query" type="text" maxlength="100" autocomplete="off" enterkeyhint="search" placeholder="장소 · 도로명 · 지번" @focus="activate" @input="update">
+      <span v-if="selected?.shortName" class="picked" aria-hidden="true">
+        <small>{{ selected.name.slice(0, -selected.shortName.length) }}</small>{{ selected.shortName }}
+      </span>
     </label>
     <button v-if="query" type="button" :aria-label="label + ' 지우기'" @click="set(); input?.focus()">
       <svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6" /></svg>
     </button>
-    <button type="submit" :aria-label="label + ' 장소 검색'" :disabled="loading || !query.trim()">
+    <button type="submit" :aria-label="label + ' 장소 검색'" :aria-disabled="loading || !query.trim()" @mousedown.prevent>
       <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" /></svg>
     </button>
     <div v-if="open && query.trim()" ref="choices" class="choices">
-      <p v-if="loading || message" role="status">{{ loading ? '장소 검색 중…' : message }}</p>
-      <button v-for="p in options" :key="p.name + p.point + p.detail" type="button" @mousedown.prevent @click="set(p)">
-        <svg v-if="p.board?.kind === 'bus'" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="16" rx="3"/><path d="M4 12h16M7 16h1m8 0h1M7 19v2m10-2v2"/></svg>
+      <p v-if="loading || message" role="status">{{ loading ? (resolving ? '지도에서 주소 확인 중…' : '검색 중…') : message }}</p>
+      <button v-for="p in options" :key="p.name + p.detail + ('point' in p ? p.point : p.postcode)" type="button" :aria-disabled="loading" @mousedown.prevent @click="choose(p)">
+        <span v-if="'road' in p" class="address-type">{{ p.kind }}</span>
+        <svg v-else-if="p.board?.kind === 'bus'" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="16" rx="3"/><path d="M4 12h16M7 16h1m8 0h1M7 19v2m10-2v2"/></svg>
         <svg v-else-if="p.board?.kind === 'rail'" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="15" rx="4"/><path d="M5 11h14M8 15h1m6 0h1M6 21l3-3m9 3-3-3"/></svg>
         <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22S4 14 4 10a8 8 0 1 1 16 0c0 4-8 12-8 12Z"/><circle cx="12" cy="10" r="2.5"/></svg>
-        <strong>{{ p.name }}</strong><small>{{ p.detail || pointText(p.point) }}</small>
+        <strong>{{ p.name }}</strong><small>{{ p.detail || ('point' in p ? pointText(p.point) : '') }}</small>
       </button>
-      <button v-if="!loading && !matches.length" class="more" type="submit" @mousedown.prevent>‘{{ query }}’ 주소·장소 검색</button>
+      <button v-if="!loading && !matches.length && !message" class="more" type="submit" @mousedown.prevent>‘{{ query }}’ 주소·장소 검색</button>
     </div>
   </form>
 </template>
@@ -127,12 +172,15 @@ onBeforeUnmount(dismiss)
 <style scoped>
 .field { position: relative; display: flex; align-items: center; min-width: 0; background: var(--surface); border: 1px solid #ced8e3; border-radius: 10px; }
 .field:focus-within { border-color: var(--link); box-shadow: inset 0 0 0 1px var(--link); }
-label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding-left: 12px; }
+label { flex: 1; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; padding-left: 12px; }
 span { flex: none; color: var(--point, var(--link)); font-size: var(--fs-0); font-weight: 700; }
 input { min-width: 0; width: 100%; height: 45px; caret-color: var(--link); color: var(--ink); font: inherit; background: transparent; border: 0; outline: none; text-overflow: ellipsis; }
 input::placeholder { color: var(--ink-2); }
+input, .picked { grid-area: 1 / 2; }
+input:focus + .picked { display: none; }
+.picked { position: relative; display: grid; padding-block: 4px; overflow-wrap: anywhere; color: var(--ink); font: inherit; line-height: 1.25; background: var(--surface); pointer-events: none; }
 button { display: grid; place-items: center; min-width: 34px; min-height: 40px; padding: 0; background: transparent; color: var(--ink-2); border: 0; font: inherit; cursor: pointer; }
-button:disabled { opacity: .5; cursor: default; }
+button[aria-disabled=true] { opacity: .6; cursor: default; }
 button:hover:enabled, .more { color: var(--link); background: var(--paper); }
 svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; }
 .choices { position: absolute; inset: calc(100% + 5px) 0 auto; z-index: 8; max-height: min(280px, 36dvh); overscroll-behavior: contain; overflow: auto; background: white; box-shadow: 0 6px 22px #152a4430; border-radius: var(--r-control); }
@@ -141,6 +189,8 @@ svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width:
 .choices button:focus-visible { outline-offset: -3px; }
 small { font-size: .8125rem; color: var(--ink-2); }
 .choices button:not(.more) { grid-template-columns: 27px minmax(0,1fr); row-gap: 2px; }
+.choices button:has(.address-type) { grid-template-columns: 51px minmax(0,1fr); }
+.address-type { grid-row: span 2; padding: 3px 5px; background: #edf4ff; color: #1249a6; border-radius: 4px; font-size: .75rem; }
 .choices svg { grid-row: span 2; color: #4669a3; }
 .choices strong { color: var(--ink); font-size: .9375rem; }
 .choices { border: 1px solid #d9e1ed; }

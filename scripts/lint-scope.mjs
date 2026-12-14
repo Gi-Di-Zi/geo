@@ -10,6 +10,7 @@ const files = [
   'tests/directions/transit.test.ts',
   'shared/directions/network.ts',
   'shared/directions/search.ts',
+  'shared/directions/addresses.ts',
   'shared/directions/transit.ts',
   'shared/directions/road.ts',
   'app/pages/map.vue',

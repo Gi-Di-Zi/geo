@@ -5,6 +5,7 @@ import type { Network, Stop } from '../../shared/directions/network.ts'
 import { stationIndex } from '../../shared/directions/search.ts'
 import { transitPlanner } from '../../shared/directions/transit.ts'
 import { roadDirections } from '../../shared/directions/road.ts'
+import { addressQuery, locateAddress, searchAddresses } from '../../shared/directions/addresses.ts'
 
 const stop = (name: string, lon: number, code = ''): Stop => ({ name, point: [lon, 37.55], code })
 const a = stop('가', 127), b = stop('나', 127.03), c = stop('다', 127.06)
@@ -33,13 +34,15 @@ test('빠른 환승과 무환승 대안, 경유 순서와 소요 시간을 복�
   const plan = transitPlanner(sample)
   const choices = plan(a, c, 'all')
 
-  assert.equal(choices.length, 2)
-  const [fast, direct] = choices
+  assert.equal(choices.length, 3)
+  const [fast, bus, direct] = choices
 
   assert.deepEqual(fast!.legs.map(l => l.mode), ['rail', 'walk', 'bus'])
   assert.equal(fast!.legs[2]!.wait, 420)
   assert.equal(fast!.seconds, fast!.legs.reduce((sum, l) => sum + l.seconds, 0))
   assert.ok(fast!.seconds < direct!.seconds)
+  assert.deepEqual(bus!.legs.map(l => l.line), ['101', undefined, '102'])
+  assert.ok(fast!.seconds < bus!.seconds && bus!.seconds < direct!.seconds)
   assert.equal(direct!.seconds, 1900)
   assert.deepEqual(direct!.legs[0]!.via, ['나'])
   assert.deepEqual(direct!.legs[0]!.path, [a.point, b.point, c.point])
@@ -47,6 +50,30 @@ test('빠른 환승과 무환승 대안, 경유 순서와 소요 시간을 복�
   assert.deepEqual(plan(a, c, 'rail'), [])
   assert.deepEqual(plan(a, stop('외부', 128), 'all'), [])
   assert.equal(plan(a, c, 'bus')[0]?.legs[0]?.mode, 'bus')
+})
+
+test('같은 승하차 지점에서도 다른 노선 세 개를 찾고 중복은 제외한다', () => {
+  const lines = ['101', '101', '102', '103', '104'].map((name, i) => ({
+    name, kind: 'bus' as const, stops: [0, 1], times: [100 + i],
+  }))
+
+  const plan = transitPlanner({ stops: [a, c], lines })
+
+  assert.deepEqual(plan(a, c, 'bus').map(r => r.legs[0]!.line), ['101', '102', '103'])
+  assert.deepEqual(plan(a, c, 'rail'), [])
+  assert.equal(transitPlanner({ stops: [a, c], lines: lines.slice(0, 2) })(a, c, 'all').length, 1)
+})
+
+test('출발 노선이 하나라도 환승 지점에서 갈리는 노선을 비교한다', () => {
+  const plan = transitPlanner({
+    stops: [a, b, c],
+    lines: [
+      { name: '1호선', kind: 'rail', stops: [0, 1], times: [100] },
+      ...['101', '102', '103'].map((name, i) => ({ name, kind: 'bus' as const, stops: [1, 2], times: [100 + i] })),
+    ],
+  })
+
+  assert.deepEqual(plan(a, c, 'all').map(r => r.legs.map(l => l.line)), [['1호선', '101'], ['1호선', '102'], ['1호선', '103']])
 })
 
 test('같은 정류장을 두 번 지나는 순환 방향과 환승 한도를 지킨다', () => {
@@ -66,13 +93,62 @@ test('도로 안내는 선택한 프로필과 실제 선형을 사용하고 초�
     legs: [{ steps: [{ name: '도로', distance: 200, maneuver: { type: 'turn', modifier: 'right' } }] }],
   }] }
 
+  const original = response.routes[0]!
+
+  const other = (duration: number, via: Stop[]) => ({
+    ...original, duration, geometry: { ...original.geometry, coordinates: [a.point, ...via.map(s => s.point), c.point] },
+  })
+
+  response.routes.unshift(other(940, [d]), other(960, [b]), other(980, []), other(970, [b, d]))
   const request = t.mock.method(globalThis, 'fetch', async () => Response.json(response))
   const signal = new AbortController().signal
-  const [route] = await roadDirections('bike', a, c, signal)
+  const routes = await roadDirections('bike', a, c, signal)
+  const [route] = routes
 
   assert.match(String(request.mock.calls[0]!.arguments[0]), /routed-bike/)
+  assert.match(String(request.mock.calls[0]!.arguments[0]), /alternatives=2/)
+  assert.deepEqual(routes.map(r => r.seconds), [900, 940, 970])
   assert.deepEqual(route!.legs[0]!.path, [a.point, b.point, c.point])
   assert.deepEqual(route!.legs[0]!.via, ['우회전 · 도로 · 200m'])
   await assert.rejects(roadDirections('car', a, c, signal), /잠시 뒤/)
   assert.equal(request.mock.callCount(), 1)
+})
+
+test('지번과 도로명은 상세주소를 빼고 조회하고 다른 필지와 중복을 제외한다', async t => {
+  assert.equal(addressQuery('시청역'), undefined)
+  assert.equal(addressQuery('중앙로12길 5 (상세주소)')?.text, '중앙로12길 5')
+  assert.equal(addressQuery('가리 산 3-1')?.text, '가리 산3-1')
+  const lot = addressQuery('서울시 중구 가동7 - 1번지 101동 201호')!
+
+  assert.deepEqual(lot, { text: '서울시 중구 가동 7-1', kind: '지번' })
+  const row = { ko_common: '서울특별시 중구', ko_doro: '중앙로 12', ko_jibeon: '가동 7-1', postcode5: '00000' }
+  const results = [row, row, { ...row, ko_doro: '중앙로 12-1', ko_jibeon: '가동 7-11' }]
+  const request = t.mock.method(globalThis, 'fetch', async () => Response.json({ error: '', results }))
+  const signal = new AbortController().signal
+  const lots = await searchAddresses(lot, signal)
+  const roads = await searchAddresses(addressQuery('중앙로12, 2층')!, signal)
+
+  assert.equal(new URL(String(request.mock.calls[0]!.arguments[0])).searchParams.get('q'), lot.text)
+  assert.deepEqual(lots.map(r => r.name), ['서울특별시 중구 가동 7-1'])
+  assert.deepEqual(roads.map(r => r.name), ['서울특별시 중구 중앙로 12'])
+  assert.equal(roads[0]!.detail, '지번 가동 7-1')
+  assert.equal(lots[0]!.detail, '도로명 중앙로 12')
+})
+
+test('선택한 주소와 다른 구, 건물번호, 도로 중심점을 거르고 건물 위치를 우선한다', async t => {
+  const address = { kind: '지번' as const, name: '서울특별시 중구 가동 7', detail: '도로명 중앙로 12', region: '서울특별시 중구', road: '중앙로 12', postcode: '00000' }
+
+  const feature = (s: Stop, extra: Record<string, string>) => ({
+    geometry: { type: 'Point', coordinates: s.point },
+    properties: { countrycode: 'KR', state: '서울특별시', city: '중구', street: '중앙로', ...extra },
+  })
+
+  const features = [feature(a, {}), feature(a, { housenumber: '12-1' }), feature(a, { city: '강남구', housenumber: '12', postcode: '00000' })]
+
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ features }))
+  const signal = new AbortController().signal
+
+  assert.equal(await locateAddress(address, signal), undefined)
+  features.push(feature(b, { housenumber: '12' }), feature(c, { housenumber: '12', osm_key: 'building' }))
+  assert.deepEqual(await locateAddress(address, signal), { name: address.name, shortName: '가동 7', detail: address.detail, point: c.point })
 })

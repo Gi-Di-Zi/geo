@@ -9,7 +9,7 @@ export type Approach = { track: number; stations: string[]; heading: string }
 export type Board = { kind: 'bus'; stopId: string; line?: string; order?: number }
   | { kind: 'rail'; line: string; approaches: Approach[] }
 
-export type Place = { name: string; point: Coordinates; detail?: string; board?: Board }
+export type Place = { name: string; shortName?: string; point: Coordinates; detail?: string; board?: Board }
 
 const stop = z.object({ name: z.string().min(1), point: coordinates, code: z.string(), stopId: z.string().regex(/^\d{9}$/).optional() })
 

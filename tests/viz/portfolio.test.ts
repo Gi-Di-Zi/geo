@@ -220,7 +220,7 @@ test('지도 실험실은 역 이름으로 대중교통을 찾고 후보 전환�
 
   page.on('pageerror', error => faults.push(error.message))
   page.on('request', request => {
-    if (['photon.komoot.io', 'routing.openstreetmap.de'].includes(new URL(request.url()).hostname)) lookups.push(request.url())
+    if (['api.poesis.kr', 'photon.komoot.io', 'routing.openstreetmap.de'].includes(new URL(request.url()).hostname)) lookups.push(request.url())
   })
   await page.route('https://bus.go.kr/sbus/bus/**', route => {
     const params = new URL(route.request().url()).searchParams
@@ -265,7 +265,17 @@ test('지도 실험실은 역 이름으로 대중교통을 찾고 후보 전환�
   await expect(result).toContainText('환승 1회')
   await expect(result).toContainText('회현 출발')
   await expect(result).toContainText('실시간 정보를 받지 못했습니다')
+  const options = result.locator('.option')
+
+  await expect(options).toHaveCount(3)
+  await expect(options.first()).toHaveAttribute('aria-pressed', 'true')
+  await options.nth(1).click()
+  await expect(options.first()).toHaveAttribute('aria-pressed', 'false')
+  await expect(options.nth(1)).toHaveAttribute('aria-pressed', 'true')
+  await expect(result.locator('h3')).toHaveText('2번 경로 상세 안내')
+  await expect(result.locator('ol')).toContainText('신분당선')
   await result.getByRole('button', { name: /환승 없음/ }).click()
+  await expect(result.locator('h3')).toHaveText('3번 경로 상세 안내')
   await expect(result).toContainText('402번 버스')
   await expect(result).toContainText('곧 도착 / 7분')
   await expect(result).not.toContainText('회현 출발')
@@ -289,4 +299,70 @@ test('지도 실험실은 역 이름으로 대중교통을 찾고 후보 전환�
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
   assert.deepEqual(lookups, [])
   assert.deepEqual(faults, [])
+})
+
+test('도로명 출발지와 지번 도착지를 검색하고 건물 위치가 확인된 주소로 길을 찾는다', { timeout: 45_000 }, async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 320, height: 810 }, locale: 'en-US' })
+  const queries: string[] = []
+  const headers = { 'Access-Control-Allow-Origin': '*' }
+
+  const rows = [
+    { ko_common: '서울특별시 중구', ko_doro: '중앙로 12', ko_jibeon: '가동 7-1', postcode5: '00001' },
+    { ko_common: '서울특별시 강남구', ko_doro: '중앙길 25', ko_jibeon: '나동 19', postcode5: '00002' },
+  ]
+
+  await page.route('https://api.poesis.kr/post/**', route => {
+    const query = new URL(route.request().url()).searchParams.get('q')!
+
+    queries.push(query)
+
+    return route.fulfill({ headers, json: { error: '', results: rows } })
+  })
+  let wrong = true
+
+  await page.route('https://photon.komoot.io/api/**', route => {
+    const query = new URL(route.request().url()).searchParams.get('q')!
+
+    queries.push(query)
+    const start = query.endsWith('중앙로 12')
+    const properties = { countrycode: 'KR', state: '서울특별시', city: start ? '중구' : '강남구', street: start ? '중앙로' : '중앙길', housenumber: wrong ? '3' : start ? '12' : '25' }
+    const geometry = { type: 'Point', coordinates: start ? [126.972, 37.555] : [127.028, 37.497] }
+
+    return route.fulfill({ headers, json: { features: [{ properties, geometry }] } })
+  })
+  await page.route('https://bus.go.kr/sbus/bus/**', route => route.abort())
+  await page.goto(base + '/map')
+  await expect(page.locator('.ol-viewport')).toBeVisible()
+  const start = page.getByRole('textbox', { name: '출발' })
+  const end = page.getByRole('textbox', { name: '도착' })
+  const hit = page.locator('.choices button').first()
+
+  await start.fill('중앙로12 101동 502호')
+  assert.deepEqual(queries, [])
+  await start.press('Enter')
+  await expect(hit).toContainText('지번 가동 7-1')
+  await hit.click()
+  await expect(page.locator('.choices')).toContainText('건물 위치를 확인할 수 없습니다')
+  await expect(start).toHaveValue('중앙로12 101동 502호')
+  wrong = false
+  await hit.click()
+  await expect(start).toHaveValue('서울특별시 중구 중앙로 12')
+  await end.fill('나동 19')
+  await page.getByRole('button', { name: '도착 장소 검색' }).click()
+  await expect(hit).toContainText('도로명 중앙길 25')
+  await end.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(end).toHaveValue('서울특별시 강남구 나동 19')
+  await expect(page.locator('.picked')).toHaveText(['서울특별시 중구 중앙로 12', '서울특별시 강남구 나동 19'])
+  await start.focus()
+  await expect(page.locator('.picked').first()).toBeHidden()
+  await expect(start).toHaveValue('서울특별시 중구 중앙로 12')
+  assert.deepEqual(queries, ['중앙로 12', '서울특별시 중구 중앙로 12', '서울특별시 중구 중앙로 12', '나동 19', '서울특별시 강남구 중앙길 25'])
+  await page.getByRole('button', { name: '경로 찾기' }).click()
+  await expect(page.locator('.option')).toHaveCount(3)
+  await expect(page.locator('.edit span')).toHaveText(['중앙로 12', '나동 19'])
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
 })

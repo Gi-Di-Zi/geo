@@ -101,12 +101,13 @@ const photon = z.object({
     geometry: z.object({ type: z.literal('Point'), coordinates }),
     properties: z.object({
       name: z.string().optional(), city: z.string().optional(), district: z.string().optional(),
+      state: z.string().optional(), county: z.string().optional(), postcode: z.string().optional(), osm_key: z.string().optional(),
       street: z.string().optional(), housenumber: z.string().optional(), countrycode: z.string().optional(),
     }),
   })),
 })
 
-export async function searchPlaces(query: string, signal: AbortSignal): Promise<Place[]> {
+export async function photonFeatures(query: string, signal: AbortSignal) {
   const url = new URL('https://photon.komoot.io/api/')
 
   // Photon의 기본값은 브라우저 언어에 따라 달라진다. default는 현지어 이름이다.
@@ -114,9 +115,14 @@ export async function searchPlaces(query: string, signal: AbortSignal): Promise<
   const response = await fetch(url, { signal, credentials: 'omit', referrerPolicy: 'origin' })
 
   if (!response.ok) throw new Error('장소 검색 오류')
+
+  return photon.parse(await response.json()).features
+}
+
+export async function searchPlaces(query: string, signal: AbortSignal): Promise<Place[]> {
   const results = new Map<string, Place>()
 
-  for (const { geometry, properties: p } of photon.parse(await response.json()).features) {
+  for (const { geometry, properties: p } of await photonFeatures(query, signal)) {
     if (p.countrycode && p.countrycode !== 'KR') continue
     const point = geometry.coordinates
     const address = []

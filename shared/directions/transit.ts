@@ -82,11 +82,11 @@ function journey(last: Arrival): Journey {
 }
 
 // 각 라운드는 정확히 한 번 더 탑승한다. 이전 라운드 도착과 이번 하차를 분리해 무제한 환승을 막는다.
-function board(net: Network, previous: Reachable, filter: Filter, round: number) {
+function board(net: Network, previous: Reachable, filter: Filter, round: number, excluded: Set<string>) {
   const arrived: Reachable = new Map()
 
   for (const line of net.lines) {
-    if (filter !== 'all' && filter !== line.kind) continue
+    if (excluded.has(line.name) || (filter !== 'all' && filter !== line.kind)) continue
     const wait = (line.kind === 'bus' ? 300 : 180) + (round > 0 ? 120 : 0)
     let start = 0, time = Infinity
     let entry: Arrival | undefined
@@ -163,37 +163,72 @@ export function transitPlanner(net: Network) {
   }
 
   return (from: Place, to: Place, filter: Filter): Journey[] => {
-    let ready: Reachable = new Map()
+    const origins: Reachable = new Map()
     const targets = nearby(to.point, walkLimit)
-    const alternatives: Journey[] = []
 
     if (!targets.length) return []
 
     for (const { id, distance } of nearby(from.point, walkLimit)) {
-      ready.set(id, walk(from, net.stops[id]!, distance))
+      origins.set(id, walk(from, net.stops[id]!, distance))
     }
 
-    // 더 빨리 도착할 때만 환승이 많은 경로를 추가한다.
-    let fastest = Infinity
+    // 같은 노선 조합의 승하차 지점만 달라지는 경우에는 가장 빠른 경로만 남긴다.
+    const choices = new Map<string, Journey>()
+    const lines = (route: Journey) => route.legs.flatMap(leg => leg.line ? [leg.line] : [])
+    const byTime = () => [...choices.values()].sort((a, b) => a.seconds - b.seconds)
 
-    for (let round = 0; round < 4 && ready.size; round++) {
-      const arrivals = board(net, ready, filter, round)
-      let best: Arrival | undefined
+    function scan(excluded: Set<string>) {
+      let ready = origins
+      let fastest = Infinity
 
-      for (const { id, distance } of targets) {
-        const arrival = arrivals.get(id)
+      for (let round = 0; round < 4 && ready.size; round++) {
+        const arrivals = board(net, ready, filter, round, excluded)
+        let best: Arrival | undefined
 
-        if (!arrival || arrival.seconds + walkTime(distance) >= fastest) continue
-        best = walk(net.stops[id]!, to, distance, arrival)
-        fastest = best.seconds
+        for (const { id, distance } of targets) {
+          const arrival = arrivals.get(id)
+
+          if (!arrival || arrival.seconds + walkTime(distance) >= fastest) continue
+          best = walk(net.stops[id]!, to, distance, arrival)
+          fastest = best.seconds
+        }
+
+        if (best) {
+          const route = journey(best)
+          const key = lines(route).join('|')
+
+          if (route.seconds < (choices.get(key)?.seconds ?? Infinity)) choices.set(key, route)
+        }
+
+        if (round < 3) ready = change(arrivals)
       }
-
-      if (best) alternatives.unshift(journey(best))
-
-      if (round < 3) ready = change(arrivals)
     }
 
-    return alternatives
+    scan(new Set())
+    const first = byTime()[0]
+
+    if (!first) return []
+
+    // 먼저 다른 노선으로 출발해 본다. 출발 노선이 하나뿐이면 환승 이후의 대안을 찾는다.
+    for (const [index, line] of lines(first).entries()) {
+      if (choices.size >= 3) break
+      scan(new Set([line]))
+
+      if (choices.size === 2) {
+        const other = byTime().find(route => route !== first)
+        const alternate = other && lines(other)[index]
+
+        if (alternate && alternate !== line) scan(new Set([line, alternate]))
+      }
+    }
+
+    const sorted = byTime()
+    const fewest = sorted.toSorted((a, b) => lines(a).length - lines(b).length)[0]!
+    const top = sorted.slice(0, 3)
+
+    if (!top.includes(fewest)) top[2] = fewest
+
+    return top
   }
 }
 

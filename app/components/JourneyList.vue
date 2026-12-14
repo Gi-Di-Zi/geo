@@ -38,9 +38,12 @@ function summary(route: Journey, transit: boolean) {
 
 <template>
   <section v-if="routes[selected]" aria-label="탐색 결과" class="results">
-    <h2>{{ transit ? '추천 경로' : '경로 안내' }} <span v-if="transit">소요 시간은 예상치입니다</span></h2>
+    <h2>추천 경로 {{ routes.length }}개 <span>{{ routes.length > 1 ? '경로를 선택하세요' : '예상 소요 시간' }}</span></h2>
     <button v-for="(route, i) in routes" :key="i" class="option" :aria-pressed="i === selected" @click="$emit('choose', i)">
-      <b>약 {{ duration(route.seconds) }}</b>
+      <b>
+        <span class="number">{{ i + 1 }}</span>
+        약 {{ duration(route.seconds) }}
+      </b>
       <span>{{ summary(route, transit) }}</span>
       <span v-if="transit" class="bar" aria-hidden="true">
         <i v-for="(leg, j) in route.legs" :key="j" :style="{ flexGrow: leg.seconds, backgroundColor: leg.mode === 'walk' ? '#d7dfe7' : legColor(leg) }" />
@@ -51,6 +54,7 @@ function summary(route: Journey, transit: boolean) {
         </template>
       </span>
     </button>
+    <h3 aria-live="polite">{{ selected + 1 }}번 경로 상세 안내</h3>
     <ol :key="selected">
       <li v-for="(leg, i) in routes[selected]?.legs" :key="i" :class="[leg.mode, { active: i === focus }]" :style="{ '--line': legColor(leg) }">
         <button class="segment" :aria-pressed="focus === i" @click="$emit('zoom', i)">
@@ -76,7 +80,10 @@ function summary(route: Journey, transit: boolean) {
 button { cursor: pointer; text-align: left; width: 100%; color: inherit; font: inherit; border: 0; background: transparent; }
 .option { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: baseline; padding: 10px 12px; gap: 3px 8px; border: 1px solid #d6dfe9; border-radius: 12px; margin-top: 8px; }
 .option[aria-pressed=true] { background: #f3f8ff; color: #1048bf; border-color: #2467df; box-shadow: inset 0 0 0 .5px #2467df; }
-.option b { font-size: var(--fs-2); }
+.option b { display: flex; gap: 7px; align-items: center; font-size: var(--fs-2); }
+.option .number { display: grid; place-items: center; border-radius: 50%; min-width: 20px; height: 20px; color: #455871; background: #e7edf4; font-size: .75rem; }
+.option[aria-pressed=true] .number { background: #1454c7; color: white; }
+h3 { margin-top: 20px; font-size: .9375rem; }
 .option span, small, details { font-size: var(--fs-0); }
 h2 { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px; font-size: 1.05rem; }
 h2 span { color: #536781; font-size: .8rem; font-weight: 500; }
@@ -100,6 +107,7 @@ details { margin-left: 4px; }
 summary { cursor: pointer; color: var(--link); }
 button:hover, .active .segment { background: var(--paper); }
 @media (prefers-reduced-motion: no-preference) {
+  .option, .number { transition: background-color .15s, color .15s, border-color .15s; }
   ol { animation: reveal .23s ease-out; }
   @keyframes reveal { from { transform: translateY(6px); opacity: .45; } }
 }

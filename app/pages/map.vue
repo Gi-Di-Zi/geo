@@ -266,11 +266,11 @@ async function search() {
             </template>
             <p v-if="failed" class="error" role="alert">노선 자료를 불러오지 못했습니다. <button @click="loadNetwork">다시 받기</button></p>
             <p v-else-if="!plan" class="notice" role="status">정류장과 노선을 불러오는 중…</p>
-            <p v-if="exploring || !routes.length" class="notice">역과 정류장은 바로 검색됩니다. 주소와 장소는 돋보기를 누르면 <a href="https://photon.komoot.io/" target="_blank" rel="noopener">외부 검색 서비스</a>로 검색어를 보냅니다.</p>
+            <p v-if="exploring || !routes.length" class="notice">역·정류장은 바로 검색됩니다. 주소·장소는 돋보기를 누르면 외부 서비스로 조회합니다. 상세주소는 빼고 입력하세요.</p>
           </aside>
           <div ref="itinerary" v-if="routes.length && !exploring && !collapsed" class="itinerary">
-            <button ref="edit" type="button" class="edit" @click="editPoints">
-              <span>{{ start?.name }}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg><span>{{ end?.name }}</span>
+            <button ref="edit" type="button" class="edit" :aria-label="start?.name + ' → ' + end?.name + ' 경로 수정'" @click="editPoints">
+              <span :title="start?.name">{{ start?.shortName ?? start?.name }}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg><span :title="end?.name">{{ end?.shortName ?? end?.name }}</span>
               <strong>경로 수정</strong>
             </button>
             <JourneyList :routes="routes" :selected="selected" :transit="transit" :focus="focus"
@@ -278,6 +278,7 @@ async function search() {
           </div>
           <details class="sources">
             <summary>경로 계산 방식과 데이터 출처</summary>
+            <p>주소 검색 시 <a href="https://www.poesis.dev/postcodify/">Postcodify</a>에 건물번호 또는 지번까지 전송합니다. 주소를 선택하면 연결된 도로명주소를, 장소를 검색하면 검색어를 <a href="https://photon.komoot.io/">Photon</a>에 보내 지도 위치를 찾습니다. 동·호수 등 상세주소는 입력하지 마세요.</p>
             <p><a href="https://bus.go.kr/app/">서울대중교통</a>에서 버스 도착 정보와 지하철 1~9호선 일반 열차 위치를 약 30초마다 조회합니다. 기기에서 정류소 번호 또는 호선만 전송합니다. 탑승 전 행선지와 정차역을 확인하세요.</p>
             <p>총 소요 시간은 실시간 도착 정보나 첫차·막차를 반영하지 않은 추정치입니다. 서울 버스와 수도권 전철 일부를 기기 안에서 계산합니다. 출발·도착지 반경 850m에서 탑승과 하차가 가능하고, 반경 300m 내에서 최대 세 번 갈아탈 수 있습니다. 지도 선은 정류장 순서를 뜻합니다. 실제 도로와 도보 통행 가능 여부는 별도로 확인하세요.</p>
             <p>도보는 직선거리의 1.25배와 시속 4.5km를 적용합니다. 버스는 정류장 간 직선거리 기준 초속 5m, 최소 35초로 추정합니다. 전철은 공개된 역간 시간 또는 초속 10m와 최소 1분을 적용합니다. 탑승 대기는 전철 3분, 버스 5분, 환승 여유는 2분으로 계산합니다.</p>
