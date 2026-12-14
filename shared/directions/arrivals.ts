@@ -1,22 +1,11 @@
-import { z } from 'zod'
 import type { Approach, Board, Line, Stop } from './network.ts'
 
-const train = z.object({
-  station: z.string(), track: z.int(), status: z.string(), destination: z.string(),
-})
+export type Train = { station: string; track: number; status: string; destination: string }
 
-const bus = z.object({
-  line: z.string(), order: z.int(), direction: z.string(), messages: z.array(z.string()),
-})
+type Bus = { line: string; order: number; direction: string; messages: string[] }
 
-export const liveData = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('rail'), checked: z.number(), trains: z.array(train) }),
-  z.object({ kind: z.literal('bus'), checked: z.number(), buses: z.array(bus) }),
-])
-
-export type LiveData = z.infer<typeof liveData>
-
-export type Train = z.infer<typeof train>
+export type LiveData = { kind: 'rail'; checked: number; trains: Train[] }
+  | { kind: 'bus'; checked: number; buses: Bus[] }
 
 export type Arrival = { title: string; text: string }
 
@@ -33,10 +22,6 @@ export function approach(line: Line, stops: Stop[], index: number): Approach | u
   }
 
   return { track: turn ? 1 : line.track, stations, heading: station(index + 1) }
-}
-
-export function boardKey(board: Board) {
-  return board.kind === 'bus' ? 'stop=' + board.stopId : 'line=' + board.line[0]
 }
 
 const stationKey = (name: string) => name.replace(/\(.*/, '').replace(/역$/, '').replaceAll(' ', '')

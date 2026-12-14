@@ -222,23 +222,20 @@ test('지도 실험실은 역 이름으로 대중교통을 찾고 후보 전환�
   page.on('request', request => {
     if (['photon.komoot.io', 'routing.openstreetmap.de'].includes(new URL(request.url()).hostname)) lookups.push(request.url())
   })
-  await page.route('**/api/transit/arrivals?*', route => {
+  await page.route('https://bus.go.kr/sbus/bus/**', route => {
     const params = new URL(route.request().url()).searchParams
-    const checked = Date.now()
+    const headers = { 'Access-Control-Allow-Origin': '*' }
+    const resultList = []
 
-    if (params.get('stop') === '101000005') {
-      return route.fulfill({ json: { kind: 'bus', checked, buses: [
-        { line: '402', order: 59, direction: '장지공영차고지', messages: ['곧 도착', '7분'] },
-      ] } })
+    if (params.get('stopId') === '101000005') {
+      resultList.push({ stnid: 101000005, rtnm: '402', ord: 59, adirection: '장지공영차고지', avgs1: '곧 도착', avgs2: '7분', mktm: Date.now() })
+    } else if (params.get('subwayId') === '1004') {
+      resultList.push({ subwayId: 1004, updnLineSe: 1, statnNm: '회현', trainSttus: '출발', trainLineNm: '오이도', directAt: 0, arvlDt: Date.now() })
+    } else {
+      return route.fulfill({ headers, status: 503, json: {} })
     }
 
-    if (params.get('line') === '4') {
-      return route.fulfill({ json: { kind: 'rail', checked, trains: [
-        { track: 2, station: '회현', status: '출발', destination: '오이도행' },
-      ] } })
-    }
-
-    return route.fulfill({ status: 503, json: {} })
+    return route.fulfill({ headers, json: { ResponseVO: { code: 0, data: { resultList } } } })
   })
   await page.goto(base)
   await page.getByRole('link', { name: '지도 실험실에서 길찾기' }).click()

@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { arrivals, boardKey, liveData } from '#shared/directions/arrivals'
+import { arrivals } from '#shared/directions/arrivals'
+import { boardKey, loadBoard } from '#shared/directions/boards'
 import type { LiveData } from '#shared/directions/arrivals'
 import type { Board } from '#shared/directions/network'
 
 const props = defineProps<{ board: Board }>()
-const base = useRuntimeConfig().app.baseURL
 const key = computed(() => boardKey(props.board))
 const info = shallowRef<LiveData>()
 const rows = computed(() => info.value ? arrivals(props.board, info.value) : [])
@@ -14,40 +14,34 @@ const stamp = computed(() => info.value && new Date(info.value.checked).toLocale
   hour12: false, timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', second: '2-digit',
 }))
 
-let request: AbortController | undefined
+let generation = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 
 function stop() {
   clearTimeout(timer)
-  request?.abort()
+  generation++
   pending.value = false
 }
 
-async function refresh() {
+async function refresh(force = false) {
   stop()
 
   if (document.hidden) return
-  const current = new AbortController()
+  const current = generation
 
-  request = current
   pending.value = true
   failed.value = false
 
   try {
-    const response = await fetch(base + 'api/transit/arrivals?' + key.value, {
-      signal: AbortSignal.any([current.signal, AbortSignal.timeout(8000)]),
-    })
+    const data = await loadBoard(props.board, force)
 
-    if (!response.ok) throw new Error('조회 실패')
-    const data = liveData.parse(await response.json())
-
-    if (!current.signal.aborted) info.value = data
+    if (current === generation) info.value = data
   } catch {
-    if (current.signal.aborted) return
+    if (current !== generation) return
     failed.value = true
     info.value = undefined
   } finally {
-    if (!current.signal.aborted) {
+    if (current === generation) {
       pending.value = false
       timer = setTimeout(refresh, 30000)
     }
@@ -77,7 +71,7 @@ onBeforeUnmount(() => {
     <div class="stamp">
       <strong><i v-if="rows.length" />{{ board.kind === 'rail' ? board.line + ' 열차 위치' : '버스 도착' }}</strong>
       <time v-if="stamp">{{ stamp }} 기준</time>
-      <button type="button" :disabled="pending" :aria-label="(board.kind === 'rail' ? board.line : '버스') + ' 실시간 정보 새로고침'" @click="refresh">
+      <button type="button" :disabled="pending" :aria-label="(board.kind === 'rail' ? board.line : '버스') + ' 실시간 정보 새로고침'" @click="refresh(true)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6m2-13v7h-7" /></svg>
       </button>
     </div>

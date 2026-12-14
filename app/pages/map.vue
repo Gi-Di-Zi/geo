@@ -249,7 +249,7 @@ async function search() {
                 <button class="primary" :disabled="busy || (transit && !plan)" @click="search">{{ busy ? '경로 탐색 중…' : '경로 찾기' }}</button>
               </div>
               <p v-if="error" class="error" role="alert">{{ error }}</p>
-              <p v-if="transit && !routes.length" class="service"><i />서울 버스 도착 · 지하철 1~8호선 열차 위치</p>
+              <p v-if="transit && !routes.length" class="service"><i />서울 버스 도착 · 지하철 1~9호선 열차 위치</p>
               <p v-else-if="!transit" class="notice">경로 탐색 시 두 지점의 좌표가 <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">OSRM 제공 서버</a>에 전송·기록됩니다. 실시간 교통은 반영하지 않습니다.</p>
             </template>
             <template v-else>
@@ -278,7 +278,7 @@ async function search() {
           </div>
           <details class="sources">
             <summary>경로 계산 방식과 데이터 출처</summary>
-            <p>실시간 정보는 <a href="https://bus.go.kr/app/">서울대중교통</a>의 정류소별 도착 안내와 <a href="https://smss.seoulmetro.co.kr/traininfo/traininfoUserView.do">서울교통공사</a>의 1~8호선 열차 위치를 약 30초마다 조회합니다. 조회 시 정류소 번호 또는 호선만 서버에 전송합니다. 행선지와 정차역을 확인하세요.</p>
+            <p><a href="https://bus.go.kr/app/">서울대중교통</a>에서 버스 도착 정보와 지하철 1~9호선 일반 열차 위치를 약 30초마다 조회합니다. 기기에서 정류소 번호 또는 호선만 전송합니다. 탑승 전 행선지와 정차역을 확인하세요.</p>
             <p>총 소요 시간은 실시간 도착 정보나 첫차·막차를 반영하지 않은 추정치입니다. 서울 버스와 수도권 전철 일부를 기기 안에서 계산합니다. 출발·도착지 반경 850m에서 탑승과 하차가 가능하고, 반경 300m 내에서 최대 세 번 갈아탈 수 있습니다. 지도 선은 정류장 순서를 뜻합니다. 실제 도로와 도보 통행 가능 여부는 별도로 확인하세요.</p>
             <p>도보는 직선거리의 1.25배와 시속 4.5km를 적용합니다. 버스는 정류장 간 직선거리 기준 초속 5m, 최소 35초로 추정합니다. 전철은 공개된 역간 시간 또는 초속 10m와 최소 1분을 적용합니다. 탑승 대기는 전철 3분, 버스 5분, 환승 여유는 2분으로 계산합니다.</p>
             <p><a href="https://data.seoul.go.kr/dataList/OA-1095/A/1/datasetView.do">서울시 버스 노선별 정류소</a> (2026.11.02, 심야·출퇴근 전용 등 제외) · <a href="https://data.seoul.go.kr/dataList/OA-12034/S/1/datasetView.do">서울교통공사 역간거리 및 소요시간</a> (2024.08.10) · <a href="https://github.com/helloGoni/korea-isochrone-map/tree/5ba15ea15b611ea3fc6c13e42cb75256fc812171">전철 정류장 원본</a> (2026.06, OpenStreetMap) · <a :href="base + networkFile" download>사용한 노선 자료 받기</a></p>

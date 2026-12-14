@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { arrivals, approach, liveData } from '../../shared/directions/arrivals.ts'
+import { arrivals, approach } from '../../shared/directions/arrivals.ts'
 import { localName, searchPlaces, stationIndex } from '../../shared/directions/search.ts'
-import { busArrivals, busResponse, loadBoard, railPositions, requestSchema } from '../../server/services/arrivals.ts'
+import { boardKey, boardResponse, busArrivals, loadBoard, railPositions } from '../../shared/directions/boards.ts'
 import type { Line, Stop } from '../../shared/directions/network.ts'
 
 const stops: Stop[] = ['서울역', '강남', '사당'].map((name, i) => ({ name, code: '', point: [127, 37 + i / 10] }))
-const line: Line = { name: '4호선', kind: 'rail', stops: [0, 1, 2], times: [100, 100], track: 2 }
+const line: Line = { name: '4호선', kind: 'rail', stops: [0, 1, 2], times: [100, 100], track: 1 }
 
 test('로마자와 한글 병기를 한글로 정리하고 고유 상호와 노선은 보존한다', () => {
   const lookup = stationIndex({ stops, lines: [line] })
@@ -44,32 +44,52 @@ test('버스 도착 안내는 승차 정류소와 노선, 순번이 일치하고
   assert.equal(arrivals({ kind: 'bus', stopId: '101000005' }, data).length, 3)
   assert.deepEqual(arrivals({ kind: 'bus', stopId: '101000005', line: '402', order: 59 }, data),
     [{ title: '402번', text: '곧 도착 / 7분 · 2정류장 전' }])
-  assert.throws(() => busResponse.parse({}))
+  assert.throws(() => boardResponse.parse({}))
 })
 
 test('열차 방면과 승차역 이전 위치를 확인하고 이미 떠난 열차와 회차 열차를 제외한다', () => {
   const paths = approach(line, stops, 1)!
-  const train = (track: number, title: string) => '<div class="T0426_Y_' + track + '_v2 tip" title="1234열차  ' + title + '"></div>'
+  const now = Date.now()
+  const row = { subwayId: 1004, updnLineSe: 1, statnNm: '서울', trainSttus: '출발', trainLineNm: '사당', arvlDt: now, directAt: 0 }
 
-  const html = '<div class="4line">' + train(1, '서울 도착 진접행') + train(2, '서울 출발 사당행') +
-    train(2, '강남 출발 사당행') + train(2, '서울 접근 강남행') + '</div>'
+  const resultList = [
+    row, { ...row, updnLineSe: 0 }, { ...row, statnNm: '강남' }, { ...row, trainLineNm: '강남' },
+    { ...row, arvlDt: now - 181000 }, { ...row, directAt: 1 }, { ...row, subwayId: 1002 },
+  ]
 
-  const data = liveData.parse(railPositions(html, '4', Date.now()))
+  const input = { ResponseVO: { code: 0 as const, data: { resultList } } }
+  const data = railPositions(input, 1004, now)
 
   assert.deepEqual(arrivals({ kind: 'rail', line: '4호선', approaches: [paths] }, data),
     [{ title: '사당 방면 · 사당행', text: '서울 출발' }])
-  assert.throws(() => railPositions(html, '2', Date.now()))
-  assert.throws(() => railPositions('오류', '4', Date.now()))
 })
 
-test('조회 대상은 1~8호선 또는 정류소 ID로 한정하며 동시 요청을 병합한다', async t => {
-  for (const query of [{ line: '9' }, { line: '2', stop: '101000005' }, { stop: '02005' }, { stop: '101000005&x=1' }]) {
-    assert.equal(requestSchema.safeParse(query).success, false)
-  }
+test('2호선 본선과 지선의 방면을 구분한다', () => {
+  const now = Date.now()
+  const row = { subwayId: 1002, updnLineSe: 1, statnNm: '성수', trainSttus: '도착', trainLineNm: '성수', arvlDt: now, directAt: 0 }
+  const resultList = ['성수', '성수지선', '신설동', '까치산', '신도림지선'].map(trainLineNm => ({ ...row, trainLineNm }))
+  const data = railPositions({ ResponseVO: { code: 0, data: { resultList } } }, 1002, now)
 
-  const mock = t.mock.method(globalThis, 'fetch', async () => new Response('<div class="2line"></div>'))
-  const [a, b] = await Promise.all([loadBoard({ line: '2' }), loadBoard({ line: '2' })])
+  assert.equal(data.kind, 'rail')
+  assert.deepEqual(data.trains.map(train => train.track), [1, 3, 4, 5, 6])
+})
+
+test('서울대중교통에 호선이나 정류소만 보내고 같은 동시 요청을 한 번으로 합친다', async t => {
+  const board = { kind: 'rail' as const, line: '9호선', approaches: [] }
+
+  assert.throws(() => boardKey({ ...board, line: '11호선' }))
+  assert.throws(() => boardKey({ kind: 'bus', stopId: '101000005&x=1' }))
+  assert.equal(boardKey({ kind: 'bus', stopId: '101000005', line: '402', order: 59 }), 'selectBusArrive.do?stopId=101000005')
+  const mock = t.mock.method(globalThis, 'fetch', async () => Response.json({ ResponseVO: { code: 0, data: { resultList: [] } } }))
+  const [a, b] = await Promise.all([loadBoard(board), loadBoard(board)])
 
   assert.equal(a, b)
   assert.equal(mock.mock.callCount(), 1)
+  const [url, options] = mock.mock.calls[0]!.arguments
+
+  assert.equal(url, 'https://bus.go.kr/sbus/bus/selectLcByRoute.do?subwayId=1009')
+  assert.equal(options?.credentials, 'omit')
+  assert.equal(options?.referrerPolicy, 'no-referrer')
+  await loadBoard(board, true)
+  assert.equal(mock.mock.callCount(), 2)
 })
