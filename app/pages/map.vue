@@ -69,7 +69,7 @@ const panel = ref<HTMLElement>()
 const itinerary = ref<HTMLElement>()
 const edit = ref<HTMLButtonElement>()
 const swapping = ref(false)
-const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+const motion = ref(true)
 
 function changeTab(next: Tab) {
   locating.value = undefined
@@ -188,7 +188,7 @@ function showOnMap() {
 
 function editPoints() {
   panel.value?.querySelector('input')?.focus({ preventScroll: true })
-  panel.value?.scrollTo({ top: 0, behavior: reduced() ? 'instant' : 'smooth' })
+  panel.value?.scrollTo({ top: 0, behavior: motion.value ? 'smooth' : 'instant' })
 }
 
 function showResult() {
@@ -198,7 +198,7 @@ function showResult() {
       edit.value?.focus({ preventScroll: true })
       const top = itinerary.value.offsetTop
 
-      panel.value.scrollTo({ top, behavior: reduced() ? 'instant' : 'smooth' })
+      panel.value.scrollTo({ top, behavior: motion.value ? 'smooth' : 'instant' })
     }
   })
 }
@@ -255,9 +255,9 @@ async function search() {
 <template>
   <div class="map-page">
     <FlowSteps />
-    <div class="planner" :class="{ collapsed, showingDrawer }">
+    <div class="planner" :class="{ collapsed, showingDrawer }" :data-map-motion="motion ? 'on' : 'off'">
       <h1 class="sr-heading">지도 실험실</h1>
-      <div class="tabs" role="group" aria-label="지도 기능">
+      <div class="tabs" :data-tab="tab" role="group" aria-label="지도 기능">
         <button v-for="item in tabs" :key="item.id" :aria-pressed="tab === item.id" @click="changeTab(item.id)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="item.icon" /></svg>{{ item.name }}
         </button>
@@ -267,6 +267,7 @@ async function search() {
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
           <span v-if="collapsed">검색 패널 펼치기</span>
         </button>
+        <Transition name="fold">
         <div v-show="!collapsed" ref="panel" class="panel">
           <aside>
             <section v-if="place" class="place" aria-label="선택한 장소" @keydown.esc="place = undefined">
@@ -285,7 +286,7 @@ async function search() {
               <ArrivalBoard v-if="place.board && !collapsed" :board="place.board" />
             </section>
             <KeepAlive>
-              <TripFinder v-if="!routing" ref="finder" :key="tab" :picking="Boolean(place)" :collapsed="collapsed" :meeting="tab === 'meeting'" :lookup="lookup" :plan="plan"
+              <TripFinder v-if="!routing" :motion="motion" ref="finder" :key="tab" :picking="Boolean(place)" :collapsed="collapsed" :meeting="tab === 'meeting'" :lookup="lookup" :plan="plan"
                 :locating="locating" @locate="locate" @reset="locating = undefined; error = ''; place = undefined" />
             </KeepAlive>
             <template v-if="routing">
@@ -339,9 +340,10 @@ async function search() {
           </div>
           <VisitAnalytics />
         </div>
+        </Transition>
       </div>
       <div class="map-box">
-        <DirectionsMap :drawer="showingDrawer" :stations="lookup?.stations" :collapsed="collapsed" :start="routing ? start : undefined" :end="routing ? end : finder?.end"
+        <DirectionsMap v-model:motion="motion" :drawer="showingDrawer" :stations="lookup?.stations" :collapsed="collapsed" :start="routing ? start : undefined" :end="routing ? end : finder?.end"
           :starts="routing ? undefined : finder?.starts" :place="place" :journey="place ? undefined : currentJourney"
           :focus="routing ? focus : finder?.focus ?? -1" :transit="!routing || transit" :traffic="routing && mode === 'car' && traffic && !place"
           @pick="pick" @reset-focus="resetFocus" />
@@ -445,11 +447,30 @@ svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke
   .tabs svg, .modes svg { display: none; }
   .tabs { padding-inline: 4px; }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .route-options { animation: enter .16s ease-out; }
-  .tabs button { transition: background-color .16s, color .16s; }
-  .swap svg { transition: rotate .25s ease-out; }
-  .panel { animation: enter .22s ease-out; }
-  @keyframes enter { from { opacity: .75; transform: translateY(8px); } }
+.planner { --ease: cubic-bezier(.16, 1, .3, 1); }
+.planner[data-map-motion=off] :deep(*), .planner[data-map-motion=off] :deep(*::before), .planner[data-map-motion=off] :deep(*::after) {
+  animation: none !important;
+  transition: none !important;
+}
+.route-options, .place, .itinerary { animation: enter .2s var(--ease); }
+.tabs button, .modes button, .filters button, .assign button, .options-button, .submit { transition: background-color .16s, color .16s, transform .14s; }
+.tabs button:active, .modes button:active, .submit:active, .assign button:active { transform: scale(.97); }
+.tabs button[aria-pressed=true] svg { animation: select .28s var(--ease); }
+.swap svg { transition: rotate .25s var(--ease); }
+.handle svg { transition: rotate .2s var(--ease); }
+.panel { --fold: -24px 0; }
+.fold-enter-active { animation: enter-panel .23s var(--ease); }
+.fold-leave-active { animation: enter-panel .14s ease-in reverse; pointer-events: none; }
+.tabs[data-tab=route] ~ .sheet aside { animation: to-route .2s var(--ease); }
+.tabs[data-tab=destination] ~ .sheet aside { animation: to-destination .2s var(--ease); }
+.tabs[data-tab=meeting] ~ .sheet aside { animation: to-meeting .2s var(--ease); }
+@keyframes enter { from { opacity: .6; transform: translateY(8px); } }
+@keyframes enter-panel { from { opacity: 0; translate: var(--fold); } }
+@keyframes select { from { transform: scale(.72); } }
+@keyframes to-route { from { opacity: .65; translate: -10px 0; } }
+@keyframes to-destination { from { opacity: .65; translate: 0 6px; } }
+@keyframes to-meeting { from { opacity: .65; translate: 10px 0; } }
+@media (max-width: 800px) {
+  .panel { --fold: 0 18px; }
 }
 </style>

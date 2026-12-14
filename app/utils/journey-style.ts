@@ -6,10 +6,10 @@ import type { StyleFunction } from 'ol/style/Style.js'
 import { legColor } from '../../shared/directions/transit.ts'
 import type { Leg } from '../../shared/directions/transit.ts'
 
-export function stopSymbol(bus: boolean, color: string, nearby = false) {
+export function stopSymbol(bus: boolean, color: string) {
   const fill = new Fill({ color: 'white' })
-  const stroke = new Stroke({ color, width: nearby ? 3 : 2, lineJoin: 'round' })
-  const radius = nearby ? 5.5 : 3.5
+  const stroke = new Stroke({ color, width: 2, lineJoin: 'round' })
+  const radius = 3.5
 
   return bus
     ? new BusStop({ points: 4, angle: Math.PI / 4, radius: radius * Math.SQRT2, fill, stroke })

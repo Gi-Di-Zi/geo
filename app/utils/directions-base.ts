@@ -1,4 +1,6 @@
-import { Circle, Fill, Stroke, Style, Text } from 'ol/style'
+import { z } from 'zod'
+import { placeSymbol } from './map-symbols.ts'
+import { Fill, Stroke, Style, Text } from 'ol/style'
 import type { FeatureLike } from 'ol/Feature'
 import MVT from 'ol/format/MVT'
 import VectorTileLayer from 'ol/layer/VectorTile'
@@ -19,10 +21,15 @@ const arterial = new Set(['motorway', 'trunk', 'primary', 'secondary'])
 const local = new Set(['tertiary', 'residential', 'unclassified', 'living_street'])
 const landmark = new Set(['hospital', 'university', 'townhall', 'theatre', 'museum', 'attraction', 'library', 'stadium', 'arts_centre', 'mall'])
 
+const koreanName = z.string()
+
 export function placeName(feature: FeatureLike) {
   const value: unknown = feature.get('name_ko') || feature.get('name')
 
-  return typeof value === 'string' && /[가-힣]/.test(value) ? value : ''
+  if (!value) return ''
+  const result = koreanName.safeParse(value)
+
+  return result.success && /[가-힣]/.test(result.data) ? result.data : ''
 }
 
 function label(text: string, color: string, size: number, onLine = false) {
@@ -31,8 +38,6 @@ function label(text: string, color: string, size: number, onLine = false) {
     fill: new Fill({ color }), stroke: new Stroke({ color: '#ffffffeb', width: 3 }), padding: [3, 4, 3, 4],
   })
 }
-
-const dot = new Circle({ radius: 4, fill: new Fill({ color: '#7350a3' }), stroke: new Stroke({ color: 'white', width: 1.5 }) })
 
 function draw(feature: FeatureLike, resolution: number, showPlaces: boolean) {
   const kind = feature.get('kind')
@@ -69,6 +74,7 @@ function draw(feature: FeatureLike, resolution: number, showPlaces: boolean) {
 
       return
     }
+
     case 'pois': {
       if (!showPlaces) return
       const category = feature.get('amenity') || feature.get('tourism') || feature.get('shop') || feature.get('leisure')
@@ -79,9 +85,9 @@ function draw(feature: FeatureLike, resolution: number, showPlaces: boolean) {
       if (!name || name.length > 22) return
       const text = label(name, '#5e437e', 12)
 
-      text.setOffsetY(-14)
+      text.setOffsetY(-19)
 
-      return new Style({ image: dot, text, zIndex: 5 })
+      return new Style({ image: placeSymbol(category, Boolean(feature.get('shop'))), text, zIndex: 5 })
     }
   }
 }

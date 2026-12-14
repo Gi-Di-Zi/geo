@@ -440,10 +440,14 @@ test('두 입력칸에서 각각 내 위치를 선택하며 검색과 지우기 
   await expect(page.locator('.filters')).toBeHidden()
 
   for (const name of ['장소 표시', '지하철역 표시', '버스 정류장 표시']) {
+    const enabled = name !== '버스 정류장 표시'
+
+    await expect(button(name)).toHaveAttribute('aria-pressed', String(enabled))
+    await expect(button(name).locator('img')).toHaveAttribute('src', /^data:image\/svg\+xml/)
     await button(name).click()
-    await expect(button(name)).toHaveAttribute('aria-pressed', 'false')
+    await expect(button(name)).toHaveAttribute('aria-pressed', String(!enabled))
     await button(name).click()
-    await expect(button(name)).toHaveAttribute('aria-pressed', 'true')
+    await expect(button(name)).toHaveAttribute('aria-pressed', String(enabled))
   }
 
   await button('현재 위치로 이동').click()
@@ -510,7 +514,7 @@ test('빈 지도와 드래그는 길찾기 입력을 유지하고 표시된 장�
     body: Buffer.alloc(0), contentType: 'application/vnd.mapbox-vector-tile', headers: { 'Access-Control-Allow-Origin': '*' },
   }))
   await page.route('**/seoul-transit-v5.json', route => route.fulfill({ json: {
-    stops: [{ name: '중앙', point: [126.992, 37.553], code: '' }, { name: '동쪽', point: [127.06, 37.553], code: '' }],
+    stops: [{ name: '중앙', point: [126.992, 37.553], code: '' }, { name: '동쪽', point: [127.004, 37.553], code: '' }],
     lines: [{ name: '2호선', kind: 'rail', stops: [0, 1], times: [300] }],
   } }))
   await page.goto(base + '/map')
@@ -523,6 +527,34 @@ test('빈 지도와 드래그는 길찾기 입력을 유지하고 표시된 장�
   assert.ok(box)
   const x = box.x + box.width / 2, y = box.y + box.height / 2
 
+  // 중심에서 동쪽으로 약 70px 떨어진 역이 휠 한 눈금마다 두 배 거리로 이동한다.
+  const motion = button('지도 애니메이션')
+  const icon = button('지하철역 표시').locator('img')
+
+  await expect(motion).toHaveAttribute('aria-pressed', 'true')
+  await expect(icon).not.toHaveCSS('transition-duration', '0s')
+  await expect.poll(async () => {
+    await page.mouse.move(x + 70, y)
+
+    return map.evaluate(node => getComputedStyle(node).cursor)
+  }).toBe('pointer')
+  await page.mouse.move(x, y)
+  await page.mouse.wheel(0, -100)
+  await page.waitForTimeout(280)
+  await page.mouse.move(x + 140, y)
+  await expect(map).toHaveCSS('cursor', 'pointer')
+  await button('축소').click()
+  await page.waitForTimeout(250)
+  await page.mouse.move(x + 70, y)
+  await expect(map).toHaveCSS('cursor', 'pointer')
+  await motion.click()
+  await expect(icon).toHaveCSS('transition-duration', '0s')
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await expect(icon).toHaveCSS('transition-duration', '0s')
+  await motion.click()
+  await expect(icon).not.toHaveCSS('transition-duration', '0s')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(icon).not.toHaveCSS('transition-duration', '0s')
   await page.mouse.click(x - 100, y)
   // OpenLayers는 더블클릭과 구별한 뒤 250ms 후 singleclick을 전달한다.
   await page.waitForTimeout(400)
@@ -607,6 +639,10 @@ test('추천 탭은 패널 밖에서 전환하며 도착지 후보와 모임의 
   await button('도착지 추천').click()
   await expect(candidates).toHaveCount(5)
   await expect(candidates.first()).toContainText(/월세 중앙값 [0-9.]+만 원/)
+  const navigation = await page.getByRole('group', { name: '지도 도구' }).boundingBox()
+  const layers = await page.getByRole('group', { name: '지도에 표시할 항목' }).boundingBox()
+
+  assert.ok(navigation && layers && navigation.y + navigation.height < layers.y)
   await expect(page.locator('.details')).toHaveCount(0)
   await candidates.first().click()
   const drawer = page.getByRole('region', { name: '선택한 경로' })

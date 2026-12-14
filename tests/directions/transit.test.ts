@@ -3,6 +3,9 @@ import test from 'node:test'
 import Feature from 'ol/Feature.js'
 import { LineString, MultiPoint } from 'ol/geom.js'
 import { Circle } from 'ol/style.js'
+import { badge } from '../../app/utils/map-symbols.ts'
+import View from 'ol/View.js'
+import { mapZoom, wheelSteps } from '../../app/utils/map-zoom.ts'
 import { journeyStyle, stopSymbol } from '../../app/utils/journey-style.ts'
 import { networkSchema } from '../../shared/directions/network.ts'
 import type { Network, Stop } from '../../shared/directions/network.ts'
@@ -241,7 +244,7 @@ test('경로는 노선색과 함께 실선·원, 긴 파선·네모, 도보 점�
   assert.equal(railStyle.find(s => s.getText())?.getText()?.getText(), '지하철 2호선')
   assert.equal(route.find(s => s.getText())?.getText()?.getText(), '버스 102번')
   assert.ok(railStyle.at(-1)!.getImage() instanceof Circle)
-  assert.equal(stopSymbol(true, '#000', true).getPoints(), 4)
+  assert.equal(stopSymbol(true, '#000').getPoints(), 4)
   assert.equal(stopSymbol(true, '#000').getAngle(), Math.PI / 4)
   const stops = route.at(-1)!.getGeometry()
 
@@ -482,4 +485,48 @@ test('직장 후보는 직장인구와 사업체 수의 순위를 합산하고 �
   assert.deepEqual(results(), ['나역', '다역', '라역'])
   net.districts!.b!.employers = -1
   assert.equal(networkSchema.safeParse(net).success, false)
+})
+
+test('지도 휠은 입력 단위를 구분하고 트랙패드의 작은 움직임과 연속 스크롤을 보존한다', () => {
+  const wheel = (deltaY: number, deltaMode = 0, ctrlKey = false) => wheelSteps({ deltaY, deltaMode, ctrlKey })
+
+  assert.equal(wheel(-100), 1)
+  assert.equal(wheel(3, 1), -1)
+  assert.equal(wheel(-1, 2), 1)
+  assert.equal(wheel(-1), .01)
+  assert.equal(wheel(60, 0, true), -1)
+  assert.equal(wheel(800), -2)
+  assert.equal(wheel(0), 0)
+})
+
+test('지도 도구와 지도에 쓰는 전동차, 버스, 장소 그림이 서로 다르고 노선색을 유지한다', () => {
+  const train = badge('rail', '#10a643')
+
+  assert.match(decodeURIComponent(train), /#10a643/)
+  assert.notEqual(train, badge('bus', '#10a643'))
+  assert.notEqual(train, badge('pin', '#10a643'))
+  assert.notEqual(badge('cafe', '#000'), badge('food', '#000'))
+})
+
+test('확대가 끝나기 전에 다시 누르면 단계를 누적하고 반대 방향은 현재 위치에서 시작한다', t => {
+  const view = new View({ center: [0, 0], zoom: 13, minZoom: 5, maxZoom: 19 })
+  const targets: number[] = []
+  let moving = false
+
+  t.mock.method(view, 'getAnimating', () => moving)
+  t.mock.method(view, 'cancelAnimations', () => { moving = false })
+
+  t.mock.method(view, 'animate', ({ zoom }: { zoom: number }) => {
+    moving = true
+    targets.push(zoom)
+  })
+
+  const { zoom } = mapZoom(view, () => true)
+
+  zoom(1)
+  zoom(1)
+  zoom(-1)
+  zoom(-10)
+  zoom(10)
+  assert.deepEqual(targets, [14, 15, 12, 5, 19])
 })

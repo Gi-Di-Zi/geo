@@ -4,6 +4,11 @@ import Map from 'ol/Map'
 import View from 'ol/View'
 import Feature from 'ol/Feature'
 import { defaults } from 'ol/control'
+import Interaction from 'ol/interaction/Interaction'
+import { defaults as interactions } from 'ol/interaction/defaults'
+import { easeOut } from 'ol/easing'
+import { badge, mapPin, symbol } from '../utils/map-symbols'
+import { mapZoom, wheelSteps } from '../utils/map-zoom'
 import { LineString, Point } from 'ol/geom'
 import { directionsBase, placeName } from '../utils/directions-base'
 import VectorLayer from 'ol/layer/Vector'
@@ -16,18 +21,19 @@ import { coordinates } from '#shared/directions/network'
 import type { Coordinates, Place } from '#shared/directions/network'
 import { busColor, railColors } from '#shared/directions/transit'
 import type { Journey } from '#shared/directions/transit'
-import { journeyStyle, stopSymbol } from '../utils/journey-style'
+import { journeyStyle } from '../utils/journey-style'
 
 type Origin = { place: Place; label: string; route?: Journey; active: boolean }
 
 const props = defineProps<{ starts?: Origin[]; stations?: Place[]; collapsed: boolean; drawer: boolean; start?: Place; end?: Place; place?: Place; journey?: Journey; transit: boolean; traffic: boolean; focus: number }>()
 const emit = defineEmits<{ pick: [value: Place]; resetFocus: [] }>()
+const motion = defineModel<boolean>('motion', { required: true })
 const target = ref<HTMLDivElement>()
 const unavailable = ref(false)
 const source = new VectorSource()
 const nearby = new VectorSource<Feature<Point>>()
 const markers = new VectorLayer({ source: nearby, declutter: 'labels' })
-const showPlaces = ref(true), showRail = ref(true), showBus = ref(true)
+const showPlaces = ref(true), showRail = ref(true), showBus = ref(false)
 const base = directionsBase(() => showPlaces.value)
 const locating = ref(false)
 const message = ref('')
@@ -38,13 +44,37 @@ const position = new VectorSource<Feature<Point>>()
 let refresh: ReturnType<typeof setInterval> | undefined
 let dismiss: ReturnType<typeof setTimeout> | undefined
 const modes = computed(() => new Set(props.journey?.legs.map(leg => leg.mode)))
-const lightMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+
+const layers = [
+  { key: 'places', name: '장소', visible: showPlaces, level: 14, src: badge('pin', '#7850ae') },
+  { key: 'rail', name: '지하철역', visible: showRail, level: 12, src: badge('rail', '#1b59c5') },
+  { key: 'bus', name: '버스 정류장', visible: showBus, level: 16, src: badge('bus', busColor) },
+] as const
+
 const leftGap = () => target.value ? Number.parseInt(getComputedStyle(target.value).getPropertyValue('--left-gap')) || 0 : 0
 const view = new View({ center: fromLonLat([126.992, 37.553]), zoom: 13, minZoom: 5, maxZoom: 19, enableRotation: false })
+const { zoom, cancel } = mapZoom(view, () => motion.value)
+
+function navigation() {
+  const wheelZoom = new Interaction({
+    handleEvent(event) {
+      const wheel = event.originalEvent
+
+      if (!(wheel instanceof WheelEvent) || !wheel.deltaY) return true
+      event.preventDefault()
+      zoom(wheelSteps(wheel), event.coordinate)
+
+      return false
+    },
+  })
+
+  return interactions({ mouseWheelZoom: false, zoomDuration: motion.value ? 150 : 0 }).extend([wheelZoom])
+}
+
 let map: Map | undefined
 
 function drawStops() {
-  nearby.clear()
+  nearby.clear(true)
   const zoom = view.getZoom() ?? 0
 
   if (!map) return
@@ -54,6 +84,8 @@ function drawStops() {
   const [west, south, east, north] = transformExtent(view.calculateExtent(map.getSize()), 'EPSG:3857', 'EPSG:4326')
 
   const pinned = [props.start, props.end, props.place, ...(props.starts?.map(origin => origin.place) ?? [])]
+
+  const visible: Feature<Point>[] = []
 
   for (const place of props.stations) {
     const [x, y] = place.point
@@ -69,14 +101,16 @@ function drawStops() {
 
     feature.set('stop', place)
     feature.setStyle(new Style({
-      image: stopSymbol(bus, color, true),
+      image: symbol(bus ? 'bus' : 'rail', color),
       text: new Text({
-        text: place.name, offsetY: -17, padding: [4, 6, 4, 6], font: 'bold 12px "IBM Plex Sans KR", sans-serif',
+        text: place.name, offsetY: -21, padding: [4, 6, 4, 6], font: 'bold 12px "IBM Plex Sans KR", sans-serif',
         fill: new Fill({ color: '#182d46' }), stroke: new Stroke({ color: 'white', width: 3.5 }),
       }),
     }))
-    nearby.addFeature(feature)
+    visible.push(feature)
   }
+
+  nearby.addFeatures(visible)
 }
 
 function notify(text: string) {
@@ -85,20 +119,22 @@ function notify(text: string) {
   dismiss = setTimeout(() => { message.value = '' }, 3000)
 }
 
-function toggle(type: 'places' | 'rail' | 'bus') {
-  const [visible, name, level] = ({
-    places: [showPlaces, '장소', 14], rail: [showRail, '지하철역', 12], bus: [showBus, '버스 정류장', 16],
-  } as const)[type]
-
+function toggle({ visible, name, level }: typeof layers[number]) {
   visible.value = !visible.value
 
   if (visible.value && (view.getZoom() ?? 0) < level) notify('지도를 확대하면 ' + name + ' 표시')
   else notify(name + (visible.value ? ' 표시' : ' 숨김'))
 }
 
-function zoom(delta: number) {
-  view.animate({ zoom: (view.getZoom() ?? 13) + delta, duration: lightMotion() ? 0 : 200 })
-}
+watch(motion, enabled => {
+  if (!map) return
+  cancel()
+  const controls = map.getInteractions()
+
+  controls.clear()
+  controls.extend(navigation().getArray())
+  notify(enabled ? '지도 애니메이션 켜짐' : '지도 애니메이션 꺼짐')
+})
 
 function locate() {
   if (!navigator.geolocation) return notify('현재 위치를 지원하지 않는 브라우저입니다.')
@@ -128,23 +164,23 @@ function pin(point: Coordinates, label: string, color: string) {
 
   feature.setStyle(new Style({
     zIndex: 5,
-    image: new Circle({ declutterMode: 'obstacle', radius: 7, fill: new Fill({ color }), stroke: new Stroke({ color: '#fff', width: 3 }) }),
+    image: mapPin(color),
     text: new Text({
-      declutterMode: 'obstacle', text: label, font: 'bold 13px "IBM Plex Sans KR", sans-serif', offsetY: -25, padding: [5, 8, 5, 8],
-      fill: new Fill({ color: '#fff' }), backgroundFill: new Fill({ color }),
+      declutterMode: 'obstacle', text: label, font: 'bold 13px "IBM Plex Sans KR", sans-serif', offsetY: -42, padding: [5, 8, 5, 8],
+      fill: new Fill({ color }), stroke: new Stroke({ color: '#fff', width: 4 }),
     }),
   }))
   source.addFeature(feature)
 }
 
 function fit(points: Coordinates[]) {
-  view.cancelAnimations()
+  cancel()
 
   if (!points.length) return
   const mobile = matchMedia('(max-width: 800px)').matches
 
   view.fit(boundingExtent(points.map(point => fromLonLat(point))), {
-    duration: lightMotion() ? 0 : 340,
+    duration: motion.value ? 280 : 0, easing: easeOut,
     padding: mobile ? [props.journey && props.transit ? 102 : 85, 55, 38, 41] : [105, 94, 78, leftGap() + 45], maxZoom: points.length === 1 ? 16 : 17,
   })
 }
@@ -253,14 +289,14 @@ watch(target, element => {
   tiles.on('tileloaderror', () => { unavailable.value = true })
   tiles.on('tileloadend', () => { unavailable.value = false })
   map = new Map({
-    target: element, view,
+    target: element, view, interactions: navigation(),
     controls: defaults({ attributionOptions: { collapsible: false }, rotate: false, zoom: false }),
     layers: [base, speeds, markers, new VectorLayer({ source, declutter: 'labels' }), new VectorLayer({ source: position })],
   })
   map.on('change:size', draw)
   map.on('moveend', drawStops)
   map.on('pointermove', event => {
-    target.value?.classList.toggle('over-place', !event.dragging && Boolean(placeAt(event.pixel)))
+    target.value?.classList.toggle('over-place', !event.dragging && !view.getAnimating() && Boolean(placeAt(event.pixel)))
   })
   map.on('singleclick', event => {
     const place = placeAt(event.pixel)
@@ -293,6 +329,7 @@ watch(() => props.traffic, enabled => {
 onBeforeUnmount(() => {
   clearInterval(refresh)
   clearTimeout(dismiss)
+  cancel()
   map?.dispose()
   map = undefined
 })
@@ -301,7 +338,7 @@ onBeforeUnmount(() => {
 <template>
   <section class="canvas" aria-label="경로 지도">
     <div ref="target" class="map" tabindex="0" aria-label="지도를 드래그해 이동하세요. 표시된 장소를 누르면 출발지나 도착지로 지정할 수 있습니다." />
-    <p v-if="message || unavailable" class="hint" role="status">{{ message || '배경지도를 불러올 수 없습니다.' }}</p>
+    <p v-if="message || unavailable" :key="message" class="hint" role="status">{{ message || '배경지도를 불러올 수 없습니다.' }}</p>
     <div class="tools" role="group" aria-label="지도 도구">
       <button title="확대" aria-label="확대" @click="zoom(1)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg></button>
       <button title="축소" aria-label="축소" @click="zoom(-1)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12" /></svg></button>
@@ -312,15 +349,14 @@ onBeforeUnmount(() => {
       <button v-if="journey" title="전체 경로" aria-label="전체 경로" @click="emit('resetFocus'); draw()">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 8V4h4M12 4h4v4M16 12v4h-4M8 16H4v-4" /></svg>
       </button>
-      <hr>
-      <button title="장소 표시" aria-label="장소 표시" :aria-pressed="showPlaces" @click="toggle('places')">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+      <button title="지도 애니메이션" aria-label="지도 애니메이션" :aria-pressed="motion" class="motion" @click="motion = !motion">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5M2 12h4m-2 4h4"/><circle cx="15" cy="12" r="6"/><path v-if="!motion" d="M4 3l16 18"/></svg>
       </button>
-      <button title="지하철역 표시" aria-label="지하철역 표시" :aria-pressed="showRail" @click="toggle('rail')">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="15" rx="4"/><path d="M5 11h14M8 15h1m6 0h1M6 21l3-3m9 3-3-3"/></svg>
-      </button>
-      <button title="버스 정류장 표시 · 확대 시" aria-label="버스 정류장 표시" :aria-pressed="showBus" @click="toggle('bus')">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="16" rx="3"/><path d="M4 12h16M4 6h16M7 16h1m8 0h1M7 19v2m10-2v2M2 8v3m20-3v3"/></svg>
+    </div>
+    <div class="tools layers" role="group" aria-label="지도에 표시할 항목">
+      <button v-for="item in layers" :key="item.key" :title="item.name + ' 표시'" :aria-label="item.name + ' 표시'"
+        :aria-pressed="item.visible.value" @click="toggle(item)">
+        <img :src="item.src" width="26" height="26" alt="" draggable="false">
       </button>
     </div>
     <div v-if="props.traffic" class="legend traffic" role="status">
@@ -352,24 +388,29 @@ onBeforeUnmount(() => {
 .legend .walk i::after { content: none; }
 .hint { position: absolute; font: 600 .875rem/1.5 var(--font); padding: 10px 15px; border: 0; border-radius: 24px; box-shadow: 0 2px 10px #14294530; }
 .hint { left: calc(50% + var(--left-gap) / 2); bottom: 30px; translate: -50%; text-align: center; width: max-content; max-width: calc(100% - var(--left-gap) - 128px); background: #182f4b; color: white; pointer-events: none; }
-.tools { position: absolute; right: 12px; top: 12px; display: grid; padding: 3px; gap: 2px; border-radius: var(--r-panel); background: var(--surface); border: 1px solid var(--rule); box-shadow: 0 4px 16px rgb(22 32 42 / .16); }
-.tools button { width: 34px; height: 34px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--ink); cursor: pointer; }
+.tools { --tool-size: 36px; position: absolute; right: 12px; top: 12px; display: grid; padding: 3px; gap: 2px; border-radius: var(--r-panel); background: var(--surface); border: 1px solid var(--rule); box-shadow: 0 4px 16px rgb(22 32 42 / .16); }
+.tools button { width: var(--tool-size); height: var(--tool-size); display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--ink); cursor: pointer; }
 .tools button:hover:not(:disabled, [aria-pressed=true]) { background: var(--paper); }
 .tools button:disabled { opacity: .5; cursor: wait; }
-.tools button[aria-pressed=true] { background: var(--ink); color: var(--surface); }
+.tools button { transition: color .15s, background-color .15s, transform .14s; }
+.tools button:active { transform: scale(.9); }
+.tools .motion[aria-pressed=true] { color: var(--blue); background: #edf4ff; }
+.layers { top: auto; bottom: 32px; }
+.layers img { transition: filter .16s, opacity .16s, transform .22s cubic-bezier(.2,.9,.25,1.4); }
+.layers [aria-pressed=false] img { filter: grayscale(1); opacity: .65; transform: scale(.88); }
+.layers button:hover img { transform: scale(1.09); }
+.layers [aria-pressed=true] { background: #edf4ff; }
+.legend, .hint { animation: appear .18s cubic-bezier(.16,1,.3,1); }
+@keyframes appear { from { opacity: .35; transform: translateY(5px); } }
 .tools hr { margin: 2px 4px; border: 0; border-top: 1px solid var(--rule); }
 svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .traffic span + span::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #19923c; }
 .traffic span:nth-child(3)::before { background: #eda800; }
 .traffic span:last-child::before { background: #da352b; }
-@container (height < 300px) {
-  .tools { grid-auto-flow: column; grid-template-rows: repeat(4, auto); top: 6px; right: 6px; }
+@container (height < 380px) {
+  .tools { --tool-size: 32px; right: 8px; top: 6px; }
+  .layers { top: auto; bottom: 23px; }
   .tools hr { display: none; }
-}
-@container (height < 183px) {
-  .tools { grid-template-rows: repeat(3, auto); }
-  .tools button { width: 30px; height: 30px; }
-  .hint { bottom: 18px; }
 }
 :deep(.ol-attribution) { background: #fffffff2; }
 @media (min-width: 801px) {
@@ -380,5 +421,13 @@ svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.8; fill: 
   .legend span { gap: 4px; }
   .legend i { width: 21px; }
   .hint { bottom: 24px; font-size: .8125rem; padding: 8px 10px; }
+}
+@container (height < 324px) {
+  .layers { grid-auto-flow: column; bottom: 22px; }
+  .hint { left: 12px; translate: none; max-width: calc(100% - 140px); font-size: .75rem; padding: 7px 10px; }
+}
+@container (height < 258px) {
+  .tools { --tool-size: 30px; grid-auto-flow: column; }
+  .legend { top: 6px; max-width: calc(100% - 196px); padding: 6px; font-size: .75rem; }
 }
 </style>

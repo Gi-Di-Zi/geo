@@ -92,8 +92,6 @@ b { color: #00654c; white-space: nowrap; }
 button { display: grid; place-content: center; background: transparent; border: 0; padding: 0; flex: none; width: 30px; height: 30px; color: inherit; cursor: pointer; }
 button:hover { background: #e0eaf4; border-radius: 50%; }
 svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-@media (prefers-reduced-motion: no-preference) {
-  button:disabled svg { animation: spin .85s linear infinite; }
-  @keyframes spin { to { transform: rotate(1turn); } }
-}
+button:disabled svg { animation: spin .85s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
 </style>

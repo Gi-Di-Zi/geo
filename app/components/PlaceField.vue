@@ -207,8 +207,6 @@ small { font-size: .8125rem; color: var(--ink-2); }
 .choices svg { grid-row: span 2; color: #4669a3; }
 .choices strong { color: var(--ink); font-size: .9375rem; }
 .choices { border: 1px solid #d9e1ed; }
-@media (prefers-reduced-motion: no-preference) {
-  .choices { animation: open .16s ease-out; }
-  @keyframes open { from { opacity: .6; transform: translateY(-4px); } }
-}
+.choices { animation: open .16s ease-out; }
+@keyframes open { from { opacity: .6; transform: translateY(-4px); } }
 </style>

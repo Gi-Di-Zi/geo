@@ -118,9 +118,7 @@ small, details { color: var(--ink-2); }
 details { margin-left: 4px; }
 summary { cursor: pointer; color: var(--link); }
 button:hover, .active .segment { background: var(--paper); }
-@media (prefers-reduced-motion: no-preference) {
-  .option, .number { transition: background-color .15s, color .15s, border-color .15s; }
-  ol { animation: reveal .23s ease-out; }
-  @keyframes reveal { from { transform: translateY(6px); opacity: .45; } }
-}
+.option, .number { transition: background-color .15s, color .15s, border-color .15s; }
+ol { animation: reveal .23s ease-out; }
+@keyframes reveal { from { transform: translateY(6px); opacity: .45; } }
 </style>

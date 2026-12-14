@@ -173,5 +173,8 @@ details[open] > summary::before { content: '▾ '; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
+  /* 지도 실험실 안에서는 지도 도구의 모션 설정을 따른다. */
+  :where(:not([data-map-motion="on"] *)),
+  :where(:not([data-map-motion="on"] *))::before,
+  :where(:not([data-map-motion="on"] *))::after { animation: none !important; transition: none !important; }
 }

@@ -4,6 +4,7 @@ import type { stationIndex } from '#shared/directions/search'
 import type { Journey, TripChoice, TripOptions, transitPlanner } from '#shared/directions/transit'
 
 const props = defineProps<{
+  motion: boolean
   meeting: boolean
   collapsed: boolean
   picking: boolean
@@ -111,7 +112,7 @@ function remove(index: number) {
 
 function reveal(node?: HTMLElement) {
   node?.focus({ preventScroll: true })
-  node?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+  node?.scrollIntoView({ block: 'start', behavior: props.motion ? 'smooth' : 'instant' })
 }
 
 function select(index: number) {
@@ -366,10 +367,11 @@ button:disabled { opacity: .6; cursor: wait; }
 @media (max-width: 800px) {
   .details { inset: 25px 0 0; padding-bottom: calc(14px + env(safe-area-inset-bottom)); box-shadow: none; border-radius: 0; }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .details { animation: slide-in .21s cubic-bezier(.16,1,.3,1); }
-  @keyframes slide-in { from { opacity: .6; translate: -14px 0; } }
-}
+.details { --slide: -14px 0; animation: slide-in .21s var(--ease); }
+.trips, .origin, .basis { animation: rise .2s var(--ease); }
+@media (max-width: 800px) { .details { --slide: 0 14px; } }
+@keyframes rise { from { opacity: .5; transform: translateY(6px); } }
+@keyframes slide-in { from { opacity: .6; translate: var(--slide); } }
 .remove { width: 28px; color: #54677f; }
 svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
 .add { justify-self: start; font-size: .8125rem; padding-inline: 5px; }
@@ -413,7 +415,5 @@ h3 { margin: 14px 0 8px; }
   .intro { font-size: .75rem; }
   select { font-size: .8125rem; }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .candidate, .people button { transition: background-color .18s, border-color .18s; }
-}
+.candidate, .people button, .purpose button, .filters button { transition: background-color .18s, border-color .18s; }
 </style>

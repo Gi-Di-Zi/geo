@@ -48,7 +48,7 @@
 - 배경지도와 전철 자료는 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)입니다. [가공한 노선 자료(ODbL)](https://geospatial.kro.kr/seoul-transit-v5.json)를 내려받을 수 있습니다. 역·정류장 검색은 로컬에서 처리합니다. 도로명과 건물번호 또는 법정동과 지번을 입력하고 돋보기나 Enter를 누르면 [Postcodify](https://www.poesis.dev/postcodify/)에서 두 주소를 함께 찾습니다. 상세주소는 입력하지 마세요. 건물 위치가 확인되지 않으면 건물명으로 검색하거나 지도에 표시된 장소를 선택하세요.
 - 주소를 선택하면 연결된 도로명주소를, 장소를 검색하면 검색어를 [Photon 검색 API](https://github.com/komoot/photon/blob/master/docs/api-v1.md)에 보냅니다. 기본 도보·자동차·자전거 경로를 요청하면 [FOSSGIS](https://routing.openstreetmap.de/about.html)의 [OSRM Route API](https://project-osrm.org/docs/v26.6.1/http)로 두 좌표를 보냅니다. 공개 서비스의 이용 한도에 맞춰 경로는 수동 요청 시에만 조회합니다.
 - 도보·자전거에서 오르막 고려 또는 자전거길만 타기를 선택하면 두 좌표를 [BRouter](https://brouter.de/brouter-web/)로 보내 추천 경로를 구합니다. 오르막에 추가 비용을 적용하며 자전거길 전용은 모든 구간의 도로 태그를 확인합니다. 연결을 확인할 수 없으면 일반 도로로 대체하지 않습니다.
-- [OpenStreetMap 벡터 지도](https://operations.osmfoundation.org/policies/vector/)에서 장소, 지하철역, 버스 정류장 표시를 각각 바꿀 수 있습니다. 자동차의 실시간 교통 상황은 [서울 TOPIS](https://topis.seoul.go.kr/map/openTrafficMap.do)에서 화면에 보이는 서울 도로의 소통 정보를 1분마다 갱신합니다. 경로와 예상 소요 시간에는 반영하지 않습니다.
+- [OpenStreetMap 벡터 지도](https://operations.osmfoundation.org/policies/vector/)에서 장소는 종류별 아이콘으로, 지하철역은 노선색을 입힌 전동차로 표시합니다. 버스 정류장은 기본으로 숨기며, 지도 도구에서 켜고 확대하면 볼 수 있습니다. 길찾기 경로의 버스 구간과 승하차 정보는 계속 보입니다. 마우스 휠은 포인터를 중심으로 확대·축소하며, 애니메이션은 운영체제 설정과 독립적으로 지도 도구에서 켜고 끌 수 있습니다. 자동차의 실시간 교통 상황은 [서울 TOPIS](https://topis.seoul.go.kr/map/openTrafficMap.do)에서 화면에 보이는 서울 도로의 소통 정보를 1분마다 갱신합니다. 경로와 예상 소요 시간에는 반영하지 않습니다.
 
 ## 기술 스택
 
