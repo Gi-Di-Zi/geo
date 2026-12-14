@@ -17,9 +17,8 @@ import type { Coordinates, Place } from '#shared/directions/network'
 import { busColor, railColors } from '#shared/directions/transit'
 import type { Journey } from '#shared/directions/transit'
 import { journeyStyle, stopSymbol } from '../utils/journey-style'
-import { pointText } from '#shared/directions/search'
 
-const props = defineProps<{ stations?: Place[]; collapsed: boolean; start?: Place; end?: Place; place?: Place; journey?: Journey; transit: boolean; traffic: boolean; focus: number; hint: string }>()
+const props = defineProps<{ stations?: Place[]; collapsed: boolean; start?: Place; end?: Place; place?: Place; journey?: Journey; transit: boolean; traffic: boolean; focus: number }>()
 const emit = defineEmits<{ pick: [value: Place]; resetFocus: [] }>()
 const target = ref<HTMLDivElement>()
 const unavailable = ref(false)
@@ -199,8 +198,22 @@ function draw() {
     pin(selected.to.point, '하차', '#18449f')
   }
 
-  if (points.length === 1 && (props.start ?? props.end)?.name === pointText(points[0]!)) return
   fit(points)
+}
+
+function placeAt(pixel: number[]): Place | undefined {
+  return map?.forEachFeatureAtPixel<Place | undefined>(pixel, (feature, layer) => {
+    if (layer === markers) return feature.get('stop')
+
+    if (layer !== base || !showPlaces.value || feature.get('layer') !== 'pois') return
+    const name = placeName(feature)
+    const geometry = feature.getGeometry()
+
+    if (!name || !geometry) return
+    const point = coordinates.safeParse(toLonLat(getCenter(geometry.getExtent())))
+
+    if (point.success) return { name, point: point.data }
+  }, { hitTolerance: 5 })
 }
 
 // 직접 진입 시 Nuxt가 클라이언트 전용 요소를 마운트 훅 이후에 연결할 수 있다.
@@ -225,34 +238,12 @@ watch(target, element => {
   map.on('change:size', draw)
   map.on('moveend', drawStops)
   map.on('pointermove', event => {
-    if (!event.dragging && target.value) {
-      target.value.style.cursor = map?.forEachFeatureAtPixel(event.pixel, (f, layer) => (layer === markers || (layer === base && f.get('layer') === 'pois')) || undefined) ? 'pointer' : 'crosshair'
-    }
+    target.value?.classList.toggle('over-place', !event.dragging && Boolean(placeAt(event.pixel)))
   })
   map.on('singleclick', event => {
-    const stop = map?.forEachFeatureAtPixel(event.pixel, (feature, layer) => {
-      if (layer === markers) return feature.get('stop')
+    const place = placeAt(event.pixel)
 
-      if (layer !== base || !showPlaces.value || feature.get('layer') !== 'pois') return
-      const name = placeName(feature)
-      const geometry = feature.getGeometry()
-
-      if (name && geometry) {
-        const result = coordinates.safeParse(toLonLat(getCenter(geometry.getExtent())))
-
-        if (result.success) return { name, point: result.data }
-      }
-    }, { hitTolerance: 5 })
-
-    if (stop) {
-      emit('pick', stop)
-
-      return
-    }
-
-    const result = coordinates.safeParse(toLonLat(event.coordinate))
-
-    if (result.success) emit('pick', { name: pointText(result.data), point: result.data })
+    if (place) emit('pick', place)
   })
   draw()
 }, { flush: 'post' })
@@ -287,8 +278,8 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="canvas" aria-label="경로 지도">
-    <div ref="target" class="map" tabindex="0" aria-label="지도 확대와 이동. 장소는 검색창에서도 지정할 수 있습니다." />
-    <p v-if="message || unavailable || hint" class="hint" role="status">{{ message || (unavailable ? '배경지도를 불러올 수 없습니다.' : hint) }}</p>
+    <div ref="target" class="map" tabindex="0" aria-label="지도를 드래그해 이동하세요. 표시된 장소를 누르면 출발지나 도착지로 지정할 수 있습니다." />
+    <p v-if="message || unavailable" class="hint" role="status">{{ message || '배경지도를 불러올 수 없습니다.' }}</p>
     <div class="tools" role="group" aria-label="지도 도구">
       <button title="확대" aria-label="확대" @click="zoom(1)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg></button>
       <button title="축소" aria-label="축소" @click="zoom(-1)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12" /></svg></button>
@@ -325,7 +316,9 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .canvas { container-type: size; position: relative; min-width: 0; height: 100%; background: var(--stage); }
-.map { position: absolute; inset: 0; cursor: crosshair; }
+.map { position: absolute; inset: 0; cursor: grab; }
+.map.over-place { cursor: pointer; }
+.map:active { cursor: grabbing; }
 .map:focus-visible { outline-offset: -3px; }
 .legend { position: absolute; top: 18px; left: max(18px, var(--left-gap)); display: flex; flex-wrap: wrap; gap: 4px 12px; max-width: calc(100% - var(--left-gap) - 124px); padding: 9px 12px; border-radius: 10px; background: white; box-shadow: 0 2px 10px #14294530; color: #182f4b; font-size: .8125rem; font-weight: 600; pointer-events: none; }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }

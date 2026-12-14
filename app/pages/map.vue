@@ -43,7 +43,6 @@ const hasOptions = computed(() => {
 
 const exploring = ref(false)
 const start = ref<Place>(), end = ref<Place>(), place = ref<Place>()
-const target = ref<Endpoint>('start')
 const lookup = shallowRef<ReturnType<typeof stationIndex>>()
 const plan = shallowRef<ReturnType<typeof transitPlanner>>()
 const base = useRuntimeConfig().app.baseURL
@@ -66,14 +65,6 @@ function changeTab(places: boolean) {
   collapsed.value = false
   panel.value?.scrollTo(0, 0)
 }
-
-const hint = computed(() => {
-  if (exploring.value) return place.value ? '' : '지도에서 장소를 선택하세요'
-
-  if (start.value && end.value) return ''
-
-  return target.value === 'start' ? '지도에서 출발지를 선택하세요' : '지도에서 도착지를 선택하세요'
-})
 
 let pending: AbortController | undefined
 let locationId = 0
@@ -114,21 +105,12 @@ function setPoint(key: Endpoint, value?: Place) {
 
   if (key === 'start') start.value = value
   else end.value = value
-  target.value = !value ? key : key === 'start' ? 'end' : 'start'
   changeTab(false)
 }
 
 function pick(value: Place) {
-  collapsed.value = false
-
-  if (exploring.value || (start.value && end.value)) {
-    place.value = value
-    changeTab(true)
-
-    return
-  }
-
-  setPoint(target.value, value)
+  place.value = value
+  changeTab(true)
 }
 
 function swap() {
@@ -138,14 +120,13 @@ function swap() {
 
   start.value = end.value
   end.value = first
-  target.value = start.value ? 'end' : 'start'
 }
 
 function locate(key: Endpoint) {
   const label = key === 'start' ? '출발지' : '도착지'
 
   if (!navigator.geolocation) {
-    error.value = '현재 위치를 사용할 수 없습니다. 지도에서 ' + label + '를 선택해 주세요.'
+    error.value = '현재 위치를 사용할 수 없습니다. 검색으로 ' + label + '를 선택해 주세요.'
 
     return
   }
@@ -159,7 +140,7 @@ function locate(key: Endpoint) {
   }, () => {
     if (id !== locationId || locating.value !== key) return
     locating.value = undefined
-    error.value = '현재 위치를 확인할 수 없습니다. 위치 권한을 확인하거나 지도에서 ' + label + '를 선택해 주세요.'
+    error.value = '현재 위치를 확인할 수 없습니다. 위치 권한을 확인하거나 검색으로 ' + label + '를 선택해 주세요.'
   }, { timeout: 10000 })
 }
 
@@ -196,8 +177,7 @@ async function search() {
   const from = start.value, to = end.value
 
   if (!from || !to) {
-    target.value = !from ? 'start' : 'end'
-    error.value = '검색 결과나 지도에서 ' + (!from ? '출발지를' : '도착지를') + ' 선택해 주세요.'
+    error.value = (!from ? '출발지를' : '도착지를') + ' 검색하거나 지도에 표시된 장소를 눌러 지정해 주세요.'
 
     return
   }
@@ -261,8 +241,8 @@ async function search() {
             </header>
             <template v-if="!exploring">
               <div class="points">
-                <PlaceField label="출발" :lookup="lookup" :selected="start" :locating="locating === 'start'" allow-location @locate="locate('start')" style="--point:#00694e" @activate="target = 'start'" @choose="setPoint('start', $event)" />
-                <PlaceField label="도착" :lookup="lookup" :selected="end" :locating="locating === 'end'" allow-location @locate="locate('end')" style="--point:#ba3023" @activate="target = 'end'" @choose="setPoint('end', $event)" />
+                <PlaceField label="출발" :lookup="lookup" :selected="start" :locating="locating === 'start'" allow-location @locate="locate('start')" style="--point:#00694e" @choose="setPoint('start', $event)" />
+                <PlaceField label="도착" :lookup="lookup" :selected="end" :locating="locating === 'end'" allow-location @locate="locate('end')" style="--point:#ba3023" @choose="setPoint('end', $event)" />
                 <button class="swap" :class="{ swapping }" aria-label="출발지와 도착지 바꾸기" title="출발지와 도착지 바꾸기" @click="swap">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20V4L3 8m4-4 4 4m6-4v16l-4-4m4 4 4-4" /></svg>
                 </button>
@@ -322,12 +302,12 @@ async function search() {
             <JourneyList :routes="routes" :selected="selected" :transit="transit" :focus="focus"
               @choose="selected = $event; focus = -1; showOnMap()" @zoom="focus = $event; showOnMap()" />
           </div>
-          <footer><SiteCredits /></footer>
+          <VisitAnalytics />
         </div>
       </div>
       <div class="map-box">
         <DirectionsMap :stations="lookup?.stations" :collapsed="collapsed" :start="exploring ? undefined : start" :end="exploring ? undefined : end" :place="exploring ? place : undefined"
-          :journey="exploring ? undefined : routes[selected]" :focus="exploring ? -1 : focus" :transit="transit" :hint="hint" :traffic="mode === 'car' && traffic && !exploring" @pick="pick" @reset-focus="focus = -1" />
+          :journey="exploring ? undefined : routes[selected]" :focus="exploring ? -1 : focus" :transit="transit" :traffic="mode === 'car' && traffic && !exploring" @pick="pick" @reset-focus="focus = -1" />
       </div>
     </div>
   </div>
@@ -395,7 +375,6 @@ svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke
 .edit strong { flex: none; margin-left: auto; color: var(--blue); font-size: .8125rem; }
 .edit:focus-visible { outline-offset: -3px; }
 .itinerary :deep(.segment) { scroll-margin-top: 56px; }
-footer { padding: 0 18px 14px; font-size: .75rem; color: #546679; }
 @media (max-width: 800px) {
   .planner { --left-gap: 0px; --sheet-height: min(53%, 432px); }
   .planner.collapsed { --sheet-height: 48px; }

@@ -495,3 +495,62 @@ test('두 입력칸에서 각각 내 위치를 선택하며 검색과 지우기 
   await expect(page.locator('.filters')).toBeVisible()
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
 })
+
+test('빈 지도와 드래그는 길찾기 입력을 유지하고 표시된 장소만 지정할 수 있다', { timeout: 35_000 }, async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 850 }, reducedMotion: 'reduce' })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const field = (name: string) => page.getByRole('textbox', { name, exact: true })
+  const map = page.locator('.canvas .map')
+
+  await page.route('https://vector.openstreetmap.org/**', route => route.fulfill({
+    body: Buffer.alloc(0), contentType: 'application/vnd.mapbox-vector-tile', headers: { 'Access-Control-Allow-Origin': '*' },
+  }))
+  await page.route('**/seoul-transit-v2.json', route => route.fulfill({ json: {
+    stops: [{ name: '중앙', point: [126.992, 37.553], code: '' }, { name: '동쪽', point: [127.06, 37.553], code: '' }],
+    lines: [{ name: '2호선', kind: 'rail', stops: [0, 1], times: [300] }],
+  } }))
+  await page.goto(base + '/map')
+  await expect(button('경로 찾기')).toBeEnabled()
+  await expect(page.locator('.ol-viewport')).toBeVisible()
+  await expect(page.getByText(/만든 사람/)).toHaveCount(0)
+  await expect(page.locator('.hint')).toHaveCount(0)
+  const box = await map.boundingBox()
+
+  assert.ok(box)
+  const x = box.x + box.width / 2, y = box.y + box.height / 2
+
+  await page.mouse.click(x - 100, y)
+  // OpenLayers는 더블클릭과 구별한 뒤 250ms 후 singleclick을 전달한다.
+  await page.waitForTimeout(400)
+  await expect(field('출발')).toHaveValue('')
+  await expect(field('도착')).toHaveValue('')
+  await expect(map).toHaveCSS('cursor', 'grab')
+  await page.mouse.move(x, y)
+  await expect(map).toHaveCSS('cursor', 'pointer')
+  await page.mouse.down()
+  await page.mouse.move(x + 80, y, { steps: 16 })
+  await expect(map).toHaveCSS('cursor', 'grabbing')
+  await page.mouse.up()
+  await page.waitForTimeout(400)
+  await expect(button('길찾기')).toHaveAttribute('aria-pressed', 'true')
+  await expect(field('출발')).toHaveValue('')
+  await page.mouse.move(x, y)
+  await expect(map).toHaveCSS('cursor', 'grab')
+  await page.mouse.click(x + 80, y)
+  await expect(page.getByRole('heading', { name: '중앙역' })).toBeVisible()
+  await expect(button('도착지로')).toBeVisible()
+  await button('길찾기').click()
+  await expect(field('출발')).toHaveValue('')
+  await expect(field('도착')).toHaveValue('')
+  await button('장소 찾기').click()
+  await button('도착지로').click()
+  await expect(field('출발')).toHaveValue('')
+  await expect(field('도착')).toHaveValue('중앙역')
+  await page.mouse.click(x - 100, y)
+  await page.waitForTimeout(400)
+  await expect(field('출발')).toHaveValue('')
+  await expect(field('도착')).toHaveValue('중앙역')
+})

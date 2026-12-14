@@ -5,7 +5,7 @@ import type { Address } from '#shared/directions/addresses'
 import type { Place } from '#shared/directions/network'
 
 const props = defineProps<{ label: string; allowLocation?: boolean; locating?: boolean; selected?: Place; lookup?: (query: string) => Place[] }>()
-const emit = defineEmits<{ choose: [place?: Place]; activate: []; locate: [] }>()
+const emit = defineEmits<{ choose: [place?: Place]; locate: [] }>()
 const query = ref(props.selected?.name ?? '')
 const open = ref(false), loading = ref(false), message = ref('')
 const matches = ref<(Place | Address)[]>([])
@@ -61,8 +61,6 @@ watch(() => props.selected, value => {
 })
 
 function activate() {
-  emit('activate')
-
   if (!props.selected) open.value = true
 }
 
@@ -88,7 +86,7 @@ async function choose(option: Place | Address) {
     if (current.signal.aborted) return
 
     if (found) set(found)
-    else message.value = '이 주소의 건물 위치를 확인할 수 없습니다. 건물명으로 검색하거나 지도에서 선택해 주세요.'
+    else message.value = '이 주소의 건물 위치를 확인할 수 없습니다. 건물명으로 검색하거나 지도에 표시된 장소를 선택해 주세요.'
   } catch {
     if (!current.signal.aborted) message.value = '주소 위치를 불러오지 못했습니다. 다시 선택해 주세요.'
   } finally {

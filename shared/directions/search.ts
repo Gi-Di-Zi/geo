@@ -3,7 +3,7 @@ import { approach } from './arrivals.ts'
 import { coordinates } from './network.ts'
 import type { Board, Coordinates, Network, Place } from './network.ts'
 
-export const pointText = ([lon, lat]: Coordinates) => lat.toFixed(5) + ', ' + lon.toFixed(5)
+const pointText = ([lon, lat]: Coordinates) => lat.toFixed(5) + ', ' + lon.toFixed(5)
 const simplify = (name: string) => name.normalize('NFC').replace(/[.·\s-]/g, '').toLowerCase()
 const hangul = /[가-힣]/
 
