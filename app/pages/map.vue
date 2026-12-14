@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { metres, networkFile, networkSchema } from '#shared/directions/network'
 import type { Place } from '#shared/directions/network'
-import { pointText, stationIndex } from '#shared/directions/search'
+import { stationIndex } from '#shared/directions/search'
 import { transitPlanner } from '#shared/directions/transit'
 import type { Filter, Journey } from '#shared/directions/transit'
 import { roadDirections } from '#shared/directions/road'
@@ -255,8 +255,10 @@ async function search() {
             <template v-else>
               <PlaceField label="장소" :lookup="lookup" :selected="place" @choose="place = $event" />
               <section v-if="place" class="place">
-                <h2>{{ place.name }}</h2>
-                <p v-if="place.detail">{{ place.detail }}</p><p v-if="place.name !== pointText(place.point)">{{ pointText(place.point) }}</p>
+                <template v-if="!place.shortName">
+                  <h2>{{ place.name }}</h2>
+                  <p v-if="place.detail">{{ place.detail }}</p>
+                </template>
                 <div class="assign">
                   <button @click="setPoint('start', place)">출발지로</button>
                   <button @click="setPoint('end', place)">도착지로</button>

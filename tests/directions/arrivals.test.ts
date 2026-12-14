@@ -35,6 +35,16 @@ test('한글 검색에는 국내 현지어 장소를 중복 없이 보여준다'
   assert.equal(places[0]!.detail, '서울특별시 한강대로')
 })
 
+test('주소와 이름이 같거나 설명이 없는 장소는 좌표를 설명으로 표시하지 않는다', async t => {
+  const geometry = { type: 'Point', coordinates: [127, 37] }
+  const features = [{ street: '중앙로', housenumber: '12' }, { name: '중앙공원' }].map(properties => ({ properties, geometry }))
+
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ features }))
+  const places = await searchPlaces('중앙', new AbortController().signal)
+
+  assert.deepEqual(places, [{ name: '중앙로 12', point: [127, 37] }, { name: '중앙공원', point: [127, 37] }])
+})
+
 test('버스 도착 안내는 승차 정류소와 노선, 순번이 일치하고 최신일 때만 노출한다', () => {
   const now = Date.now()
   const row = { stnid: 101000005, rtnm: '402', ord: 59, avgs1: '곧 도착', avgs2: '7분[2번째 전]', mktm: now }

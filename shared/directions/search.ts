@@ -138,7 +138,7 @@ export async function searchPlaces(query: string, signal: AbortSignal): Promise<
     if (!name || (hangul.test(query) && !hangul.test(name))) continue
     const key = name + '|' + (detail || pointText(point))
 
-    if (!results.has(key)) results.set(key, { point, name, detail: detail && name !== detail ? detail : pointText(point) })
+    if (!results.has(key)) results.set(key, { point, name, ...(detail && name !== detail && { detail }) })
   }
 
   return [...results.values()].sort((a, b) => Number(hangul.test(b.name)) - Number(hangul.test(a.name))).slice(0, 7)

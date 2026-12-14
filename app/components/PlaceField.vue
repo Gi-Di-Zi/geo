@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { pointText, searchPlaces } from '#shared/directions/search'
+import { searchPlaces } from '#shared/directions/search'
 import { addressQuery, locateAddress, searchAddresses } from '#shared/directions/addresses'
 import type { Address } from '#shared/directions/addresses'
 import type { Place } from '#shared/directions/network'
@@ -144,9 +144,10 @@ onBeforeUnmount(dismiss)
   <form class="field" role="search" :aria-label="label + ' 검색'" @submit.prevent="search" @keydown.esc="dismiss(); input?.focus()" @keydown.down.prevent="navigate" @keydown.up.prevent="navigate" @focusout="leave">
     <label>
       <span>{{ label }}</span>
-      <input ref="input" v-model="query" type="text" maxlength="100" autocomplete="off" enterkeyhint="search" placeholder="장소 · 도로명 · 지번" @focus="activate" @input="update">
+      <input ref="input" v-model="query" type="text" maxlength="100" autocomplete="off" enterkeyhint="search" placeholder="장소 · 도로명 · 지번" :aria-description="selected?.shortName ? selected.detail : undefined" @focus="activate" @input="update">
       <span v-if="selected?.shortName" class="picked" aria-hidden="true">
-        <small>{{ selected.name.slice(0, -selected.shortName.length) }}</small>{{ selected.shortName }}
+        <strong>{{ selected.name }}</strong>
+        <small>{{ selected.detail }}</small>
       </span>
     </label>
     <button v-if="query" type="button" :aria-label="label + ' 지우기'" @click="set(); input?.focus()">
@@ -162,7 +163,7 @@ onBeforeUnmount(dismiss)
         <svg v-else-if="p.board?.kind === 'bus'" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="16" rx="3"/><path d="M4 12h16M7 16h1m8 0h1M7 19v2m10-2v2"/></svg>
         <svg v-else-if="p.board?.kind === 'rail'" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="15" rx="4"/><path d="M5 11h14M8 15h1m6 0h1M6 21l3-3m9 3-3-3"/></svg>
         <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22S4 14 4 10a8 8 0 1 1 16 0c0 4-8 12-8 12Z"/><circle cx="12" cy="10" r="2.5"/></svg>
-        <strong>{{ p.name }}</strong><small>{{ p.detail || ('point' in p ? pointText(p.point) : '') }}</small>
+        <strong>{{ p.name }}</strong><small v-if="p.detail">{{ p.detail }}</small>
       </button>
       <button v-if="!loading && !matches.length && !message" class="more" type="submit" @mousedown.prevent>‘{{ query }}’ 주소·장소 검색</button>
     </div>
@@ -178,7 +179,8 @@ input { min-width: 0; width: 100%; height: 45px; caret-color: var(--link); color
 input::placeholder { color: var(--ink-2); }
 input, .picked { grid-area: 1 / 2; }
 input:focus + .picked { display: none; }
-.picked { position: relative; display: grid; padding-block: 4px; overflow-wrap: anywhere; color: var(--ink); font: inherit; line-height: 1.25; background: var(--surface); pointer-events: none; }
+.picked { position: relative; display: grid; align-self: stretch; align-content: center; gap: 2px; padding-block: 5px; overflow-wrap: anywhere; word-break: keep-all; color: var(--ink); font-size: .875rem; line-height: 1.3; background: var(--surface); pointer-events: none; }
+.picked small { font-weight: 400; }
 button { display: grid; place-items: center; min-width: 34px; min-height: 40px; padding: 0; background: transparent; color: var(--ink-2); border: 0; font: inherit; cursor: pointer; }
 button[aria-disabled=true] { opacity: .6; cursor: default; }
 button:hover:enabled, .more { color: var(--link); background: var(--paper); }
