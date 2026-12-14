@@ -70,7 +70,14 @@ const railPatterns: [string, number][] = [
   ['인천1호선', 1280], ['인천2호선', 88], ['의정부경전철', 91], ['에버라인', 34],
 ]
 
-function addLine(name: string, kind: Line['kind'], stops: number[]) {
+// 서울교통공사 운행 화면의 방향 코드. 원본 운행 패턴과 뒤집은 패턴의 순서로 대응한다.
+const tracks = new Map<number, [number, number]>([
+  [381, [2, 1]], [126, [2, 1]], [129, [2, 1]], [42, [1, 2]], [38, [3, 4]], [40, [5, 6]],
+  [0, [2, 1]], [15, [2, 1]], [301, [2, 1]], [228, [1, 0]], [1282, [0, 1]],
+  [218, [0, 1]], [260, [1, 0]], [17, [1, 0]],
+])
+
+function addLine(name: string, kind: Line['kind'], stops: number[], extra: Pick<Line, 'track' | 'firstOrder'>) {
   const times: number[] = []
 
   for (let i = 1; i < stops.length; i++) {
@@ -82,7 +89,7 @@ function addLine(name: string, kind: Line['kind'], stops: number[]) {
     times.push(Math.round(official || estimate))
   }
 
-  net.lines.push({ name, kind, stops, times })
+  net.lines.push({ name, kind, stops, times, ...extra })
 }
 
 function addRail(data: Buffer) {
@@ -110,9 +117,11 @@ function addRail(data: Buffer) {
     })
 
     if (index === 42) stops.push(...stops.slice(1, -1)) // 시청을 지나도 2호선에서 계속 탑승
-    addLine(name, 'rail', stops)
+    const track = tracks.get(index)
 
-    if (index !== 218) addLine(name, 'rail', stops.toReversed())
+    addLine(name, 'rail', stops, track ? { track: track[0] } : {})
+
+    if (index !== 218) addLine(name, 'rail', stops.toReversed(), track ? { track: track[1] } : {})
   }
 }
 
@@ -128,7 +137,7 @@ async function addBus(data: Buffer) {
 
     // 기점·운행일이 다른 심야, 출퇴근 전용, 공항 리무진과 수상 노선은 제외한다.
     if (!name || /테스트|심야|한강버스|출근|퇴근|새벽|^N|^6(?:0\d\d|10\d|[2356]00|70\d)/.test(name)) return
-    const id = register('b' + cell(4), { name: cell(6), point: [Number(cell(7)), Number(cell(8))], code: cell(5) })
+    const id = register('b' + cell(4), { name: cell(6), point: [Number(cell(7)), Number(cell(8))], code: cell(5), stopId: cell(4) })
     const line = routes.get(route) ?? { name, visits: [] }
 
     line.visits.push({ order, id })
@@ -138,17 +147,19 @@ async function addBus(data: Buffer) {
   for (const { name, visits } of routes.values()) {
     const sorted = visits.sort((a, b) => a.order - b.order)
     let stops: number[] = []
+    let firstOrder = sorted[0].order
 
     for (const [i, visit] of sorted.entries()) {
       if (i && visit.order !== sorted[i - 1].order + 1) {
-        if (stops.length > 1) addLine(name, 'bus', stops)
+        if (stops.length > 1) addLine(name, 'bus', stops, { firstOrder })
         stops = []
+        firstOrder = visit.order
       }
 
       stops.push(visit.id)
     }
 
-    if (stops.length > 1) addLine(name, 'bus', stops)
+    if (stops.length > 1) addLine(name, 'bus', stops, { firstOrder })
   }
 }
 

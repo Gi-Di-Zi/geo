@@ -1,8 +1,10 @@
 import { metres } from './network.ts'
-import type { Coordinates, Line, Network, Place, Stop } from './network.ts'
+import { approach } from './arrivals.ts'
+import type { Board, Coordinates, Line, Network, Place, Stop } from './network.ts'
 
 export type Leg = {
   mode: 'walk' | 'rail' | 'bus' | 'car' | 'bike'
+  board?: Board
   label: string
   line?: string
   from: Place
@@ -44,6 +46,14 @@ function ride(line: Line, stops: Stop[], start: number, end: number, previous: A
   function leg(): Leg {
     const section = line.stops.slice(start, end + 1).map(id => stops[id]!)
     const from = section[0]!, to = section.at(-1)!
+    const direction = approach(line, stops, start)
+
+    const board: Board | undefined = direction
+      ? { kind: 'rail', line: line.name, approaches: [direction] }
+      : from.stopId && line.firstOrder !== undefined
+        ? { kind: 'bus', line: line.name, stopId: from.stopId, order: line.firstOrder + start }
+        : undefined
+
     const heading = section[1]!.name
     const label = (line.kind === 'bus' ? line.name + '번 버스' : line.name) + ' · ' + heading + ' 방면'
     let distance = 0
@@ -51,7 +61,7 @@ function ride(line: Line, stops: Stop[], start: number, end: number, previous: A
     for (let i = 1; i < section.length; i++) distance += metres(section[i - 1]!.point, section[i]!.point)
 
     return {
-      mode: line.kind, line: line.name, label, from, to, distance, seconds: seconds - previous.seconds, wait,
+      ...(board && { board }), mode: line.kind, line: line.name, label, from, to, distance, seconds: seconds - previous.seconds, wait,
       path: section.map(stop => stop.point), via: section.slice(1, -1).map(stop => stop.name),
     }
   }
@@ -187,7 +197,7 @@ export function transitPlanner(net: Network) {
   }
 }
 
-const railColors = new Map([
+export const railColors = new Map([
   ['1호선', '#164691'], ['2호선', '#00804a'], ['3호선', '#cf5600'], ['4호선', '#007bb4'],
   ['5호선', '#8250ba'], ['6호선', '#a95718'], ['7호선', '#637510'], ['8호선', '#c62e73'],
   ['9호선', '#89712c'], ['신분당선', '#b1223a'],

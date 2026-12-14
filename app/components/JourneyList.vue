@@ -38,11 +38,20 @@ function summary(route: Journey, transit: boolean) {
 
 <template>
   <section v-if="routes[selected]" aria-label="탐색 결과" class="results">
+    <h2>{{ transit ? '추천 경로' : '경로 안내' }} <span v-if="transit">소요 시간은 예상치입니다</span></h2>
     <button v-for="(route, i) in routes" :key="i" class="option" :aria-pressed="i === selected" @click="$emit('choose', i)">
       <b>약 {{ duration(route.seconds) }}</b>
       <span>{{ summary(route, transit) }}</span>
+      <span v-if="transit" class="bar" aria-hidden="true">
+        <i v-for="(leg, j) in route.legs" :key="j" :style="{ flexGrow: leg.seconds, backgroundColor: leg.mode === 'walk' ? '#d7dfe7' : legColor(leg) }" />
+      </span>
+      <span v-if="transit" class="line-names">
+        <template v-for="(leg, j) in route.legs" :key="j">
+          <strong v-if="leg.line" :style="{ color: legColor(leg) }">{{ leg.line }}{{ leg.mode === 'bus' ? '번' : '' }}</strong>
+        </template>
+      </span>
     </button>
-    <ol>
+    <ol :key="selected">
       <li v-for="(leg, i) in routes[selected]?.legs" :key="i" :class="[leg.mode, { active: i === focus }]" :style="{ '--line': legColor(leg) }">
         <button class="segment" :aria-pressed="focus === i" @click="$emit('zoom', i)">
           <span class="label">{{ leg.label }}</span>
@@ -51,6 +60,8 @@ function summary(route: Journey, transit: boolean) {
           <small v-if="leg.wait">{{ i > 1 ? '대기·환승' : '대기' }} {{ duration(leg.wait) }} 포함 · {{ leg.via.length + 1 }}개 구간</small>
           <small v-else>{{ distanceText(leg.distance) }}</small>
         </button>
+        <ArrivalBoard v-if="leg.board" :board="leg.board" />
+        <small v-else-if="leg.mode === 'rail' || leg.mode === 'bus'">이 구간은 실시간 정보를 제공하지 않습니다.</small>
         <details v-if="leg.via.length">
           <summary>{{ transit ? '경유 정류장' : '상세 안내' }} {{ leg.via.length }}개</summary>
           <p v-for="(stop, j) in leg.via" :key="j">{{ stop }}</p>
@@ -63,10 +74,17 @@ function summary(route: Journey, transit: boolean) {
 <style scoped>
 .results { font-variant-numeric: tabular-nums; }
 button { cursor: pointer; text-align: left; width: 100%; color: inherit; font: inherit; border: 0; background: transparent; }
-.option { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: baseline; padding: 10px 12px; gap: 0 8px; border-bottom: 1px solid var(--rule); }
-.option[aria-pressed=true] { background: #edf3ff; color: #1243a0; }
+.option { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: baseline; padding: 10px 12px; gap: 3px 8px; border: 1px solid #d6dfe9; border-radius: 12px; margin-top: 8px; }
+.option[aria-pressed=true] { background: #f3f8ff; color: #1048bf; border-color: #2467df; box-shadow: inset 0 0 0 .5px #2467df; }
 .option b { font-size: var(--fs-2); }
 .option span, small, details { font-size: var(--fs-0); }
+h2 { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px; font-size: 1.05rem; }
+h2 span { color: #536781; font-size: .8rem; font-weight: 500; }
+.bar, .line-names { width: 100%; display: flex; align-items: center; }
+.bar { gap: 2px; margin: 6px 0 2px; }
+.bar i { height: 6px; min-width: 5px; border-radius: 4px; }
+.line-names { gap: 6px; flex-wrap: wrap; }
+.line-names strong + strong::before { content: '›'; margin-right: 6px; color: #64748b; }
 ol { list-style: none; padding: 4px 0 0 9px; margin: 12px 0 0; }
 li { position: relative; padding: 0 0 14px 15px; border-left: 3px dotted var(--ink-2); }
 li::before, li:last-child::after { content: ''; position: absolute; top: 0; left: -7px; width: 11px; height: 11px; border: 3px solid currentColor; border-radius: 50%; background: white; }
@@ -80,5 +98,9 @@ li:last-child::after { top: auto; bottom: 0; }
 small, details { color: var(--ink-2); }
 details { margin-left: 4px; }
 summary { cursor: pointer; color: var(--link); }
-button:hover, .active { background: var(--paper); }
+button:hover, .active .segment { background: var(--paper); }
+@media (prefers-reduced-motion: no-preference) {
+  ol { animation: reveal .23s ease-out; }
+  @keyframes reveal { from { transform: translateY(6px); opacity: .45; } }
+}
 </style>

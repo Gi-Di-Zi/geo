@@ -222,9 +222,30 @@ test('지도 실험실은 역 이름으로 대중교통을 찾고 후보 전환�
   page.on('request', request => {
     if (['photon.komoot.io', 'routing.openstreetmap.de'].includes(new URL(request.url()).hostname)) lookups.push(request.url())
   })
+  await page.route('**/api/transit/arrivals?*', route => {
+    const params = new URL(route.request().url()).searchParams
+    const checked = Date.now()
+
+    if (params.get('stop') === '101000005') {
+      return route.fulfill({ json: { kind: 'bus', checked, buses: [
+        { line: '402', order: 59, direction: '장지공영차고지', messages: ['곧 도착', '7분'] },
+      ] } })
+    }
+
+    if (params.get('line') === '4') {
+      return route.fulfill({ json: { kind: 'rail', checked, trains: [
+        { track: 2, station: '회현', status: '출발', destination: '오이도행' },
+      ] } })
+    }
+
+    return route.fulfill({ status: 503, json: {} })
+  })
   await page.goto(base)
   await page.getByRole('link', { name: '지도 실험실에서 길찾기' }).click()
   await expect(page).toHaveURL(base + '/map')
+  await expect(page.locator('.ol-viewport')).toBeVisible()
+  await page.reload()
+  await expect(page.locator('.ol-viewport')).toBeVisible()
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   const field = (name: string) => page.getByRole('textbox', { name, exact: true })
 
@@ -245,8 +266,17 @@ test('지도 실험실은 역 이름으로 대중교통을 찾고 후보 전환�
 
   await expect(result).toContainText('사당')
   await expect(result).toContainText('환승 1회')
+  await expect(result).toContainText('회현 출발')
+  await expect(result).toContainText('실시간 정보를 받지 못했습니다')
   await result.getByRole('button', { name: /환승 없음/ }).click()
   await expect(result).toContainText('402번 버스')
+  await expect(result).toContainText('곧 도착 / 7분')
+  await expect(result).not.toContainText('회현 출발')
+  await page.getByRole('button', { name: /서울역.*강남역.*경로 수정/ }).click()
+  await expect(field('출발')).toBeFocused()
+  await button('검색 패널 접기').click()
+  await expect(field('출발')).not.toBeVisible()
+  await button('검색 패널 펼치기').click()
   await button('출발지와 도착지 바꾸기').click()
   await expect(result).toHaveCount(0)
   await expect(field('출발')).toHaveValue('강남역')

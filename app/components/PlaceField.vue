@@ -10,6 +10,14 @@ const matches = ref<Place[]>([])
 const input = ref<HTMLInputElement>()
 const choices = ref<HTMLElement>()
 const local = computed(() => props.lookup?.(query.value) ?? [])
+
+const options = computed(() => {
+  const term = query.value.trim()
+  const exact = local.value.filter(item => item.name === term)
+
+  return [...exact, ...matches.value, ...local.value.filter(item => !exact.includes(item))]
+})
+
 let request: AbortController | undefined
 
 function dismiss() {
@@ -23,6 +31,8 @@ function dismiss() {
 function set(place?: Place) {
   dismiss()
   query.value = place?.name ?? ''
+
+  if (place) input.value?.blur()
   emit('choose', place)
 }
 
@@ -103,7 +113,10 @@ onBeforeUnmount(dismiss)
     </button>
     <div v-if="open && query.trim()" ref="choices" class="choices">
       <p v-if="loading || message" role="status">{{ loading ? '장소 검색 중…' : message }}</p>
-      <button v-for="p in [...matches, ...local]" :key="p.name + p.point + p.detail" type="button" @mousedown.prevent @click="set(p)">
+      <button v-for="p in options" :key="p.name + p.point + p.detail" type="button" @mousedown.prevent @click="set(p)">
+        <svg v-if="p.board?.kind === 'bus'" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="16" rx="3"/><path d="M4 12h16M7 16h1m8 0h1M7 19v2m10-2v2"/></svg>
+        <svg v-else-if="p.board?.kind === 'rail'" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="15" rx="4"/><path d="M5 11h14M8 15h1m6 0h1M6 21l3-3m9 3-3-3"/></svg>
+        <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22S4 14 4 10a8 8 0 1 1 16 0c0 4-8 12-8 12Z"/><circle cx="12" cy="10" r="2.5"/></svg>
         <strong>{{ p.name }}</strong><small>{{ p.detail || pointText(p.point) }}</small>
       </button>
       <button v-if="!loading && !matches.length" class="more" type="submit" @mousedown.prevent>‘{{ query }}’ 주소·장소 검색</button>
@@ -112,19 +125,27 @@ onBeforeUnmount(dismiss)
 </template>
 
 <style scoped>
-.field { position: relative; display: flex; align-items: center; min-width: 0; background: var(--surface); border: 1px solid #abbac9; border-radius: var(--r-control); }
+.field { position: relative; display: flex; align-items: center; min-width: 0; background: var(--surface); border: 1px solid #ced8e3; border-radius: 10px; }
 .field:focus-within { border-color: var(--link); box-shadow: inset 0 0 0 1px var(--link); }
 label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding-left: 12px; }
 span { flex: none; color: var(--point, var(--link)); font-size: var(--fs-0); font-weight: 700; }
-input { min-width: 0; width: 100%; height: 44px; color: var(--ink); font: inherit; background: transparent; border: 0; outline: none; text-overflow: ellipsis; }
+input { min-width: 0; width: 100%; height: 45px; caret-color: var(--link); color: var(--ink); font: inherit; background: transparent; border: 0; outline: none; text-overflow: ellipsis; }
 input::placeholder { color: var(--ink-2); }
 button { display: grid; place-items: center; min-width: 34px; min-height: 40px; padding: 0; background: transparent; color: var(--ink-2); border: 0; font: inherit; cursor: pointer; }
 button:disabled { opacity: .5; cursor: default; }
 button:hover:enabled, .more { color: var(--link); background: var(--paper); }
 svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; }
-.choices { position: absolute; inset: calc(100% + 5px) 0 auto; z-index: 8; max-height: min(310px, 40dvh); overflow: auto; background: white; box-shadow: 0 6px 22px #152a4430; border-radius: var(--r-control); }
+.choices { position: absolute; inset: calc(100% + 5px) 0 auto; z-index: 8; max-height: min(280px, 36dvh); overscroll-behavior: contain; overflow: auto; background: white; box-shadow: 0 6px 22px #152a4430; border-radius: var(--r-control); }
 .choices button, p { text-align: left; width: 100%; padding: 9px 12px; justify-items: start; font-size: var(--fs-0); overflow-wrap: anywhere; }
 .choices button + button { border-top: 1px solid var(--rule); }
 .choices button:focus-visible { outline-offset: -3px; }
 small { font-size: .8125rem; color: var(--ink-2); }
+.choices button:not(.more) { grid-template-columns: 27px minmax(0,1fr); row-gap: 2px; }
+.choices svg { grid-row: span 2; color: #4669a3; }
+.choices strong { color: var(--ink); font-size: .9375rem; }
+.choices { border: 1px solid #d9e1ed; }
+@media (prefers-reduced-motion: no-preference) {
+  .choices { animation: open .16s ease-out; }
+  @keyframes open { from { opacity: .6; transform: translateY(-4px); } }
+}
 </style>

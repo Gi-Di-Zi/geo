@@ -9,15 +9,14 @@ const inViz = computed(() => route.path.startsWith('/viz'))
     <main>
       <slot />
     </main>
-    <footer class="foot">
+    <footer v-if="route.name !== 'map'" class="foot">
       <div class="wrap small muted">
         <template v-if="inViz">
           <p>샘플 출처·라이선스: 각 확장자의 수집 단계(샘플 데이터는 각 출처 라이선스). 배경지도: VWorld, © OpenStreetMap contributors.</p>
           <p class="links"><NuxtLink to="/viz/why">처음이라면</NuxtLink><NuxtLink to="/viz/tools">뷰어·도구</NuxtLink><NuxtLink to="/viz/sources">데이터 받는 곳</NuxtLink><NuxtLink to="/viz/status">현황</NuxtLink></p>
         </template>
         <LazyNoteRefs v-if="route.path === '/notes'" />
-        <VisitAnalytics />
-        <p>만든 사람: <a href="https://github.com/Gi-Di-Zi">Gi-Di-Zi</a> · <a href="https://github.com/Gi-Di-Zi/geo">GitHub 저장소</a> · 코드 MIT</p>
+        <SiteCredits />
       </div>
     </footer>
   </div>
