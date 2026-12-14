@@ -6,6 +6,7 @@ import type { Journey, TripChoice, TripOptions, transitPlanner } from '#shared/d
 const props = defineProps<{
   meeting: boolean
   collapsed: boolean
+  picking: boolean
   plan?: ReturnType<typeof transitPlanner>
   lookup?: ReturnType<typeof stationIndex>
   locating?: number | 'start' | 'end'
@@ -18,30 +19,21 @@ const destination = ref<Place>()
 const unfinished = ref(false)
 
 const options = reactive<TripOptions>({
-  filter: 'all', direct: false, minutes: props.meeting ? 60 : 30, order: props.meeting ? 'longest' : 'home', peak: 'off',
+  filter: 'all', direct: false, minutes: props.meeting ? 60 : 30, order: props.meeting ? 'popular' : 'home', maxRent: '', peak: 'off',
 })
 
 const modes = [
   { id: 'all', name: '전체' }, { id: 'rail', name: '지하철' }, { id: 'bus', name: '버스' },
 ] as const
 
-const purposes = [{ id: 'home', name: '집 구하기' }, { id: 'work', name: '직장 찾기' }] as const
+const purposes = [{ id: 'home', name: '집 구하기' }, { id: 'work', name: '직장 찾기' }, { id: 'popular', name: '만남의 장소 찾기' }] as const
 const housing = computed(() => options.order === 'home')
 const avoiding = computed(() => options.peak !== 'off')
 
-function demand(route: Journey | undefined) {
-  if (!route) return ''
-  const trains = route.legs.flatMap(leg => leg.occupancy ?? [])
-  const buses = route.legs.flatMap(leg => leg.boardings ?? [])
-  const measurements = []
-
-  if (trains.length) measurements.push('지하철 최대 ' + Math.max(...trains) + '%')
-
-  if (buses.length) measurements.push('정류장 월 승차 최대 ' + Math.max(...buses).toLocaleString('ko-KR') + '명')
-
-  return measurements.join(' · ')
-}
-
+const popular = computed(() => options.order === 'popular')
+const open = ref(false)
+const evidence = ref(false)
+const drawer = computed(() => visible.value && open.value && !props.collapsed && !props.picking)
 const candidates = shallowRef<TripChoice[]>([])
 const fixed = shallowRef<(Journey | undefined)[]>([])
 const chosen = ref(0)
@@ -53,6 +45,17 @@ const error = ref('')
 const results = ref<HTMLElement>()
 const details = ref<HTMLElement>()
 const inputs = ref<HTMLElement>()
+
+const listing = computed(() => {
+  const area = choice.value?.district
+
+  if (!housing.value || !area?.rent) return
+  const name = area.rent.legal.length === 1 ? area.rent.legal[0] : undefined
+  const parts = ['서울특별시', area.borough, ...(name ? [name] : []), '월세']
+
+  return { title: (name ?? area.borough) + ' 월세 매물 보기', url: 'https://realty.daangn.com/map/' + parts.map(encodeURIComponent).join('/') }
+})
+
 const choice = computed(() => candidates.value[chosen.value])
 const routes = computed(() => choice.value?.routes ?? fixed.value)
 const active = computed(() => routes.value[person.value])
@@ -70,6 +73,8 @@ let searchId = 0
 function reset() {
   searchId++
   busy.value = false
+  open.value = false
+  evidence.value = false
   candidates.value = []
   fixed.value = []
   chosen.value = 0
@@ -113,7 +118,27 @@ function select(index: number) {
   person.value = 0
   focus.value = -1
 
-  if (matchMedia('(max-width: 800px)').matches) void nextTick(() => reveal(details.value))
+  open.value = true
+  void nextTick(() => {
+    details.value?.scrollTo(0, 0)
+
+    if (matchMedia('(max-width: 1099px)').matches) details.value?.focus({ preventScroll: true })
+  })
+}
+
+function dismiss() {
+  open.value = false
+  void nextTick(() => results.value?.querySelector<HTMLElement>('[aria-pressed=true], .reopen')?.focus({ preventScroll: true }))
+}
+
+function reopen() {
+  open.value = true
+  void nextTick(() => details.value?.focus({ preventScroll: true }))
+}
+
+function edit() {
+  open.value = false
+  void nextTick(() => reveal(inputs.value?.querySelector('input') ?? undefined))
 }
 
 async function search() {
@@ -129,6 +154,8 @@ async function search() {
   else if (unfinished.value) error.value = '도착지를 검색 결과에서 선택하거나 입력을 지워 주세요.'
   else if (props.meeting && !target && rows.value.length < 2) error.value = '모임 장소를 추천받으려면 출발지를 한 곳 더 추가해 주세요.'
   else if (!target && (!Number.isInteger(options.minutes) || options.minutes < 1 || options.minutes > 180)) error.value = '이동 시간은 1분부터 180분까지 숫자로 입력해 주세요.'
+
+  else if (housing.value && options.maxRent !== '' && options.maxRent !== undefined && (!Number.isInteger(options.maxRent) || options.maxRent < 1)) error.value = '월세 상한을 만 원 단위의 양의 정수로 입력해 주세요.'
 
   if (error.value) return
   const id = searchId
@@ -149,6 +176,8 @@ async function search() {
 
       if (!candidates.value.length) {
         if (avoiding.value) error.value = '혼잡 기준을 통과한 경로가 없어요. 통계가 없는 구간도 제외돼요. 시간대를 바꾸거나 혼잡 피하기를 꺼 보세요.'
+        else if (housing.value && options.maxRent) error.value = '월세와 이동 조건에 맞는 동네가 없어요. 월세 상한이나 이동 시간을 늘려 보세요.'
+        else if (popular.value) error.value = '조건에 맞는 서울 상권이 없어요. 이동 시간을 늘리거나 다른 교통수단을 선택해 보세요.'
         else if (props.meeting) error.value = '조건에 맞는 곳이 없어요. 이동 시간을 늘리거나 대중교통 조건을 바꿔 보세요.'
         else error.value = '시간 안에 갈 수 있는 서울 행정동 중 조건에 맞는 곳이 없어요. 이동 시간이나 교통수단을 바꿔 보세요.'
       }
@@ -157,7 +186,13 @@ async function search() {
     busy.value = false
   }
 
-  if (routes.value.length) void nextTick(() => reveal(results.value))
+  if (routes.value.length) {
+    open.value = Boolean(target) || matchMedia('(min-width: 1100px)').matches
+    await nextTick()
+
+    if (target) details.value?.focus({ preventScroll: true })
+    else reveal(results.value)
+  }
 }
 
 onActivated(() => { visible.value = true })
@@ -168,7 +203,7 @@ onDeactivated(() => {
   busy.value = false
 })
 
-defineExpose({ starts, end, active, focus, assign, count: computed(() => rows.value.length) })
+defineExpose({ drawer, starts, end, active, focus, assign, count: computed(() => rows.value.length) })
 </script>
 
 <template>
@@ -180,11 +215,14 @@ defineExpose({ starts, end, active, focus, assign, count: computed(() => rows.va
         <button v-for="item in purposes" :key="item.id" :aria-pressed="options.order === item.id" @click="options.order = item.id">
           <svg viewBox="0 0 20 20" aria-hidden="true">
             <path v-if="item.id === 'home'" d="m2 9 8-7 8 7m-14-1v9h4v-5h4v5h4V8" />
-            <path v-else d="M3 6h14v11H3zM7 6V3h6v3M3 10q7 3 14 0M10 11v2" />
+            <path v-else-if="item.id === 'work'" d="M3 6h14v11H3zM7 6V3h6v3M3 10q7 3 14 0M10 11v2" />
+            <path v-else d="M8 3a3 3 0 1 0 .01 0M2 17v-2a6 5 0 0 1 12 0v2M14 4a3 3 0 0 1 0 5m2 2q3 1 2 6" />
           </svg>{{ item.name }}
         </button>
       </div>
-      <p class="intro">{{ housing ? '주거 만족도가 높은 서울 자치구부터 아파트 세대수가 많은 동을 한 곳씩 찾아요.' : '서울에서 일하는 사람이 많은 동부터 찾아요.' }}</p>
+      <p v-if="housing" class="intro">구별 주거 만족도와 비아파트 월세를 비교해요.</p>
+      <p v-else-if="popular" class="intro">식당과 카페가 많고 주말에 많이 찾는 동네를 골라요.</p>
+      <p v-else class="intro">서울에서 일하는 사람이 많은 동부터 찾아요.</p>
     </template>
     <div ref="inputs" class="inputs">
       <div v-for="(row, i) in rows" :key="row.id" class="origin">
@@ -211,8 +249,12 @@ defineExpose({ starts, end, active, focus, assign, count: computed(() => rows.va
         <label class="setting">{{ meeting ? '각자 이동 시간' : '이동 시간' }}
           <span><input v-model.number="options.minutes" type="number" min="1" max="180" inputmode="numeric" aria-label="최대 이동 시간">분 이내</span>
         </label>
+        <label v-if="housing" class="setting">월세 중앙값
+          <span><input v-model.number="options.maxRent" type="number" min="1" inputmode="numeric" aria-label="월세 상한" placeholder="제한 없음">만 원 이하</span>
+        </label>
         <label v-if="meeting" class="setting">추천 기준
           <select v-model="options.order">
+            <option value="popular">만남의 장소 · 인기 상권</option>
             <option value="longest">가장 긴 이동 시간 최소화</option>
             <option value="total">전체 이동 시간 합계 최소화</option>
           </select>
@@ -242,54 +284,56 @@ defineExpose({ starts, end, active, focus, assign, count: computed(() => rows.va
     <section v-if="routes.length" ref="results" class="trips" aria-label="추천 결과" tabindex="-1">
       <header>
         <h2>{{ destination ? '출발지별 경로' : (meeting ? '모임 장소' : '도착지') + ' 후보 ' + candidates.length + '곳' }}</h2>
-        <button @click="reveal(inputs?.querySelector('input') ?? undefined)">조건 수정</button>
+        <button @click="edit">조건 수정</button>
       </header>
-      <div v-if="!destination" class="choices-list">
-        <button v-for="(item, i) in candidates" :key="i" class="candidate" :aria-pressed="chosen === i" @click="select(i)">
+      <button v-if="destination" class="reopen" @click="reopen">{{ end?.name }}까지 경로 보기</button>
+      <div v-else class="choices-list">
+        <button v-for="(item, i) in candidates" :key="i" class="candidate" :aria-pressed="chosen === i" :aria-expanded="drawer && chosen === i" @click="select(i)">
           <b>{{ i + 1 }}</b>
           <span>{{ item.place.name }}<small>{{ item.district ? item.district.borough + ' ' + item.district.name : item.place.detail }}</small></span>
           <span class="time">{{ meeting ? '최장 ' : '' }}{{ minutes(item.longest) }}
             <small v-if="meeting">합계 {{ shownTotal(item) }}분</small>
           </span>
-          <span v-if="item.district" class="evidence">
-            <template v-if="housing">구 주거 만족도 {{ item.district.satisfaction.toFixed(2) }}/10 · 아파트 {{ item.district.homes?.toLocaleString('ko-KR') }}세대</template>
-            <template v-else>직장인구 {{ item.district.workers?.toLocaleString('ko-KR') }}명</template>
-            <small v-if="avoiding">{{ demand(item.routes[0]) }}</small>
-          </span>
+          <span v-if="housing && item.district?.rent" class="rent">월세 중앙값 {{ item.district.rent.monthly.toLocaleString('ko-KR') }}만 원</span>
         </button>
       </div>
-      <div ref="details" class="details" tabindex="-1">
-        <div v-if="choice?.district" class="basis">
-          <strong>{{ choice.district.borough }} {{ choice.district.name }} · {{ choice.place.name }}</strong>
-          <p v-if="housing">{{ choice.district.borough }} 주거환경 만족도 {{ choice.district.satisfaction.toFixed(2) }}/10점 · {{ choice.district.name }} 아파트 {{ choice.district.homes?.toLocaleString('ko-KR') }}세대</p>
-          <p v-else>{{ choice.district.name }}에서 일하는 인구 {{ choice.district.workers?.toLocaleString('ko-KR') }}명</p>
-          <p v-if="avoiding">{{ demand(active) }}</p>
-          <small><a v-if="housing" href="https://data.seoul.go.kr/dataList/OA-15564/F/1/datasetView.do" target="_blank" rel="noopener">서울시 2025 서울서베이 가구주 조사</a>
-            <template v-if="housing"> · </template><a :href="housing ? 'https://data.seoul.go.kr/dataList/OA-22163/S/1/datasetView.do' : 'https://data.seoul.go.kr/dataList/OA-22184/S/1/datasetView.do'" target="_blank" rel="noopener">서울시 상권분석 2026년 2분기</a>
-          </small>
-          <template v-if="avoiding">
-            <small v-if="active?.legs.some(leg => leg.mode === 'rail')">서울교통공사 1~8호선 2026년 3분기</small>
-            <small v-if="active?.legs.some(leg => leg.mode === 'bus')">서울 버스 2026년 11월</small>
-          </template>
-        </div>
-        <h3 v-if="meeting">{{ end?.shortName ?? end?.name }}까지</h3>
-        <div v-if="meeting" class="people">
-          <button v-for="(route, i) in routes" :key="i" :aria-pressed="i === person" @click="person = i; focus = -1">
-            <strong>{{ label(i) }}</strong>
-            <span>{{ rows[i]?.place?.shortName ?? rows[i]?.place?.name }}</span>
-            <b>{{ !route ? '경로 없음' : route.seconds ? minutes(route.seconds) : '도착지와 같음' }}</b>
-          </button>
-        </div>
-        <JourneyList v-if="visible && !collapsed && active?.seconds" :key="chosen + '-' + person" :routes="[active]" :selected="0" :focus="focus" transit
-          :title="meeting ? label(person) + ' 경로' : end?.name + '까지'" @choose="focus = -1" @zoom="focus = $event" />
-        <p v-else-if="!active" role="status">이 출발지에서 연결되는 경로가 없어요. 위치나 교통수단을 바꿔 보세요.</p>
-      </div>
     </section>
+    <Teleport to="#trip-drawer-host">
+      <section v-if="drawer" ref="details" class="details" aria-label="선택한 경로" tabindex="-1" @keydown.esc.stop="dismiss">
+        <header>
+          <div v-if="choice?.district" role="group" aria-label="상세 보기" class="views">
+            <button :aria-pressed="!evidence" @click="evidence = false">경로</button>
+            <button :aria-pressed="evidence" @click="evidence = true">추천 근거</button>
+          </div>
+          <strong v-else>출발지별 경로</strong>
+          <button class="dismiss" aria-label="상세 닫기" @click="dismiss">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M5 15 15 5" /></svg>
+          </button>
+        </header>
+        <a v-if="listing" class="listing" :href="listing.url" target="_blank" rel="noopener noreferrer">
+          {{ listing.title }}<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 14 15 5M7 5h8v8"/></svg>
+        </a>
+        <TripEvidence v-if="evidence && choice?.district" :area="choice.district" :order="options.order" :peak="options.peak" :route="active" />
+        <template v-else>
+        <h3 v-if="meeting">{{ end?.shortName ?? end?.name }}까지</h3>
+          <div v-if="meeting" class="people">
+            <button v-for="(route, i) in routes" :key="i" :aria-pressed="i === person" @click="person = i; focus = -1">
+              <strong>{{ label(i) }}</strong>
+              <span>{{ rows[i]?.place?.shortName ?? rows[i]?.place?.name }}</span>
+              <b>{{ !route ? '경로 없음' : route.seconds ? minutes(route.seconds) : '도착지와 같음' }}</b>
+            </button>
+          </div>
+          <JourneyList v-if="visible && !collapsed && active?.seconds" :key="chosen + '-' + person" :routes="[active]" :selected="0" :focus="focus" transit
+            :title="meeting ? label(person) + ' 경로' : end?.name + '까지'" @choose="focus = -1" @zoom="focus = $event" />
+          <p v-else-if="!active" role="status">이 출발지에서 연결되는 경로가 없어요. 위치나 교통수단을 바꿔 보세요.</p>
+        </template>
+      </section>
+    </Teleport>
   </div>
 </template>
 
 <style scoped>
-.finder { font-size: .875rem; font-variant-numeric: tabular-nums; }
+.finder, .details { font-size: .875rem; font-variant-numeric: tabular-nums; }
 h2, h3 { font-size: 1rem; line-height: 1.45; letter-spacing: -.025em; word-break: keep-all; }
 .intro, [role=alert], [role=status] { margin: 4px 0 12px; line-height: 1.5; font-size: .8125rem; color: #53657a; word-break: keep-all; }
 [role=alert] { margin: 10px 0 0; color: #a32819; }
@@ -299,7 +343,24 @@ button:disabled { opacity: .6; cursor: wait; }
 .inputs { display: grid; gap: 6px; }
 .origin, .transit, .setting, header { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .origin :deep(.field) { flex: 1; margin: 0; }
-.details { scroll-margin-top: 50px; outline-offset: 3px; }
+.details { position: absolute; pointer-events: auto; inset: 0 auto auto calc(100% + 10px); width: 360px; max-height: 100%; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #b4c1d0 transparent; padding: 0 16px 16px; background: white; border-radius: 18px; box-shadow: 0 5px 24px #1228462e, 0 1px 4px #162e4626; outline-offset: -3px; }
+.details header { padding-block: 8px; margin-bottom: 10px; border-bottom: 1px solid var(--rule); }
+.views { display: flex; gap: 10px; }
+.views button { color: #465b71; font-size: .875rem; }
+.views button[aria-pressed=true] { color: var(--blue); box-shadow: 0 2px var(--blue); }
+.dismiss { min-width: 34px; color: var(--ink); }
+.dismiss svg { width: 20px; height: 20px; }
+.listing { display: flex; width: fit-content; gap: 4px; align-items: center; padding-block: 5px; margin-bottom: 8px; color: var(--blue); font-weight: 600; text-underline-offset: 3px; }
+@media (max-width: 1099px) {
+  .details { width: 100%; left: 0; }
+}
+@media (max-width: 800px) {
+  .details { inset: 25px 0 0; padding-bottom: calc(14px + env(safe-area-inset-bottom)); box-shadow: none; border-radius: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .details { animation: slide-in .21s cubic-bezier(.16,1,.3,1); }
+  @keyframes slide-in { from { opacity: .6; translate: -14px 0; } }
+}
 .remove { width: 28px; color: #54677f; }
 svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
 .add { justify-self: start; font-size: .8125rem; padding-inline: 5px; }
@@ -309,13 +370,11 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--blue); margin: 0; }
 .transport { display: flex; flex: 1; padding: 3px; border-radius: 9px; background: #edf1f6; }
 .purpose { margin-top: 9px; }
-.purpose button { min-height: 33px; }
-.limits, .basis { font-size: .75rem; font-weight: 400; color: #465b71; line-height: 1.5; word-break: keep-all; }
-.basis { padding-block: 6px; }
-.basis strong { color: var(--ink); font-size: .9375rem; }
-.basis p { margin: 4px 0; font-size: .8125rem; }
-.basis a { color: inherit; text-underline-offset: 2px; }
-.basis small { white-space: normal; }
+.transport.purpose button { flex: 1 0 auto; min-height: 34px; letter-spacing: -.035em; gap: 4px; }
+.purpose svg { width: 15px; }
+@media (max-width: 380px) { .purpose svg { display: none; } }
+.setting input[placeholder] { width: 94px; }
+.limits { font-size: .75rem; font-weight: 400; color: #465b71; line-height: 1.5; word-break: keep-all; }
 .transport button { flex: 1; color: #465b71; border-radius: 6px; min-height: 28px; }
 .transport [aria-pressed=true] { background: white; color: #114abc; box-shadow: 0 1px 4px #213a5524; }
 select, input[type=number] { font: inherit; font-size: .875rem; height: 34px; border: 1px solid #cad5e1; border-radius: 7px; padding-inline: 7px; color: var(--ink); background: white; }
@@ -328,9 +387,9 @@ header { position: sticky; top: 0; z-index: 2; background: white; padding-block:
 header button { font-size: .8125rem; padding-inline: 5px; }
 .choices-list, .people { display: grid; gap: 4px; margin-bottom: 12px; }
 .candidate, .people button { gap: 9px; text-align: left; padding: 7px 9px; color: var(--ink); border: 1px solid #dce4ee; border-radius: 9px; }
-.candidate:has(.evidence) { display: grid; grid-template-columns: 21px minmax(0,1fr) auto; row-gap: 3px; }
-.evidence { grid-column: 2 / -1; font-size: .75rem; line-height: 1.4; font-weight: 500; word-break: keep-all; color: #2b5064; }
-.evidence small { white-space: normal; }
+.candidate:has(.rent) { display: grid; grid-template-columns: 21px minmax(0,1fr) auto; row-gap: 3px; }
+.rent { grid-column: 2 / -1; font-size: .75rem; line-height: 1.4; font-weight: 500; word-break: keep-all; color: #2b5064; }
+
 .candidate > b { display: grid; place-items: center; border-radius: 50%; width: 21px; height: 21px; background: #edf2f8; color: #445b72; }
 button[aria-pressed=true].candidate, .people button[aria-pressed=true] { color: #1048a8; background: #f0f6ff; border-color: #2a67d1; }
 .candidate[aria-pressed=true] > b { background: var(--blue); color: white; }

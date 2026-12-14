@@ -29,7 +29,8 @@ export type TripOptions = {
   filter: Exclude<Filter, 'mixed'>
   direct: boolean
   minutes: number
-  order: 'home' | 'work' | 'longest' | 'total'
+  order: 'home' | 'work' | 'popular' | 'longest' | 'total'
+  maxRent?: number | ''
   peak?: 'off' | 'morning' | 'evening'
 }
 
@@ -177,7 +178,28 @@ function board(net: Network, previous: Round, filter: Filter, round: number, pri
   return arrivals
 }
 
+// 서로 단위가 다른 세 지표는 서울 전체에서의 순위를 합산한다. 같은 값은 같은 순위로 둔다.
+function socialRanks(districts: Network['districts']) {
+  const places = Object.values(districts ?? {}).flatMap(area => area.social ?? [])
+  const scores = new Map<NonNullable<District['social']>, number>()
+
+  for (const measure of ['shops', 'weekends', 'growth'] as const) {
+    const value = (place: NonNullable<District['social']>) => measure === 'growth' ? place.weekends / place.previous : place[measure]
+    let rank = 0
+
+    places.sort((a, b) => value(b) - value(a))
+
+    for (const [i, place] of places.entries()) {
+      if (i && value(place) !== value(places[i - 1]!)) rank = i
+      scores.set(place, (scores.get(place) ?? 0) + rank)
+    }
+  }
+
+  return scores
+}
+
 export function transitPlanner(net: Network) {
+  const ranks = socialRanks(net.districts)
   const blocks = new Map<string, number[]>()
   const transfers = new Map<number, Neighbor[]>()
 
@@ -390,11 +412,13 @@ export function transitPlanner(net: Network) {
 
       if (arrival.seconds > limit || (options.filter !== 'all' && (net.stops[id]!.code === '') !== (options.filter === 'rail'))) continue
       const code = net.stops[id]!.district
-      const district = code && !meeting ? net.districts?.[code] : undefined
+      const district = code && (!meeting || options.order === 'popular') ? net.districts?.[code] : undefined
 
       if (!meeting && (metres(first.point, place.point) < 10 || !district)) continue
 
-      if (options.order === 'home' && !district?.homes) continue
+      if (options.order === 'home' && (!district?.rent || (options.maxRent && district.rent.monthly > options.maxRent))) continue
+
+      if (options.order === 'popular' && !district?.social) continue
 
       if (options.order === 'work' && !district?.workers) continue
       const times = tables.map(table => table.get(id)?.seconds ?? Infinity)
@@ -403,13 +427,17 @@ export function transitPlanner(net: Network) {
       if (longest > limit) continue
       const total = times.reduce((sum, time) => sum + time, 0)
 
-      candidates.push({ id, place, district, longest, total })
+      const rank = district?.social ? ranks.get(district.social) : undefined
+
+      candidates.push({ id, place, district, longest, total, rank })
     }
 
     candidates.sort((a, b) => {
       switch (options.order) {
         case 'home': return (b.district?.satisfaction ?? 0) - (a.district?.satisfaction ?? 0)
-          || (b.district?.homes ?? 0) - (a.district?.homes ?? 0) || a.longest - b.longest
+          || (a.district?.rent?.monthly ?? Infinity) - (b.district?.rent?.monthly ?? Infinity)
+          || (b.district?.rent?.contracts ?? 0) - (a.district?.rent?.contracts ?? 0) || a.longest - b.longest
+        case 'popular': return (a.rank ?? Infinity) - (b.rank ?? Infinity) || a.longest - b.longest || a.total - b.total
         case 'work': return (b.district?.workers ?? 0) - (a.district?.workers ?? 0) || a.longest - b.longest
         case 'longest': return a.longest - b.longest || a.total - b.total
         case 'total': return a.total - b.total || a.longest - b.longest
@@ -420,14 +448,18 @@ export function transitPlanner(net: Network) {
 
     // 만족도는 자치구 단위이므로 각 구의 대표 동을 먼저 비교한다.
     for (const distinct of options.order === 'home' ? [true, false] : [false]) {
-      for (const { id, ...candidate } of candidates) {
+      for (const candidate of candidates) {
         if (distinct && choices.some(item => item.district?.borough === candidate.district?.borough)) continue
 
         if (choices.some(item => (candidate.district && item.district === candidate.district)
+          || (options.order === 'home' && item.district?.borough === candidate.district?.borough
+            && item.district?.rent?.legal.join() === candidate.district?.rent?.legal.join())
           || metres(item.place.point, candidate.place.point) < transferLimit)) continue
-        const routes = tables.map(table => journey(table.get(id)!))
+        const routes = tables.map(table => journey(table.get(candidate.id)!))
 
-        choices.push({ ...candidate, routes })
+        const { place, district, longest, total } = candidate
+
+        choices.push({ place, district, longest, total, routes })
 
         if (choices.length === 5) return choices
       }

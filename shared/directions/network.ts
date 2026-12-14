@@ -15,7 +15,13 @@ const peakPair = z.tuple([z.int().nonnegative(), z.int().nonnegative()])
 
 const district = z.object({
   borough: z.string().min(1), name: z.string().min(1), satisfaction: z.number().min(0).max(10),
-  homes: z.int().nonnegative().optional(), workers: z.int().nonnegative().optional(),
+  rent: z.object({
+    legal: z.array(z.string().min(1)).min(1), monthly: z.number().positive(), deposit: z.number().nonnegative(), contracts: z.int().min(10),
+  }).optional(),
+  social: z.object({
+    shops: z.int().positive(), weekends: z.int().positive(), previous: z.int().positive(),
+  }).optional(),
+  workers: z.int().nonnegative().optional(),
 })
 
 export type District = z.infer<typeof district>
@@ -52,4 +58,4 @@ export function metres(a: Coordinates, b: Coordinates) {
   return Math.round(111195 * Math.hypot((a[0] - b[0]) * longitudeScale, a[1] - b[1]))
 }
 
-export const networkFile = 'seoul-transit-v3.json'
+export const networkFile = 'seoul-transit-v4.json'

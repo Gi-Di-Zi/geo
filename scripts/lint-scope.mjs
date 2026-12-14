@@ -21,6 +21,7 @@ const files = [
   'app/utils/journey-style.ts',
   'app/components/PlaceField.vue',
   'app/components/TripFinder.vue',
+  'app/components/TripEvidence.vue',
   'app/components/JourneyList.vue',
   'app/components/ArrivalBoard.vue',
   'shared/directions/arrivals.ts',

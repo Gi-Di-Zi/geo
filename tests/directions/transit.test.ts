@@ -298,12 +298,16 @@ test('경사는 도보와 자전거 프로필에 별도로 적용하고 자전�
   await assert.rejects(activeDirections('bike', a, c, options, signal), /자전거길로만/)
 })
 
+function rent(name: string, monthly: number, contracts = 30) {
+  return { legal: [name], monthly, contracts, deposit: 1000 }
+}
+
 test('도착지 추천은 승차 대기와 도보를 포함한 시간, 환승과 수단을 지킨다', () => {
   const { suggest } = transitPlanner({
     ...sample, stops: [a, { ...b, district: 'b' }, { ...c, district: 'c' }, d],
     districts: {
-      b: { name: '나동', borough: '나구', satisfaction: 7, homes: 900, workers: 3000 },
-      c: { name: '다동', borough: '다구', satisfaction: 8, homes: 700, workers: 1500 },
+      b: { name: '나동', borough: '나구', satisfaction: 7, rent: rent('나동', 55), workers: 3000 },
+      c: { name: '다동', borough: '다구', satisfaction: 8, rent: rent('다동', 75), workers: 1500 },
     },
   })
 
@@ -359,14 +363,14 @@ test('정한 도착지에 대해서는 출발지별 도착·도보·대중교통
   assert.equal(fixed(a, c, { ...options, filter: 'rail' }), undefined)
 })
 
-test('도착지는 구 만족도와 동 세대수로 비교하고 같은 동의 가장 빠른 지점만 남긴다', () => {
+test('도착지는 구 만족도와 월세 중앙값으로 비교하고 같은 동의 가장 빠른 지점만 남긴다', () => {
   const net: Network = {
     stops: [a, { ...b, district: 'b' }, { ...c, district: 'c' }, { ...stop('라', 127.09), district: 'c' }, { ...stop('마', 127.12), district: 'e' }, stop('바', 127.15)],
     lines: [{ kind: 'rail', name: '2호선', stops: [0, 1, 2, 3, 4, 5], times: [60, 60, 60, 60, 60] }],
     districts: {
-      b: { name: '나동', borough: '가구', satisfaction: 7, homes: 10, workers: 5000 },
-      c: { name: '다동', borough: '가구', satisfaction: 7, homes: 100 },
-      e: { name: '마동', borough: '마구', satisfaction: 6, homes: 300 },
+      b: { name: '나동', borough: '가구', satisfaction: 7, rent: rent('나동', 78), workers: 5000 },
+      c: { name: '다동', borough: '가구', satisfaction: 7, rent: rent('다동', 61) },
+      e: { name: '마동', borough: '마구', satisfaction: 6, rent: rent('마동', 48) },
     },
   }
 
@@ -375,6 +379,8 @@ test('도착지는 구 만족도와 동 세대수로 비교하고 같은 동의 
   const options = { filter: 'rail', minutes: 20, order: 'home', direct: true } as const
 
   assert.deepEqual(suggest(stations, [a], options).map(x => x.place.name), ['다역', '마역', '나역'])
+  assert.deepEqual(suggest(stations, [a], { ...options, maxRent: 61 }).map(x => x.place.name), ['다역', '마역'])
+  assert.deepEqual(suggest(stations, [a], { ...options, maxRent: 47 }), [])
   assert.deepEqual(suggest(stations, [a], { ...options, order: 'work' }).map(x => x.place.name), ['나역'])
   assert.deepEqual(suggest(stations, [a], { ...options, peak: 'morning' }), [])
 })
@@ -407,4 +413,50 @@ test('출퇴근 혼잡을 피할 때만 방향별 구간과 버스 승차 지점
 
   assert.equal(buses.suggest(stations, [a], { ...bus, peak: 'morning' })[0]?.routes[0]?.legs[0]?.boardings, 10)
   assert.deepEqual(buses.suggest(stations, [a], { ...bus, peak: 'evening' }), [])
+})
+
+
+test('월세 중앙값이 같은 동네는 표본이 많은 곳을 고르고, 동일한 법정동과 표본 부족 지역을 중복 추천하지 않는다', () => {
+  const net: Network = {
+    stops: [a, { ...b, district: 'b' }, { ...c, district: 'c' }, { ...stop('라', 127.09), district: 'd' }, { ...stop('마', 127.12), district: 'e' }],
+    lines: [{ kind: 'rail', name: '2호선', stops: [0, 1, 2, 3, 4], times: [90, 50, 80, 90] }],
+    districts: {
+      b: { name: '나1동', borough: '가구', satisfaction: 7, rent: rent('나동', 55, 16) },
+      c: { name: '다동', borough: '가구', satisfaction: 7, rent: rent('다동', 55, 75) },
+      d: { name: '나2동', borough: '가구', satisfaction: 7, rent: rent('나동', 55, 16) },
+      e: { name: '마동', borough: '나구', satisfaction: 9 },
+    },
+  }
+
+  const result = transitPlanner(net).suggest(stationIndex(net).stations, [a], { filter: 'rail', minutes: 20, order: 'home', direct: true })
+
+  assert.deepEqual(result.map(row => row.place.name), ['다역', '나역'])
+  assert.equal(networkSchema.safeParse({ ...net, districts: { b: { ...net.districts?.b, rent: rent('나동', 55, 9) } } }).success, false)
+})
+
+test('인기 상권은 두 탭에서 점포 수, 주말 결제 건수와 증감률을 비교하며 전원이 도달해야 한다', () => {
+  const net: Network = {
+    stops: [a, b, { ...c, district: 'c' }, { ...stop('라', 127.09), district: 'd' }, { ...stop('마', 127.12), district: 'e' }],
+    lines: [
+      { kind: 'rail', name: '1호선', stops: [0, 2, 3, 4], times: [60, 60, 60] },
+      { kind: 'rail', name: '2호선', stops: [1, 2, 3, 4], times: [60, 360, 60] },
+    ],
+    districts: {
+      c: { name: '다동', borough: '가구', satisfaction: 8, social: { shops: 25, weekends: 900, previous: 1200 } },
+      d: { name: '라동', borough: '나구', satisfaction: 7, social: { shops: 25, weekends: 900, previous: 700 } },
+      e: { name: '마동', borough: '나구', satisfaction: 7 },
+    },
+  }
+
+  const { suggest } = transitPlanner(net)
+  const { stations } = stationIndex(net)
+  const options = { filter: 'rail', minutes: 11, order: 'popular', direct: true } as const
+
+  assert.deepEqual(suggest(stations, [a], options).map(row => row.place.name), ['라역', '다역'])
+  const together = suggest(stations, [a, b], options)
+
+  assert.deepEqual(together.map(row => row.place.name), ['라역', '다역'])
+  assert.deepEqual(together[0]?.routes.map(route => route?.seconds), [300, 600])
+  assert.deepEqual(suggest(stations, [a, b], { ...options, minutes: 9 }).map(row => row.place.name), ['다역'])
+  assert.deepEqual(suggest(stations, [a, b], { ...options, filter: 'bus' }), [])
 })

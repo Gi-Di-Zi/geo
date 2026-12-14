@@ -21,17 +21,24 @@ const survey = new Map<string, [string, number]>([
   ['11740', ['강동구', 6.93]],
 ])
 
-type Sources = { boundaries: Buffer; apartments: Buffer; workers: Buffer; trains: Buffer; buses: Buffer }
+type Sources = { boundaries: Buffer; rent: Buffer; stores: Buffer; sales: Buffer; workers: Buffer; trains: Buffer; buses: Buffer }
 
 type Peaks = [number, number]
 
 const decode = (raw: Buffer) => new TextDecoder('euc-kr', { fatal: true }).decode(raw)
 
 // 분기가 추가돼도 대상 분기와 필드명은 동일한 해시로 검증한다.
-export function quarter(raw: Buffer) {
+export function quarter(raw: Buffer, series: 'workers' | 'sales' | 'stores' = 'workers') {
   const [header, ...rows] = decode(raw).split(/\r?\n/)
 
-  return Buffer.from([header, ...rows.filter(row => row.startsWith('"20262"')).sort()].join('\n'))
+  return Buffer.from([header, ...rows.filter(row => {
+    const current = row.startsWith('"20262"')
+
+    if (series === 'workers') return current
+    // CS1은 음식점, 카페, 주점 등 외식업. 매출은 전분기와 함께 고정한다.
+
+    return (current || (series === 'sales' && row.startsWith('"20261"'))) && row.includes('"CS1')
+  }).sort()].join('\n'))
 }
 
 async function readCsv(content: string, visit: (row: string[]) => void) {
@@ -39,6 +46,33 @@ async function readCsv(content: string, visit: (row: string[]) => void) {
     parseString<string[], string[]>(content, { skipRows: 1 })
       .on('error', reject).on('data', visit).on('end', () => resolve())
   })
+}
+
+async function socialAreas(districts: Record<string, District>, sources: Sources) {
+  const counts = new Map<string, { shops: number; weekends: number; previous: number }>()
+
+  await readCsv(sources.stores.toString(), row => {
+    const code = row[1]!
+    const stats = counts.get(code) ?? { shops: 0, weekends: 0, previous: 0 }
+
+    stats.shops += Number(row[5])
+    counts.set(code, stats)
+  })
+
+  const weekend = sources.sales.toString().split('\n', 1)[0]!.split(',').indexOf('"주말_매출_건수"')
+
+  if (weekend < 0) throw new Error('주말 매출 건수 열 누락')
+  await readCsv(sources.sales.toString(), row => {
+    const stats = counts.get(row[1]!)
+
+    if (stats) stats[row[0] === '20262' ? 'weekends' : 'previous'] += Number(row[weekend])
+  })
+
+  for (const [code, stats] of counts) {
+    const area = districts[code]
+
+    if (area && stats.shops && stats.weekends && stats.previous) area.social = stats
+  }
 }
 
 async function neighborhoods(net: Network, sources: Sources) {
@@ -57,11 +91,11 @@ async function neighborhoods(net: Network, sources: Sources) {
     feature.setId(code)
   }
 
-  await readCsv(sources.apartments.toString(), row => {
-    // 면적 구간별 세대수를 한 번씩만 합산한다.
-    const area = districts[row[1]!]
+  await socialAreas(districts, sources)
+  await readCsv(sources.rent.toString(), row => {
+    const area = districts[row[0]!]
 
-    if (area) area.homes = row.slice(4, 9).reduce((n, value) => n + Number(value), 0)
+    if (area) area.rent = { legal: row[1]!.split(' '), monthly: Number(row[2]), deposit: Number(row[3]), contracts: Number(row[4]) }
   })
 
   await readCsv(sources.workers.toString(), row => {
@@ -70,6 +104,9 @@ async function neighborhoods(net: Network, sources: Sources) {
     if (area) area.workers = Number(row[3])
   })
 
+  const all = Object.values(districts)
+
+  if (all.filter(d => d.social).length < 350 || all.filter(d => d.rent).length < 350) throw new Error('월세 또는 상권 자료 연결 부족')
   net.districts = districts
 
   for (const stop of net.stops) {

@@ -174,15 +174,17 @@ addRail(await source('b8b1cc32d5f10d334a00a6123b1c6c3029c6f3fffa9905cbf89c1b31e1
 
 await addBus(await seoul('OA-1095', '2', '61', 'f69a815276cc8208138f53e28f5a6b6a1de86d7cf3c604eec8bdcb2478d4c039'))
 
-function statistics(infId: string, hash: string) {
+function statistics(infId: string, hash: string, series: 'sales' | 'stores' | 'workers') {
   return source(hash, 'https://datafile.seoul.go.kr/bigfile/iot/sheet/csv/download.do',
-    new URLSearchParams({ infId, infSeq: '1', srvType: 'S', serviceKind: '1' }), quarter)
+    new URLSearchParams({ infId, infSeq: '1', srvType: 'S', serviceKind: '1' }), raw => quarter(raw, series))
 }
 
 await destinations(net, {
   boundaries: await seoul('OA-22160', '3', '1', '969f7033bd3609a5fd586790f5b2cfedc638d7647ef45c78f9c75e1dabf79f68'),
-  apartments: await statistics('OA-22163', 'b635b8eb21a58d85259dcadb82cfdbaf32c738737fb764d6edbc78e22b823d9a'),
-  workers: await statistics('OA-22184', '1de80a197174f58e545d5ceeeae07cb8b36741a5959c93f305f819d673b6d708'),
+  rent: await readFile('scripts/reference/seoul-monthly-rent-2026-09-11.csv'),
+  stores: await statistics('OA-22172', '9ba9394b3d9e4112bda699ebba6eeda93fbee663554486a41dc71f03610830eb', 'stores'),
+  sales: await statistics('OA-22175', 'a56e7aab289791b100258bea747c5dbab65216cbc5cade082430f9717f8f90eb', 'sales'),
+  workers: await statistics('OA-22184', '1de80a197174f58e545d5ceeeae07cb8b36741a5959c93f305f819d673b6d708', 'workers'),
   trains: await seoul('OA-12928', '1', '24', '3de8b7bc6d78f9e10ecf553171b6b5fe4b099010dd4077763621bb96334a811b'),
   buses: await seoul('OA-12913', '3', '116', '0b688a4ffcbdec60a1b95365c52771905e29ab73f41407da0941404e38c61e2e'),
 })

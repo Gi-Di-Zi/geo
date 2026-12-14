@@ -20,7 +20,7 @@ import { journeyStyle, stopSymbol } from '../utils/journey-style'
 
 type Origin = { place: Place; label: string; route?: Journey; active: boolean }
 
-const props = defineProps<{ starts?: Origin[]; stations?: Place[]; collapsed: boolean; start?: Place; end?: Place; place?: Place; journey?: Journey; transit: boolean; traffic: boolean; focus: number }>()
+const props = defineProps<{ starts?: Origin[]; stations?: Place[]; collapsed: boolean; drawer: boolean; start?: Place; end?: Place; place?: Place; journey?: Journey; transit: boolean; traffic: boolean; focus: number }>()
 const emit = defineEmits<{ pick: [value: Place]; resetFocus: [] }>()
 const target = ref<HTMLDivElement>()
 const unavailable = ref(false)
@@ -270,7 +270,7 @@ watch(target, element => {
   draw()
 }, { flush: 'post' })
 
-watch(() => [props.starts, props.start, props.end, props.place, props.journey, props.focus, props.collapsed], draw, { flush: 'post' })
+watch(() => [props.starts, props.start, props.end, props.place, props.journey, props.focus, props.collapsed, props.drawer], draw, { flush: 'post' })
 
 watch([() => props.stations, showRail, showBus], drawStops)
 
@@ -373,7 +373,7 @@ svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.8; fill: 
 }
 :deep(.ol-attribution) { background: #fffffff2; }
 @media (min-width: 801px) {
-  .legend { left: 426px; max-width: calc(100% - 545px); }
+  .legend { left: max(18px, var(--left-gap)); max-width: calc(100% - var(--left-gap) - 119px); }
 }
 @media (max-width: 800px) {
   .legend { top: 12px; left: 10px; max-width: calc(100% - 114px); gap: 4px 9px; padding: 9px; }

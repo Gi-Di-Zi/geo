@@ -64,6 +64,7 @@ const busy = ref(false), failed = ref(false)
 const locating = ref<Endpoint>()
 const error = ref('')
 const collapsed = ref(false)
+const showingDrawer = computed(() => !routing.value && finder.value?.drawer === true)
 const panel = ref<HTMLElement>()
 const itinerary = ref<HTMLElement>()
 const edit = ref<HTMLButtonElement>()
@@ -254,14 +255,14 @@ async function search() {
 <template>
   <div class="map-page">
     <FlowSteps />
-    <div class="planner" :class="{ collapsed }">
+    <div class="planner" :class="{ collapsed, showingDrawer }">
       <h1 class="sr-heading">지도 실험실</h1>
       <div class="tabs" role="group" aria-label="지도 기능">
         <button v-for="item in tabs" :key="item.id" :aria-pressed="tab === item.id" @click="changeTab(item.id)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="item.icon" /></svg>{{ item.name }}
         </button>
       </div>
-      <div class="sheet">
+      <div id="trip-drawer-host" class="sheet">
         <button type="button" class="handle" :aria-expanded="!collapsed" :aria-label="collapsed ? '검색 패널 펼치기' : '검색 패널 접기'" @click="collapsed = !collapsed">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
           <span v-if="collapsed">검색 패널 펼치기</span>
@@ -284,7 +285,7 @@ async function search() {
               <ArrivalBoard v-if="place.board && !collapsed" :board="place.board" />
             </section>
             <KeepAlive>
-              <TripFinder v-if="!routing" ref="finder" :key="tab" :collapsed="collapsed" :meeting="tab === 'meeting'" :lookup="lookup" :plan="plan"
+              <TripFinder v-if="!routing" ref="finder" :key="tab" :picking="Boolean(place)" :collapsed="collapsed" :meeting="tab === 'meeting'" :lookup="lookup" :plan="plan"
                 :locating="locating" @locate="locate" @reset="locating = undefined; error = ''; place = undefined" />
             </KeepAlive>
             <template v-if="routing">
@@ -340,7 +341,7 @@ async function search() {
         </div>
       </div>
       <div class="map-box">
-        <DirectionsMap :stations="lookup?.stations" :collapsed="collapsed" :start="routing ? start : undefined" :end="routing ? end : finder?.end"
+        <DirectionsMap :drawer="showingDrawer" :stations="lookup?.stations" :collapsed="collapsed" :start="routing ? start : undefined" :end="routing ? end : finder?.end"
           :starts="routing ? undefined : finder?.starts" :place="place" :journey="place ? undefined : currentJourney"
           :focus="routing ? focus : finder?.focus ?? -1" :transit="!routing || transit" :traffic="routing && mode === 'car' && traffic && !place"
           @pick="pick" @reset-focus="resetFocus" />
@@ -353,6 +354,13 @@ async function search() {
 .map-page { height: 100dvh; min-height: 420px; display: flex; flex-direction: column; --blue: #1659ca; }
 .planner { position: relative; flex: 1; min-height: 0; --left-gap: 426px; }
 .planner.collapsed { --left-gap: 0px; }
+@media (min-width: 1100px) {
+  .planner.showingDrawer { --left-gap: 796px; }
+  .showingDrawer .handle { left: calc(100% + 370px); }
+}
+@media (max-width: 1099px) {
+  .showingDrawer .panel { visibility: hidden; }
+}
 .sheet { position: absolute; z-index: 4; top: 74px; bottom: 18px; left: 18px; width: 388px; pointer-events: none; }
 .panel { position: relative; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #b4c1d0 transparent; max-height: 100%; background: white; border-radius: 18px; box-shadow: 0 5px 24px #1228462e, 0 1px 4px #162e4626; pointer-events: auto; }
 aside, .itinerary { padding-inline: 18px; }
