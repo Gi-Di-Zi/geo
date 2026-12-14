@@ -53,8 +53,18 @@ test('버스 도착 안내는 승차 정류소와 노선, 순번이 일치하고
 
   assert.equal(arrivals({ kind: 'bus', stopId: '101000005' }, data).length, 3)
   assert.deepEqual(arrivals({ kind: 'bus', stopId: '101000005', line: '402', order: 59 }, data),
-    [{ title: '402번', text: '곧 도착 / 7분 · 2정류장 전' }])
+    [{ title: '402번', text: '곧 도착' }])
   assert.throws(() => boardResponse.parse({}))
+})
+
+test('버스 도착은 첫 차의 남은 분만 표시하고 초 단위는 곧 도착으로 줄인다', () => {
+  const now = Date.now()
+  const row = { stnid: 101000005, rtnm: '402', ord: 59, mktm: now }
+  const resultList = ['3분[2번째 전]', '48초[0번째 전]', '0분', null].map(avgs1 => ({ ...row, avgs1, avgs2: '11분' }))
+  const data = busArrivals({ ResponseVO: { code: 0, data: { resultList } } }, '101000005', now)
+
+  assert.deepEqual(arrivals({ kind: 'bus', stopId: '101000005' }, data).map(r => r.text),
+    ['3분 후', '곧 도착', '곧 도착', '11분 후'])
 })
 
 test('열차 방면과 승차역 이전 위치를 확인하고 이미 떠난 열차와 회차 열차를 제외한다', () => {
@@ -71,7 +81,21 @@ test('열차 방면과 승차역 이전 위치를 확인하고 이미 떠난 열
   const data = railPositions(input, 1004, now)
 
   assert.deepEqual(arrivals({ kind: 'rail', line: '4호선', approaches: [paths] }, data),
-    [{ title: '사당 방면 · 사당행', text: '서울 출발' }])
+    [{ title: '사당 방면 · 사당행', text: '약 2분 후' }])
+})
+
+test('지하철은 역간 시간과 관측 시각으로 방면별 다음 열차 한 대의 도착을 추정한다', () => {
+  const path = approach(line, stops, 1)!
+  const checked = Date.now()
+  const train = { station: '서울', track: 1, status: '출발', destination: '사당행', observed: checked }
+  const board = { kind: 'rail' as const, line: line.name, approaches: [path] }
+  const next = (observed: number) => arrivals(board, { kind: 'rail', checked, trains: [{ ...train, observed }, train] }, true)
+
+  assert.deepEqual(next(checked - 45000), [{ title: '사당행', text: '곧 도착' }])
+  assert.deepEqual(next(checked - 95000), [{ title: '사당행', text: '곧 도착' }])
+  assert.deepEqual(next(checked - 105000), [{ title: '사당행', text: '약 2분 후' }])
+  assert.deepEqual(arrivals(board, { kind: 'rail', checked, trains: [{ ...train, station: '강남', status: '진입' }] }, true),
+    [{ title: '사당행', text: '곧 도착' }])
 })
 
 test('2호선 본선과 지선의 방면을 구분한다', () => {

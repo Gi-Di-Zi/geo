@@ -44,7 +44,8 @@ function summary(route: Journey, transit: boolean) {
         <span class="number">{{ i + 1 }}</span>
         약 {{ duration(route.seconds) }}
       </b>
-      <span>{{ summary(route, transit) }}</span>
+      <span v-if="route.criteria" class="criteria">{{ route.criteria.join(' · ') }}</span>
+      <span v-if="!transit">{{ summary(route, transit) }}</span>
       <span v-if="transit" class="bar" aria-hidden="true">
         <i v-for="(leg, j) in route.legs" :key="j" :class="leg.mode" :style="{ flexGrow: leg.seconds, color: leg.mode === 'walk' ? '#d7dfe7' : legColor(leg) }" />
       </span>
@@ -52,6 +53,7 @@ function summary(route: Journey, transit: boolean) {
         <template v-for="(leg, j) in route.legs" :key="j">
           <strong v-if="leg.line" :style="{ '--line': legColor(leg) }">{{ leg.mode === 'bus' ? '버스 ' + leg.line + '번' : leg.line }}</strong>
         </template>
+        <span class="stats">{{ summary(route, transit) }}</span>
       </span>
     </button>
     <h3 aria-live="polite">{{ selected + 1 }}번 경로 상세 안내</h3>
@@ -64,8 +66,8 @@ function summary(route: Journey, transit: boolean) {
           <small v-if="leg.wait">{{ i > 1 ? '대기·환승' : '대기' }} {{ duration(leg.wait) }} 포함 · {{ leg.via.length + 1 }}개 구간</small>
           <small v-else>{{ distanceText(leg.distance) }}</small>
         </button>
-        <ArrivalBoard v-if="leg.board" :board="leg.board" />
-        <small v-else-if="leg.mode === 'rail' || leg.mode === 'bus'">이 구간은 실시간 정보를 제공하지 않습니다.</small>
+        <ArrivalBoard v-if="leg.board" :board="leg.board" compact />
+        <small v-else-if="leg.mode === 'rail' || leg.mode === 'bus'">실시간 정보 미제공</small>
         <details v-if="leg.via.length">
           <summary>{{ transit ? '경유 정류장' : '상세 안내' }} {{ leg.via.length }}개</summary>
           <p v-for="(stop, j) in leg.via" :key="j">{{ stop }}</p>
@@ -78,8 +80,10 @@ function summary(route: Journey, transit: boolean) {
 <style scoped>
 .results { font-variant-numeric: tabular-nums; }
 button { cursor: pointer; text-align: left; width: 100%; color: inherit; font: inherit; border: 0; background: transparent; }
-.option { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: baseline; padding: 10px 12px; gap: 3px 8px; border: 1px solid #d6dfe9; border-radius: 12px; margin-top: 8px; }
+.option { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: baseline; line-height: 1.35; padding: 7px 10px; gap: 2px 6px; border: 1px solid #d6dfe9; border-radius: 12px; margin-top: 6px; }
 .option[aria-pressed=true] { background: #f3f8ff; color: #1048bf; border-color: #2467df; box-shadow: inset 0 0 0 .5px #2467df; }
+.option .criteria { color: #305a96; font-size: .8125rem; font-weight: 700; }
+.line-names .stats { margin-left: auto; color: #4a617a; font-size: .8125rem; }
 .option b { display: flex; gap: 7px; align-items: center; font-size: var(--fs-2); }
 .option .number { display: grid; place-items: center; border-radius: 50%; min-width: 20px; height: 20px; color: #455871; background: #e7edf4; font-size: .75rem; }
 .option[aria-pressed=true] .number { background: #1454c7; color: white; }
@@ -88,10 +92,10 @@ h3 { margin-top: 20px; font-size: .9375rem; }
 h2 { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px; font-size: 1.05rem; }
 h2 span { color: #536781; font-size: .8rem; font-weight: 500; }
 .bar, .line-names { width: 100%; display: flex; align-items: center; }
-.bar { gap: 2px; margin: 6px 0 2px; }
+.bar { gap: 2px; margin: 3px 0 2px; }
 .bar i { min-width: 5px; border-top: 6px solid; border-radius: 4px; }
 .bar .bus { border-top-style: dashed; border-radius: 0; }
-.line-names { gap: 6px; flex-wrap: wrap; }
+.line-names { gap: 2px 6px; flex-wrap: wrap; }
 .line-names strong + strong::before { content: '›'; margin-right: 6px; color: #64748b; }
 ol { list-style: none; padding: 4px 0 0 9px; margin: 12px 0 0; }
 li { position: relative; padding: 0 0 14px 15px; border-left: 3px dotted var(--ink-2); }

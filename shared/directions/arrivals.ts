@@ -1,6 +1,6 @@
 import type { Approach, Board, Line, Stop } from './network.ts'
 
-export type Train = { station: string; track: number; status: string; destination: string }
+export type Train = { observed: number; station: string; track: number; status: string; destination: string }
 
 type Bus = { line: string; order: number; direction: string; messages: string[] }
 
@@ -15,20 +15,27 @@ export function approach(line: Line, stops: Stop[], index: number): Approach | u
   const ring = line.name === '2호선' && line.track <= 2
   const turn = line.name === '6호선' && index >= line.stops.lastIndexOf(line.stops.find(id => stops[id]!.name === '응암')!)
   const stations: string[] = []
+  const travelSeconds: number[] = []
+  let seconds = 0
 
   for (let i = index; i >= index - 12; i--) {
     if (i < 0 && !ring) break
-    stations.push(station(i < 0 ? i + line.stops.length / 2 : i))
+    const at = i < 0 ? i + line.stops.length / 2 : i
+
+    if (i < index) seconds += line.times[at]!
+    stations.push(station(at))
+    travelSeconds.push(seconds)
   }
 
-  return { track: turn ? 1 : line.track, stations, heading: station(index + 1) }
+  return { track: turn ? 1 : line.track, stations, travelSeconds, heading: station(index + 1) }
 }
 
 const stationKey = (name: string) => name.replace(/\(.*/, '').replace(/역$/, '').replaceAll(' ', '')
 
-function nearest(trains: Train[], path: Approach) {
+function nearest(trains: Train[], path: Approach, checked: number, compact: boolean): Arrival[] {
   const stations = path.stations.map(stationKey)
-  const matches: { distance: number; train: Train }[] = []
+  let soonest: Train | undefined
+  let seconds = Infinity
 
   for (const item of trains) {
     if (item.track !== path.track) continue
@@ -38,23 +45,30 @@ function nearest(trains: Train[], path: Approach) {
     const terminal = stations.indexOf(stationKey(item.destination.replace(/행$/, '')))
 
     if (terminal >= 0 && terminal <= distance) continue
-    matches.push({ distance, train: item })
+    const travel = path.travelSeconds[distance + (item.status === '전역출발' ? 1 : 0)]
+
+    if (travel === undefined) continue
+    const remaining = travel - Math.max(0, checked - item.observed) / 1000
+
+    if (remaining >= seconds || (travel && remaining < 0)) continue
+    seconds = remaining
+    soonest = item
   }
 
-  return matches.sort((a, b) => a.distance - b.distance).slice(0, 2).map(({ train: item }) => ({
-    title: path.heading + ' 방면 · ' + item.destination,
-    text: item.station + ' ' + item.status,
-  }))
+  if (!soonest) return []
+  const text = seconds < 60 ? '곧 도착' : '약 ' + Math.ceil(seconds / 60) + '분 후'
+
+  return [{ title: compact ? soonest.destination : path.heading + ' 방면 · ' + soonest.destination, text }]
 }
 
-export function arrivals(board: Board, data: LiveData): Arrival[] {
+export function arrivals(board: Board, data: LiveData, compact = false): Arrival[] {
   if (board.kind === 'bus' && data.kind === 'bus') {
     return data.buses.filter(item => !board.line || (item.line === board.line && item.order === board.order))
-      .map(item => ({ title: item.line + '번' + (item.direction ? ' · ' + item.direction + ' 방면' : ''), text: item.messages.join(' / ') }))
+      .map(item => ({ title: compact ? '다음 버스' : item.line + '번' + (item.direction ? ' · ' + item.direction + ' 방면' : ''), text: item.messages[0]! }))
   }
 
   if (board.kind === 'rail' && data.kind === 'rail') {
-    return board.approaches.flatMap(path => nearest(data.trains, path))
+    return board.approaches.flatMap(path => nearest(data.trains, path, data.checked, compact))
   }
 
   return []

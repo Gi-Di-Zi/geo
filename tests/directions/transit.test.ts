@@ -39,7 +39,14 @@ test('빠른 환승과 무환승 대안, 경유 순서와 소요 시간을 복�
   const choices = plan(a, c, 'all')
 
   assert.equal(choices.length, 3)
-  const [fast, bus, direct] = choices
+  const [fast, direct, shortWalk] = choices
+  const [bus] = plan(a, c, 'bus')
+
+  assert.deepEqual(fast!.criteria, ['최적 경로'])
+  assert.deepEqual(direct!.criteria, ['최소 환승'])
+  assert.deepEqual(shortWalk!.criteria, ['최소 도보'])
+  assert.deepEqual(shortWalk!.legs.map(leg => leg.line), ['2호선', '101'])
+  assert.ok(shortWalk!.seconds < direct!.seconds)
 
   assert.deepEqual(fast!.legs.map(l => l.mode), ['rail', 'walk', 'bus'])
   assert.equal(fast!.legs[2]!.wait, 420)
@@ -54,6 +61,65 @@ test('빠른 환승과 무환승 대안, 경유 순서와 소요 시간을 복�
   assert.deepEqual(plan(a, c, 'rail'), [])
   assert.deepEqual(plan(a, stop('외부', 128), 'all'), [])
   assert.equal(plan(a, c, 'bus')[0]?.legs[0]?.mode, 'bus')
+})
+
+test('버스와 전철을 모두 타려면 같은 정류장의 단일 수단 후보도 따로 보존한다', () => {
+  const plan = transitPlanner({
+    stops: [a, b, c],
+    lines: [
+      { name: '1호선', kind: 'rail', stops: [0, 1], times: [300] },
+      { name: '111', kind: 'bus', stops: [0, 1], times: [30] },
+      { name: '222', kind: 'bus', stops: [1, 2], times: [60] },
+      { name: '333', kind: 'bus', stops: [0, 2], times: [50] },
+    ],
+  })
+
+  assert.deepEqual(plan(a, c, 'all')[0]?.legs.map(l => l.line), ['333'])
+  assert.deepEqual(plan(a, c, 'mixed').map(r => r.legs.map(l => l.line)), [['1호선', '222']])
+  assert.deepEqual(plan(a, b, 'mixed'), [])
+  assert.deepEqual(plan(a, c, 'rail'), [])
+
+  const reverse = transitPlanner({
+    stops: [a, b, c],
+    lines: [
+      { name: '111', kind: 'bus', stops: [0, 1], times: [100] },
+      { name: '1호선', kind: 'rail', stops: [1, 2], times: [100] },
+    ],
+  })
+
+  assert.deepEqual(reverse(a, c, 'mixed')[0]?.legs.map(l => l.mode), ['bus', 'rail'])
+})
+
+test('최소 도보는 같은 노선에서 더 오래 걸리더라도 덜 걷는 승차 지점을 찾는다', () => {
+  const plan = transitPlanner({
+    stops: [a, stop('가동', 127.004), c],
+    lines: [{ name: '111', kind: 'bus', stops: [0, 1, 2], times: [600, 120] }],
+  })
+
+  const routes = plan(a, c, 'bus')
+
+  assert.equal(routes.length, 2)
+  assert.deepEqual(routes[0]?.criteria, ['최적 경로', '최소 환승'])
+  assert.equal(routes[0]?.legs[0]?.mode, 'walk')
+  assert.deepEqual(routes[1]?.criteria, ['최소 도보'])
+  assert.deepEqual(routes[1]?.legs.map(leg => leg.mode), ['bus'])
+  assert.ok(routes[0]!.seconds < routes[1]!.seconds)
+})
+
+test('최소 도보는 출발과 도착뿐 아니라 환승 보행까지 합산한다', () => {
+  const plan = transitPlanner({
+    stops: [a, b, c, stop('나동', 127.032), stop('가동', 127.001)],
+    lines: [
+      { name: '1호선', kind: 'rail', stops: [0, 1], times: [30] },
+      { name: '222', kind: 'bus', stops: [3, 2], times: [30] },
+      { name: '333', kind: 'bus', stops: [4, 2], times: [1200] },
+      { name: '444', kind: 'bus', stops: [0, 1, 2], times: [1400, 1400] },
+    ],
+  })
+
+  assert.deepEqual(plan(a, c, 'all').map(r => [r.criteria, r.legs.flatMap(l => l.line ? [l.line] : [])]), [
+    [['최적 경로'], ['1호선', '222']], [['최소 환승'], ['333']], [['최소 도보'], ['1호선', '444']],
+  ])
 })
 
 test('같은 승하차 지점에서도 다른 노선 세 개를 찾고 중복은 제외한다', () => {

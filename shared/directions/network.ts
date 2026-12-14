@@ -4,7 +4,7 @@ export const coordinates = z.tuple([z.number().min(-180).max(180), z.number().mi
 
 export type Coordinates = z.infer<typeof coordinates>
 
-export type Approach = { track: number; stations: string[]; heading: string }
+export type Approach = { track: number; stations: string[]; travelSeconds: number[]; heading: string }
 
 export type Board = { kind: 'bus'; stopId: string; line?: string; order?: number }
   | { kind: 'rail'; line: string; approaches: Approach[] }

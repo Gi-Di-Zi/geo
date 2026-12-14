@@ -29,7 +29,14 @@ export function busArrivals(input: z.infer<typeof boardResponse>, stop: string, 
     const messages = []
 
     for (const value of [item.avgs1, item.avgs2]) {
-      if (value?.trim()) messages.push(value.trim().replace('[0번째 전]', '').replace(/\[(\d+)번째 전\]/, ' · $1정류장 전'))
+      const message = value?.split('[')[0]?.trim()
+
+      if (!message) continue
+      const minutes = message.match(/^(\d+)분/)
+
+      if (minutes) messages.push(Number(minutes[1]) ? minutes[1] + '분 후' : '곧 도착')
+      else if (message.includes('곧 도착') || /^\d+초/.test(message)) messages.push('곧 도착')
+      else messages.push(message)
     }
 
     if (messages.length) buses.push({ line: item.rtnm, order: item.ord, direction: item.adirection ?? '', messages })
@@ -72,7 +79,7 @@ export function railPositions(input: z.infer<typeof boardResponse>, line: number
 
     trains.push({
       track: track(line, item.trainLineNm, item.updnLineSe),
-      station: item.statnNm, status: item.trainSttus, destination: terminal + '행',
+      observed: item.arvlDt, station: item.statnNm, status: item.trainSttus, destination: terminal + '행',
     })
   }
 
