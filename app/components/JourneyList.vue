@@ -46,11 +46,11 @@ function summary(route: Journey, transit: boolean) {
       </b>
       <span>{{ summary(route, transit) }}</span>
       <span v-if="transit" class="bar" aria-hidden="true">
-        <i v-for="(leg, j) in route.legs" :key="j" :style="{ flexGrow: leg.seconds, backgroundColor: leg.mode === 'walk' ? '#d7dfe7' : legColor(leg) }" />
+        <i v-for="(leg, j) in route.legs" :key="j" :class="leg.mode" :style="{ flexGrow: leg.seconds, color: leg.mode === 'walk' ? '#d7dfe7' : legColor(leg) }" />
       </span>
       <span v-if="transit" class="line-names">
         <template v-for="(leg, j) in route.legs" :key="j">
-          <strong v-if="leg.line" :style="{ color: legColor(leg) }">{{ leg.line }}{{ leg.mode === 'bus' ? '번' : '' }}</strong>
+          <strong v-if="leg.line" :style="{ '--line': legColor(leg) }">{{ leg.mode === 'bus' ? '버스 ' + leg.line + '번' : leg.line }}</strong>
         </template>
       </span>
     </button>
@@ -89,18 +89,20 @@ h2 { display: flex; align-items: baseline; justify-content: space-between; flex-
 h2 span { color: #536781; font-size: .8rem; font-weight: 500; }
 .bar, .line-names { width: 100%; display: flex; align-items: center; }
 .bar { gap: 2px; margin: 6px 0 2px; }
-.bar i { height: 6px; min-width: 5px; border-radius: 4px; }
+.bar i { min-width: 5px; border-top: 6px solid; border-radius: 4px; }
+.bar .bus { border-top-style: dashed; border-radius: 0; }
 .line-names { gap: 6px; flex-wrap: wrap; }
 .line-names strong + strong::before { content: '›'; margin-right: 6px; color: #64748b; }
 ol { list-style: none; padding: 4px 0 0 9px; margin: 12px 0 0; }
 li { position: relative; padding: 0 0 14px 15px; border-left: 3px dotted var(--ink-2); }
 li::before, li:last-child::after { content: ''; position: absolute; top: 0; left: -7px; width: 11px; height: 11px; border: 3px solid currentColor; border-radius: 50%; background: white; }
 li:last-child::after { top: auto; bottom: 0; }
-.rail, .car, .bike { color: var(--line); border-left: 3px solid currentColor; }
-.bus { color: var(--line); border-left: 3px solid currentColor; }
+li.rail, li.car, li.bike { color: var(--line); border-left: 3px solid currentColor; }
+li.bus { color: var(--line); border-left: 3px dashed currentColor; }
+li.bus::before, li.bus:last-child::after { border-radius: 2px; }
 .segment { display: grid; grid-template-columns: 1fr auto; column-gap: 6px; padding: 4px; line-height: 1.55; color: var(--ink); }
 .label { font-weight: 700; }
-.rail .label, .bus .label { color: var(--line); }
+.line-names strong, .rail .label, .bus .label { color: color-mix(in srgb, var(--line) 68%, #081e36); }
 .segment span:not(.label), small { grid-column: 1/-1; }
 small, details { color: var(--ink-2); }
 details { margin-left: 4px; }

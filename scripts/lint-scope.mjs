@@ -17,6 +17,7 @@ const files = [
   'app/layouts/default.vue',
   'app/components/SiteCredits.vue',
   'app/components/DirectionsMap.client.vue',
+  'app/utils/journey-style.ts',
   'app/components/PlaceField.vue',
   'app/components/JourneyList.vue',
   'app/components/ArrivalBoard.vue',

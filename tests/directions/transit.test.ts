@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import Feature from 'ol/Feature.js'
+import { LineString, MultiPoint } from 'ol/geom.js'
+import { Circle } from 'ol/style.js'
+import { journeyStyle, stopSymbol } from '../../app/utils/journey-style.ts'
 import { networkSchema } from '../../shared/directions/network.ts'
 import type { Network, Stop } from '../../shared/directions/network.ts'
 import { stationIndex } from '../../shared/directions/search.ts'
-import { transitPlanner } from '../../shared/directions/transit.ts'
+import { railColors, transitPlanner } from '../../shared/directions/transit.ts'
 import { roadDirections } from '../../shared/directions/road.ts'
 import { addressQuery, locateAddress, searchAddresses } from '../../shared/directions/addresses.ts'
 
@@ -151,4 +155,38 @@ test('선택한 주소와 다른 구, 건물번호, 도로 중심점을 거르�
   assert.equal(await locateAddress(address, signal), undefined)
   features.push(feature(b, { housenumber: '12' }), feature(c, { housenumber: '12', osm_key: 'building' }))
   assert.deepEqual(await locateAddress(address, signal), { name: address.name, shortName: '가동 7', detail: address.detail, point: c.point })
+})
+
+test('경로는 노선색과 함께 실선·원, 긴 파선·네모, 도보 점선을 사용한다', () => {
+  const [rail, walk, bus] = transitPlanner(sample)(a, c, 'all')[0]!.legs
+  const line = new LineString([[0, 0], [12, 0], [48, 0], [90, 0]])
+  const feature = new Feature(line)
+  const railStyle = journeyStyle(line, rail!, true, true, 45)(feature, 1)
+  const walkStyle = journeyStyle(line, walk!, true, true, 45)(feature, 1)
+  const busStyle = journeyStyle(line, bus!, true, true, 45)
+  const route = busStyle(feature, 1)
+
+  assert.ok(Array.isArray(railStyle) && Array.isArray(walkStyle) && Array.isArray(route))
+  assert.equal(railStyle[1]!.getStroke()!.getColor(), '#10a643')
+  assert.deepEqual(railStyle[1]!.getStroke()!.getLineDash(), [])
+  assert.deepEqual(route[1]!.getStroke()!.getLineDash(), [14, 6])
+  assert.deepEqual(walkStyle[1]!.getStroke()!.getLineDash(), [0.1, 8])
+  assert.equal(railStyle.find(s => s.getText())?.getText()?.getText(), '지하철 2호선')
+  assert.equal(route.find(s => s.getText())?.getText()?.getText(), '버스 102번')
+  assert.ok(railStyle.at(-1)!.getImage() instanceof Circle)
+  assert.equal(stopSymbol(true, '#000', true).getPoints(), 4)
+  assert.equal(stopSymbol(true, '#000').getAngle(), Math.PI / 4)
+  const stops = route.at(-1)!.getGeometry()
+
+  assert.ok(stops instanceof MultiPoint)
+  assert.deepEqual(stops.getCoordinates(), [[0, 0], [48, 0], [90, 0]])
+  busStyle(feature, .4)
+  assert.deepEqual(stops.getCoordinates(), line.getCoordinates())
+  const inactive = journeyStyle(line, bus!, true, false, 45)(feature, 1)
+
+  assert.ok(Array.isArray(inactive))
+  assert.deepEqual(inactive[1]!.getStroke()!.getLineDash(), [14, 6])
+  assert.ok(inactive.every(s => !s.getText()))
+  assert.equal(railColors.size, 18)
+  assert.equal(new Set(railColors.values()).size, railColors.size)
 })

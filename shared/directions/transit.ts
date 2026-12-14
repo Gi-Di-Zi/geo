@@ -232,14 +232,19 @@ export function transitPlanner(net: Network) {
   }
 }
 
+// 서울교통공사 사이버스테이션 노선도 data-color (https://www.seoulmetro.co.kr/kr/getLineData.do)
 export const railColors = new Map([
-  ['1호선', '#164691'], ['2호선', '#00804a'], ['3호선', '#cf5600'], ['4호선', '#007bb4'],
-  ['5호선', '#8250ba'], ['6호선', '#a95718'], ['7호선', '#637510'], ['8호선', '#c62e73'],
-  ['9호선', '#89712c'], ['신분당선', '#b1223a'],
+  ['1호선', '#052f93'], ['2호선', '#10a643'], ['3호선', '#de6d00'], ['4호선', '#0099d1'],
+  ['5호선', '#a95094'], ['6호선', '#d08d1a'], ['7호선', '#657931'], ['8호선', '#e74e6d'],
+  ['9호선', '#b58600'], ['신분당선', '#cd2234'], ['경강선', '#004ea7'], ['신림선', '#0781fa'],
+  ['우이신설선', '#878787'], ['김포골드라인', '#a18f57'], ['인천1호선', '#6496df'], ['인천2호선', '#cf843c'],
+  ['의정부경전철', '#d9750d'], ['에버라인', '#36a805'],
 ])
 
-export function legColor(leg: Leg) {
-  if (leg.mode === 'rail') return railColors.get(leg.line ?? '') ?? '#194fd4'
+export const busColor = '#1262b1'
 
-  return leg.mode === 'bus' ? '#00745b' : '#194fd4'
+export function legColor(leg: Leg) {
+  if (leg.mode === 'rail') return railColors.get(leg.line ?? '') ?? '#40546c'
+
+  return leg.mode === 'bus' ? busColor : '#194fd4'
 }
