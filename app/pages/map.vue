@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WalkPlanner from '../components/WalkPlanner.vue'
 import TripFinder from '../components/TripFinder.vue'
 import { metres, networkFile, networkSchema } from '#shared/directions/network'
 import type { Place } from '#shared/directions/network'
@@ -7,7 +8,7 @@ import { transitPlanner } from '#shared/directions/transit'
 import type { Filter, Journey } from '#shared/directions/transit'
 import { roadDirections } from '#shared/directions/road'
 
-useHead(pageHead('/map', '지도 실험실 · 길찾기와 모임 장소 정하기', '길찾기와 함께 이동 시간 안에 갈 수 있는 도착지를 찾고, 여러 출발지에서 모이기 좋은 곳과 각자의 경로를 비교하세요.'))
+useHead(pageHead('/map', '지도 실험실 · 길찾기, 모임 장소와 산책 코스 정하기', '시간이나 반환점에 맞춰 출발지로 돌아오는 산책 코스를 찾아보세요. 이동 시간에 맞는 도착지와 여러 사람이 모이기 좋은 장소도 비교할 수 있습니다.'))
 
 const modes = [
   { id: 'transit', name: '대중교통', icon: 'M5 17V6q0-3 7-3t7 3v11q0 2-2 2H7q-2 0-2-2ZM5 12h14M8 19l-2 3m10-3 2 3M8 15h1m6 0h1M6 6h12' },
@@ -22,9 +23,10 @@ const filters = [
 ] as const
 
 const tabs = [
-  { id: 'route', name: '길찾기', icon: 'M5 17V6q0-3 7-3t7 3v11q0 2-2 2H7q-2 0-2-2ZM5 12h14M8 19l-2 3m10-3 2 3M8 15h1m6 0h1' },
-  { id: 'destination', name: '도착지 정하기', icon: 'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z' },
-  { id: 'meeting', name: '모임 장소 정하기', icon: 'M15 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM3 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2M18 4a4 4 0 0 1 0 7m1 3a6 6 0 0 1 3 5v2' },
+  { id: 'route', name: '길찾기', short: '길찾기', icon: 'M5 17V6q0-3 7-3t7 3v11q0 2-2 2H7q-2 0-2-2ZM5 12h14M8 19l-2 3m10-3 2 3M8 15h1m6 0h1' },
+  { id: 'destination', name: '도착지 정하기', short: '도착지', icon: 'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z' },
+  { id: 'meeting', name: '모임 장소 정하기', short: '모임 장소', icon: 'M15 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM3 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2M18 4a4 4 0 0 1 0 7m1 3a6 6 0 0 1 3 5v2' },
+  { id: 'walk', name: '산책 코스 정하기', short: '산책 코스', icon: 'M4 11a8 8 0 1 1 3 7M4 5v6h6M9 14l3-5 3 5M12 9V6' },
 ] as const
 
 type Tab = (typeof tabs)[number]['id']
@@ -52,6 +54,8 @@ const hasOptions = computed(() => {
 
 const tab = ref<Tab>('route')
 const finder = ref<InstanceType<typeof TripFinder>>()
+const walker = ref<InstanceType<typeof WalkPlanner>>()
+const walking = computed(() => tab.value === 'walk')
 const routing = computed(() => tab.value === 'route')
 const start = ref<Place>(), end = ref<Place>(), place = ref<Place>()
 const lookup = shallowRef<ReturnType<typeof stationIndex>>()
@@ -59,12 +63,12 @@ const plan = shallowRef<ReturnType<typeof transitPlanner>>()
 const base = useRuntimeConfig().app.baseURL
 const routes = shallowRef<Journey[]>([])
 const selected = ref(0), focus = ref(-1)
-const currentJourney = computed(() => routing.value ? routes.value[selected.value] : finder.value?.active)
+const currentJourney = computed(() => routing.value ? routes.value[selected.value] : walking.value ? walker.value?.active : finder.value?.active)
 const busy = ref(false), failed = ref(false)
 const locating = ref<Endpoint>()
 const error = ref('')
 const collapsed = ref(false)
-const showingDrawer = computed(() => !routing.value && finder.value?.drawer === true)
+const showingDrawer = computed(() => !routing.value && !walking.value && finder.value?.drawer === true)
 const panel = ref<HTMLElement>()
 const itinerary = ref<HTMLElement>()
 const edit = ref<HTMLButtonElement>()
@@ -119,6 +123,12 @@ function setPoint(key: Endpoint, value?: Place) {
   place.value = undefined
   error.value = ''
 
+  if (walking.value) {
+    walker.value?.assign(key === 'end' ? 'end' : 'start', value)
+
+    return
+  }
+
   if (!routing.value && key !== 'start') {
     finder.value?.assign(key, value)
 
@@ -148,7 +158,7 @@ function swap() {
 }
 
 function locate(key: Endpoint) {
-  const label = key === 'end' ? '도착지' : '출발지'
+  const label = key === 'end' ? (walking.value ? '반환점' : '도착지') : '출발지'
 
   if (!navigator.geolocation) {
     error.value = '현재 위치를 사용할 수 없습니다. 검색으로 ' + label + '를 선택해 주세요.'
@@ -258,8 +268,8 @@ async function search() {
     <div class="planner" :class="{ collapsed, showingDrawer }" :data-map-motion="motion ? 'on' : 'off'">
       <h1 class="sr-heading">지도 실험실</h1>
       <div class="tabs" :data-tab="tab" role="group" aria-label="지도 기능">
-        <button v-for="item in tabs" :key="item.id" :aria-pressed="tab === item.id" @click="changeTab(item.id)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="item.icon" /></svg>{{ item.name }}
+        <button v-for="item in tabs" :key="item.id" :aria-label="item.name" :title="item.name" :aria-pressed="tab === item.id" @click="changeTab(item.id)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="item.icon" /></svg>{{ item.short }}
         </button>
       </div>
       <div id="trip-drawer-host" class="sheet">
@@ -280,13 +290,15 @@ async function search() {
                 <template v-if="tab === 'meeting'">
                   <button v-for="i in finder?.count ?? 0" :key="i" @click="setPoint(i - 1, place)">출발지 {{ i }}로</button>
                 </template>
-                <button v-else @click="setPoint(routing ? 'start' : 0, place)">출발지로</button>
-                <button v-if="tab !== 'destination'" class="to" @click="setPoint('end', place)">도착지로</button>
+                <button v-else @click="setPoint(routing || walking ? 'start' : 0, place)">출발지로</button>
+                <button v-if="tab !== 'destination'" class="to" @click="setPoint('end', place)">{{ walking ? '반환점으로' : '도착지로' }}</button>
               </div>
               <ArrivalBoard v-if="place.board && !collapsed" :board="place.board" />
             </section>
             <KeepAlive>
-              <TripFinder v-if="!routing" :motion="motion" ref="finder" :key="tab" :picking="Boolean(place)" :collapsed="collapsed" :meeting="tab === 'meeting'" :lookup="lookup" :plan="plan"
+              <WalkPlanner v-if="walking" ref="walker" :lookup="lookup" :locating="locating" :motion="motion"
+                @locate="locate" @reset="locating = undefined; error = ''; place = undefined" />
+              <TripFinder v-else-if="!routing" :motion="motion" ref="finder" :key="tab" :picking="Boolean(place)" :collapsed="collapsed" :meeting="tab === 'meeting'" :lookup="lookup" :plan="plan"
                 :locating="locating" @locate="locate" @reset="locating = undefined; error = ''; place = undefined" />
             </KeepAlive>
             <template v-if="routing">
@@ -343,9 +355,10 @@ async function search() {
         </Transition>
       </div>
       <div class="map-box">
-        <DirectionsMap v-model:motion="motion" :drawer="showingDrawer" :stations="lookup?.stations" :collapsed="collapsed" :start="routing ? start : undefined" :end="routing ? end : finder?.end"
-          :starts="routing ? undefined : finder?.starts" :place="place" :journey="place ? undefined : currentJourney"
-          :focus="routing ? focus : finder?.focus ?? -1" :transit="!routing || transit" :traffic="routing && mode === 'car' && traffic && !place"
+        <DirectionsMap v-model:motion="motion" :drawer="showingDrawer" :stations="lookup?.stations" :collapsed="collapsed" :loop="walking"
+          :start="routing ? start : walking ? walker?.start : undefined" :end="routing ? end : walking ? walker?.turn : finder?.end"
+          :starts="routing || walking ? undefined : finder?.starts" :place="place" :journey="place ? undefined : currentJourney"
+          :focus="walking ? -1 : routing ? focus : finder?.focus ?? -1" :transit="!walking && (!routing || transit)" :traffic="routing && mode === 'car' && traffic && !place"
           @pick="pick" @reset-focus="resetFocus" />
       </div>
     </div>
@@ -425,6 +438,7 @@ svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke
 .itinerary :deep(.segment) { scroll-margin-top: 56px; }
 @media (max-width: 800px) {
   .planner { --left-gap: 0px; --sheet-height: min(53%, 432px); }
+  .planner:has(.strolling) { --sheet-height: min(58%, 422px); }
   .planner:has(.discovering) { --sheet-height: min(63%, 464px); }
   .planner:has(.gathering) { --sheet-height: min(68%, 500px); }
   .planner.collapsed { --sheet-height: 48px; }
@@ -463,7 +477,7 @@ svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke
 .fold-leave-active { animation: enter-panel .14s ease-in reverse; pointer-events: none; }
 .tabs[data-tab=route] ~ .sheet aside { animation: to-route .2s var(--ease); }
 .tabs[data-tab=destination] ~ .sheet aside { animation: to-destination .2s var(--ease); }
-.tabs[data-tab=meeting] ~ .sheet aside { animation: to-meeting .2s var(--ease); }
+.tabs[data-tab=walk] ~ .sheet aside, .tabs[data-tab=meeting] ~ .sheet aside { animation: to-meeting .2s var(--ease); }
 @keyframes enter { from { opacity: .6; transform: translateY(8px); } }
 @keyframes enter-panel { from { opacity: 0; translate: var(--fold); } }
 @keyframes select { from { transform: scale(.72); } }

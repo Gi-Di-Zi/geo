@@ -1,0 +1,200 @@
+<script setup lang="ts">
+import type { Place } from '#shared/directions/network'
+import { distanceText } from '#shared/directions/road'
+import { walkCourses, type Course, type WalkPreference } from '#shared/directions/walk'
+
+const props = defineProps<{
+  lookup?: (text: string) => Place[]
+  locating?: number | 'start' | 'end'
+  motion: boolean
+}>()
+
+const emit = defineEmits<{ locate: [key: 'start' | 'end']; reset: [] }>()
+
+const preferences = [
+  { id: 'default', name: '기본' },
+  { id: 'paved', name: '포장 보행로' },
+  { id: 'jog', name: '러닝·조깅' },
+] as const
+
+const start = ref<Place>()
+const waypoint = ref<Place>()
+const timed = ref(true)
+const turn = computed(() => timed.value ? undefined : waypoint.value)
+const minutes = ref<number | ''>(30)
+const preference = ref<WalkPreference>('default')
+const courses = shallowRef<Course[]>([])
+const selected = ref(0)
+const course = computed(() => courses.value[selected.value])
+const active = computed(() => course.value?.journey)
+const busy = ref(false)
+const error = ref('')
+const summary = ref<HTMLElement>()
+let pending: AbortController | undefined
+
+function cancel() {
+  pending?.abort()
+  busy.value = false
+}
+
+function clear() {
+  cancel()
+  emit('reset')
+  error.value = ''
+  courses.value = []
+  selected.value = 0
+}
+
+function assign(key: 'start' | 'end', place?: Place) {
+  clear()
+
+  if (key === 'start') start.value = place
+  else {
+    timed.value = false
+    waypoint.value = place
+  }
+}
+
+watch([timed, minutes, preference], clear, { flush: 'sync' })
+
+onDeactivated(cancel)
+
+onBeforeUnmount(cancel)
+
+async function search() {
+  clear()
+
+  if (!start.value || (!timed.value && !turn.value)) {
+    error.value = !start.value ? '출발지를 검색하거나 내 위치를 선택해 주세요.' : '지나갈 반환점을 검색하거나 지도에서 장소를 선택해 주세요.'
+
+    return
+  }
+
+  const target = turn.value ? { turn: turn.value } : { minutes: Number(minutes.value) }
+  const request = new AbortController()
+
+  pending = request
+  busy.value = true
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(35000)])
+
+  try {
+    const list = await walkCourses(start.value, target, preference.value, signal)
+
+    if (request.signal.aborted) return
+    courses.value = list
+    await nextTick()
+    summary.value?.focus({ preventScroll: true })
+    summary.value?.scrollIntoView({ block: 'nearest', behavior: props.motion ? 'smooth' : 'instant' })
+  } catch (reason) {
+    if (request.signal.aborted) return
+    error.value = reason instanceof Error && reason.name === 'Error'
+      ? reason.message : '산책 코스를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'
+  } finally {
+    if (request === pending) busy.value = false
+  }
+}
+
+defineExpose({ assign, start, turn, active })
+</script>
+
+<template>
+  <section class="strolling" aria-label="산책 코스 정하기">
+    <div class="method" role="group" aria-label="코스 설정 방법">
+      <button :aria-pressed="timed" @click="timed = true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>시간으로
+      </button>
+      <button :aria-pressed="!timed" @click="timed = false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0"/></svg>반환점으로
+      </button>
+    </div>
+    <PlaceField label="출발" :lookup="lookup" :selected="start" :locating="locating === 'start'" allow-location
+      style="--point:#00694e" @locate="emit('locate', 'start')" @choose="assign('start', $event)" />
+    <div v-if="timed" class="duration">
+      <label>산책 시간 <span><input v-model.number="minutes" aria-label="산책 시간" type="number" min="10" max="180" step="1" inputmode="numeric" @keydown.enter.prevent="search">분</span></label>
+      <div class="presets" role="group" aria-label="시간 빠른 선택">
+        <button v-for="value in [15, 30, 45, 60]" :key="value" :aria-pressed="value === minutes" @click="minutes = value">{{ value }}분</button>
+      </div>
+    </div>
+    <PlaceField v-else label="반환점" :lookup="lookup" :selected="turn" style="--point:#ba3023" @choose="assign('end', $event)" />
+    <div class="preference" role="group" aria-label="선호하는 길">
+      <button v-for="item in preferences" :key="item.id" :aria-pressed="preference === item.id" @click="preference = item.id">{{ item.name }}</button>
+    </div>
+    <p v-if="preference === 'jog'" class="hint">계단과 오르막이 적은 보행로를 우선해요. 시간은 도보 기준이에요.</p>
+    <p v-else-if="preference === 'paved'" class="hint">포장 재질이 확인된 보행로 비율이 높은 길을 우선해요.</p>
+    <p v-else class="hint">{{ timed ? '한 바퀴 걸어 출발지로 돌아오는 코스를 찾아요.' : '반환점을 지나 다른 길로 돌아오는 코스를 우선해요.' }}</p>
+    <button v-if="busy" class="search" @click="cancel"><span role="status">도보 코스 비교 중…</span> 취소</button>
+    <button v-else class="search" @click="search">산책 코스 찾기</button>
+    <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <section v-if="course" ref="summary" class="results" aria-label="산책 코스 결과" tabindex="-1">
+      <div class="options" role="group" aria-label="코스 선택">
+        <button v-for="(item, i) in courses" :key="i" :aria-pressed="selected === i" @click="selected = i">
+          <strong>{{ Math.round(item.seconds / 60) }}분</strong>
+          {{ distanceText(item.distance) }}
+        </button>
+      </div>
+      <h3>{{ course.loop ? '순환 코스' : course.overlap > .9 ? '같은 길 왕복' : '일부 왕복' }}
+        <span>도보 기준 · 누적 상승 {{ course.climb }}m</span>
+      </h3>
+      <p class="stops"><template v-if="turn">{{ start?.name }} → {{ turn.name }} → {{ start?.name }} 복귀</template><template v-else>{{ start?.name }} 출발 · {{ minutes }}분 목표</template></p>
+      <p v-if="course.offset > 15 || course.turnOffset > 15" class="hint">
+        <span v-if="course.offset > 15">출발지에서 {{ course.offset }}m 떨어진 길에서 시작해요. </span>
+        <span v-if="course.turnOffset > 15">반환점에서 {{ course.turnOffset }}m 떨어진 길을 지나가요.</span>
+      </p>
+      <p v-if="course.surface" class="stats">보행로 {{ course.surface.foot }}% · 포장 보행로 {{ course.surface.paved }}% · 계단 {{ course.surface.stairs }}m</p>
+      <p v-else class="hint">이 코스에는 보행로와 노면을 비교할 자료가 부족해요.</p>
+      <details :key="selected">
+        <summary>코스 선정 기준</summary>
+        <p>예상 시간은 보행 속도와 신호 대기에 따라 달라져요. {{ timed ? '목표 시간의 ±20% 안에서 같은 길을 덜 지나는 경로를 비교해요.' : '반환점까지 걸어간 뒤 출발지로 돌아오는 전체 시간이에요.' }}</p>
+        <p v-if="course.surface">전체 거리의 {{ course.surface.unknown }}%는 노면 정보가 없어요. 포장 보행로는 지도에 포장 재질이 기록된 보행로가 전체 거리에서 차지하는 비율이에요. 실제 관리 상태는 다를 수 있어요.</p>
+        <p v-if="turn">이 코스에서 같은 길을 다시 걷는 왕복 구간은 전체 거리의 약 {{ Math.round(course.overlap * 100) }}%예요.</p>
+        <p>러닝·조깅은 보행로 비율과 계단 거리, 거리 대비 오르막을 비교해요.</p>
+      </details>
+      <details v-if="course.journey.legs[0]?.via.length" :key="'guide' + selected">
+        <summary>도보 길 안내</summary>
+        <ol><li v-for="(step, i) in course.journey.legs[0]?.via" :key="i">{{ step }}</li></ol>
+      </details>
+    </section>
+    <p class="provider">경로 검색 시 출발지와 경유지 좌표를 <a href="https://brouter.de/privacypolicy.html" target="_blank" rel="noopener noreferrer">BRouter</a>로 보냅니다.</p>
+  </section>
+</template>
+
+<style scoped>
+.strolling { display: grid; gap: 9px; color: var(--ink); font-size: .875rem; font-variant-numeric: tabular-nums; }
+button { min-height: 34px; border: 0; background: transparent; font: 600 .875rem/1.4 var(--font); color: #45576e; border-radius: 8px; padding: 0 4px; cursor: pointer; transition: color .16s, background-color .16s, box-shadow .16s; }
+button:hover { color: #104ebb; background: #f0f5fc; }
+button[aria-pressed=true] { background: #e9f1ff; color: #104ebb; }
+.method, .presets, .preference, .options { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 4px; }
+.method { background: #f0f3f8; border-radius: 10px; padding: 3px; }
+.method button { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.method button[aria-pressed=true] { background: white; box-shadow: 0 1px 4px #12345226; }
+svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.duration { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-block: 3px; }
+.duration label, .duration span { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.duration span { gap: 2px; border: 1px solid #bcc9d9; padding-right: 6px; border-radius: 8px; }
+.duration input { width: 50px; height: 34px; padding: 0; text-align: center; font: 700 1rem var(--font); color: var(--blue); background: transparent; border: 0; border-radius: 8px; }
+.presets { flex: 1 0 190px; }
+.presets button { font-size: .8125rem; }
+.preference { grid-template-columns: .65fr 1fr 1fr; border-top: 1px solid var(--rule); padding-top: 9px; }
+.preference button { font-size: .8125rem; }
+p { margin: 0; overflow-wrap: anywhere; }
+.hint, .provider, details, .stats { color: #52647a; font-size: .8125rem; line-height: 1.55; word-break: keep-all; }
+.search { min-height: 40px; background: var(--blue); color: white; font-size: .9375rem; }
+.search:hover { background: #134cb0; color: white; }
+.search span { margin-right: 10px; }
+.error { color: #a92a1f; }
+.results { display: grid; gap: 8px; margin-top: 4px; padding: 12px 0 3px; border-top: 1px solid var(--rule); animation: arrive .22s var(--ease); }
+.results:focus { outline: none; }
+.options { gap: 6px; }
+.options button { font-size: .8125rem; padding: 5px 0; border: 1px solid var(--rule); }
+.options button[aria-pressed=true] { border-color: var(--blue); }
+.options strong { display: block; font-size: 1.0625rem; }
+h3 { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; margin: 4px 0 0; font-size: .9375rem; }
+h3 span { font-size: .8125rem; font-weight: 500; color: #52647a; }
+.stops { font-weight: 600; line-height: 1.5; }
+summary { color: var(--blue); font-weight: 600; cursor: pointer; padding: 4px 0; }
+details p, ol { margin-top: 6px; }
+ol { max-height: 168px; overflow-y: auto; padding-left: 26px; }
+.provider { font-size: .75rem; }
+.provider a { color: #41556e; text-decoration: underline; }
+@keyframes arrive { from { opacity: .2; transform: translateY(6px); } }
+</style>

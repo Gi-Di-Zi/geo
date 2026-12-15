@@ -741,3 +741,90 @@ test('추천 탭은 패널 밖에서 전환하며 도착지 후보와 모임의 
   await expect(button('모임 장소 추천')).toBeVisible()
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
 })
+
+test('산책 코스는 시간 또는 반환점을 선택하고 도보로 출발지에 복귀한다', { timeout: 45_000 }, async t => {
+  const browser = await launch(); t.after(() => browser.close())
+
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 830 }, reducedMotion: 'reduce',
+    permissions: ['geolocation'], geolocation: { latitude: 37.5665, longitude: 126.9781 },
+  })
+
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const result = page.getByRole('region', { name: '산책 코스 결과' })
+  const requests: URLSearchParams[] = []
+  const faults: string[] = []
+
+  page.on('pageerror', e => faults.push(e.message))
+  await page.route('https://brouter.de/brouter**', async route => {
+    const params = new URL(route.request().url()).searchParams
+    const path = params.get('lonlats')!.split('|').map(point => [...point.split(',').map(Number), 12])
+
+    requests.push(params)
+    await route.fulfill({ json: { features: [{
+      geometry: { type: 'LineString', coordinates: path },
+      properties: {
+        'total-time': '1800', 'filtered ascend': '18', 'track-length': '2300',
+        messages: [['Distance', 'WayTags'], ['1840', 'highway=footway surface=paved'], ['460', 'highway=pedestrian']],
+        voicehints: [[2, 2, 0, 65]],
+      },
+    }] } })
+  })
+
+  await page.goto(base + '/map', { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('.ol-viewport')).toBeVisible()
+  await button('산책 코스 정하기').click()
+  await expect(page.getByRole('group', { name: '이동 수단' })).toHaveCount(0)
+  await button('출발지에 내 위치 사용').click()
+  await expect(page.getByRole('textbox', { name: '출발' })).toHaveValue('내 위치')
+  const time = page.getByRole('spinbutton', { name: '산책 시간' })
+
+  await expect(time).toHaveValue('30')
+  await time.fill('0')
+  await button('산책 코스 찾기').click()
+  await expect(page.getByRole('alert')).toContainText('10분')
+  assert.equal(requests.length, 0)
+  await button('30분').click()
+  await button('러닝·조깅').click()
+  await button('산책 코스 찾기').click()
+  await expect(result).toBeVisible({ timeout: 9000 })
+  await expect(result).toContainText('포장 보행로 80%')
+  await expect(result).toContainText('순환 코스')
+  await expect(result).toContainText('내 위치 출발 · 30분 목표')
+  const choices = result.getByRole('button')
+
+  await expect(choices).toHaveCount(3)
+  await choices.nth(1).click()
+  await expect(choices.nth(1)).toHaveAttribute('aria-pressed', 'true')
+  await result.getByText('코스 선정 기준').click()
+  await expect(result).toContainText('20%는 노면 정보')
+  await button('반환점으로').click()
+  await expect(result).toHaveCount(0)
+  await expect(time).toHaveCount(0)
+  const turn = page.getByRole('textbox', { name: '반환점' })
+
+  await turn.fill('서울역')
+  await turn.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(turn).toHaveValue('서울역')
+  await button('산책 코스 찾기').click()
+  await expect(result).toContainText('서울역', { timeout: 9000 })
+  assert.ok(requests.some(p => p.get('lonlats')?.split('|').length === 3))
+
+  for (const params of requests) {
+    const places = params.get('lonlats')!.split('|')
+
+    assert.equal(places[0], places.at(-1))
+    assert.equal(params.get('profile'), 'hiking-beta')
+  }
+
+  await button('포장 보행로').click()
+  await expect(result).toHaveCount(0)
+  await button('산책 코스 찾기').click()
+  await button('길찾기').click()
+  await button('산책 코스 정하기').click()
+  await expect(turn).toHaveValue('서울역')
+  await expect(result).toHaveCount(0)
+  await expect(button('산책 코스 찾기')).toBeEnabled()
+  assert.deepEqual(faults, [])
+})

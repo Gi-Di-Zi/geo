@@ -30,10 +30,10 @@ function labelPlacement(path: LineString, centerX: number) {
   } as const
 }
 
-export function journeyStyle(path: LineString, leg: Leg, transit: boolean, active: boolean, centerX: number): StyleFunction {
+export function journeyStyle(path: LineString, leg: Leg, transit: boolean, active: boolean, centerX: number, loop = false): StyleFunction {
   const walking = transit && leg.mode === 'walk'
   const bus = leg.mode === 'bus'
-  const color = active ? (walking ? '#384858' : legColor(leg)) : '#8094ac'
+  const color = loop ? '#00775d' : active ? (walking ? '#384858' : legColor(leg)) : '#8094ac'
 
   const styles = [
     new Style({ stroke: new Stroke({ color: 'white', width: walking ? 7 : 10 }) }),
@@ -42,6 +42,20 @@ export function journeyStyle(path: LineString, leg: Leg, transit: boolean, activ
       lineDash: bus ? [14, 6] : walking ? [0.1, 8] : [],
     }) }),
   ]
+
+  if (loop) {
+    for (const fraction of [.12, .36, .62, .86]) {
+      const a = path.getCoordinateAt(fraction - .006), b = path.getCoordinateAt(fraction + .006)
+
+      styles.push(new Style({
+        zIndex: 2, geometry: new Point(path.getCoordinateAt(fraction)),
+        text: new Text({
+          text: '❯', font: 'bold 14px sans-serif', rotation: Math.atan2(a[1]! - b[1]!, b[0]! - a[0]!),
+          fill: new Fill({ color: 'white' }), stroke: new Stroke({ color, width: 3 }),
+        }),
+      }))
+    }
+  }
 
   if (!bus && leg.mode !== 'rail') return () => styles
 

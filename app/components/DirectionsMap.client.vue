@@ -25,7 +25,7 @@ import { journeyStyle } from '../utils/journey-style'
 
 type Origin = { place: Place; label: string; route?: Journey; active: boolean }
 
-const props = defineProps<{ starts?: Origin[]; stations?: Place[]; collapsed: boolean; drawer: boolean; start?: Place; end?: Place; place?: Place; journey?: Journey; transit: boolean; traffic: boolean; focus: number }>()
+const props = defineProps<{ starts?: Origin[]; stations?: Place[]; collapsed: boolean; drawer: boolean; loop?: boolean; start?: Place; end?: Place; place?: Place; journey?: Journey; transit: boolean; traffic: boolean; focus: number }>()
 const emit = defineEmits<{ pick: [value: Place]; resetFocus: [] }>()
 const motion = defineModel<boolean>('motion', { required: true })
 const target = ref<HTMLDivElement>()
@@ -227,7 +227,7 @@ function draw() {
     const line = new Feature(path)
     const active = props.focus < 0 || props.focus === i
 
-    line.setStyle(journeyStyle(path, leg, props.transit, active, centerX))
+    line.setStyle(journeyStyle(path, leg, props.transit, active, centerX, props.loop))
     source.addFeature(line)
 
     if (active) points.push(...leg.path)
@@ -240,13 +240,13 @@ function draw() {
   }
 
   if (props.start) {
-    pin(props.start.point, '출발', '#00694e')
+    pin(props.start.point, props.loop ? '출발·도착' : '출발', '#00694e')
 
     if (props.focus < 0) points.push(props.start.point)
   }
 
   if (props.end) {
-    pin(props.end.point, '도착', '#ba3023')
+    pin(props.end.point, props.loop ? '반환점' : '도착', '#ba3023')
 
     if (props.focus < 0) points.push(props.end.point)
   }
@@ -306,7 +306,7 @@ watch(target, element => {
   draw()
 }, { flush: 'post' })
 
-watch(() => [props.starts, props.start, props.end, props.place, props.journey, props.focus, props.collapsed, props.drawer], draw, { flush: 'post' })
+watch(() => [props.loop, props.starts, props.start, props.end, props.place, props.journey, props.focus, props.collapsed, props.drawer], draw, { flush: 'post' })
 
 watch([() => props.stations, showRail, showBus], drawStops)
 

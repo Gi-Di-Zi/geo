@@ -1,11 +1,12 @@
 import { z } from 'zod'
 import { coordinates, metres } from './network.ts'
-import type { Place } from './network.ts'
+import type { Coordinates, Place } from './network.ts'
 import type { Journey } from './transit.ts'
 
 export type ActiveOptions = { hills: boolean; cycleways: boolean }
 
 const positive = z.string().regex(/^\d+$/).transform(Number).pipe(z.int().positive())
+
 const track = z.object({
   geometry: z.object({
     type: z.literal('LineString'),
@@ -18,6 +19,7 @@ const track = z.object({
     voicehints: z.array(z.array(z.number()).min(4)).optional(),
   }),
 })
+
 const responseSchema = z.object({ features: z.array(track).length(1) })
 
 // 안내 노선으로 지정된 일반 도로는 자전거도로로 간주하지 않는다.
@@ -35,13 +37,15 @@ const turns = new Map([
   [14, '회전교차로'], [15, '유턴'], [17, '왼쪽 출구'], [18, '오른쪽 출구'],
 ])
 
-export async function activeDirections(mode: 'foot' | 'bike', from: Place, to: Place, options: ActiveOptions, signal: AbortSignal): Promise<Journey[]> {
+export class Unroutable extends Error {}
+
+export async function activeTrack(mode: 'foot' | 'bike', points: Coordinates[], options: ActiveOptions, signal: AbortSignal) {
   const bike = mode === 'bike'
   const strict = bike && options.cycleways
   const url = new URL('https://brouter.de/brouter')
   const params = url.searchParams
 
-  params.set('lonlats', [from, to].map(p => p.point.map(n => n.toFixed(6)).join(',')).join('|'))
+  params.set('lonlats', points.map(p => p.map(n => n.toFixed(6)).join(',')).join('|'))
   params.set('profile', bike ? 'trekking' : 'hiking-beta')
   params.set('format', 'geojson')
   params.set('alternativeidx', '0')
@@ -61,13 +65,31 @@ export async function activeDirections(mode: 'foot' | 'bike', from: Place, to: P
 
   const response = await fetch(url, { signal, credentials: 'omit', referrerPolicy: 'origin' })
 
-  if (!response.ok) throw new Error('선택한 옵션으로 경로를 찾지 못했습니다. 위치나 옵션을 바꿔 보세요.')
+  if (response.status === 400 || response.status === 404 || response.status === 422) throw new Unroutable('선택한 옵션으로 경로를 찾지 못했습니다. 위치나 옵션을 바꿔 보세요.')
+
+  if (!response.ok) throw new Error('경로 서비스가 응답하지 않습니다. 잠시 후 다시 시도해 주세요.')
   const data = responseSchema.safeParse(await response.json())
 
   if (!data.success) throw new Error('경로의 거리와 고도 정보를 확인할 수 없습니다.')
   const { properties, geometry } = data.data.features[0]!
   const path = geometry.coordinates
-  const [header, ...segments] = properties.messages
+  const seconds = properties['total-time']
+  const climb = properties['filtered ascend']
+
+  const via = (properties.voicehints ?? []).flatMap(row => {
+    const instruction = turns.get(row[1]!)
+
+    return instruction ? [instruction + ' · ' + Math.round(row[3]!) + 'm 이동'] : []
+  })
+
+  return { seconds, climb, via, path, distance: properties['track-length'], messages: properties.messages }
+}
+
+export async function activeDirections(mode: 'foot' | 'bike', from: Place, to: Place, options: ActiveOptions, signal: AbortSignal): Promise<Journey[]> {
+  const bike = mode === 'bike'
+  const strict = bike && options.cycleways
+  const { path, seconds, climb, via, distance, messages } = await activeTrack(mode, [from.point, to.point], options, signal)
+  const [header, ...segments] = messages
   const tags = header!.indexOf('WayTags')
   const offset = Math.max(metres(from.point, path[0]!), metres(to.point, path.at(-1)!))
 
@@ -76,18 +98,11 @@ export async function activeDirections(mode: 'foot' | 'bike', from: Place, to: P
   }
 
   if (offset > 300) throw new Error('출발지와 도착지를 길 가까이 지정해 주세요.')
-  const seconds = properties['total-time']
-  const climb = properties['filtered ascend']
-  const via = (properties.voicehints ?? []).flatMap(row => {
-    const instruction = turns.get(row[1]!)
-
-    return instruction ? [instruction + ' · ' + Math.round(row[3]!) + 'm 이동'] : []
-  })
 
   return [{
     seconds,
     legs: [{
-      mode: bike ? 'bike' : 'walk', from, to, seconds, distance: properties['track-length'], climb, wait: 0,
+      mode: bike ? 'bike' : 'walk', from, to, seconds, distance, climb, wait: 0,
       label: strict ? '자전거길' : bike ? '자전거' : '도보', path, via,
     }],
   }]

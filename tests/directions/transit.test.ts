@@ -8,9 +8,10 @@ import View from 'ol/View.js'
 import { mapZoom, wheelSteps } from '../../app/utils/map-zoom.ts'
 import { journeyStyle, stopSymbol } from '../../app/utils/journey-style.ts'
 import { networkSchema } from '../../shared/directions/network.ts'
-import type { Network, Stop } from '../../shared/directions/network.ts'
+import type { Coordinates, Network, Stop } from '../../shared/directions/network.ts'
 import { stationIndex } from '../../shared/directions/search.ts'
 import { railColors, transitPlanner } from '../../shared/directions/transit.ts'
+import { rankWalks, walkCandidate, walkCourses, walkSurfaces } from '../../shared/directions/walk.ts'
 import { activeDirections } from '../../shared/directions/active.ts'
 import { roadDirections } from '../../shared/directions/road.ts'
 import { addressQuery, locateAddress, searchAddresses } from '../../shared/directions/addresses.ts'
@@ -529,4 +530,84 @@ test('확대가 끝나기 전에 다시 누르면 단계를 누적하고 반대 
   zoom(-10)
   zoom(10)
   assert.deepEqual(targets, [14, 15, 12, 5, 19])
+})
+
+const corner: Coordinates = [127.006, 37.556]
+const block: Coordinates[] = [a.point, [127.006, 37.55], corner, [127, 37.556], a.point]
+
+const walkTags = [
+  ['WayTags', 'Distance'],
+  ['highway=footway surface=asphalt', '600'],
+  ['highway=pedestrian', '900'],
+  ['highway=residential surface=asphalt', '900'],
+]
+
+const walkTrack = { path: block, seconds: 1800, distance: 2400, climb: 9, messages: walkTags, via: [] }
+
+test('보행로는 구간의 거리로 계산하며 노면 미상과 차도는 포장 보행로로 추정하지 않는다', () => {
+  assert.deepEqual(walkSurfaces(walkTags, 2400), { foot: 63, paved: 25, unknown: 38, stairs: 0 })
+  assert.equal(walkSurfaces([['WayTags'], ['highway=footway']], 900), undefined)
+  assert.equal(walkSurfaces(walkTags, 3500), undefined)
+  assert.equal(walkSurfaces([['Distance', 'WayTags'], ['50', 'highway=steps foot=designated']], 50)?.stairs, 50)
+})
+
+test('시간을 지정한 코스는 닫힌 도보 순환 경로이며 반환점 지정 시 실제 통과한 왕복도 허용한다', () => {
+  const target = { minutes: 30 }
+  const course = walkCandidate(a, target, walkTrack)
+
+  assert.ok(course?.loop)
+  const leg = course.journey.legs[0]!
+
+  assert.equal(leg.mode, 'walk')
+  assert.deepEqual(leg.from, leg.to)
+  assert.deepEqual(leg.path[0], leg.path.at(-1))
+  assert.equal(walkCandidate(a, target, { ...walkTrack, path: block.slice(0, -1) }), undefined)
+  assert.equal(walkCandidate(b, target, walkTrack), undefined)
+  assert.equal(walkCandidate(a, { turn: c }, walkTrack), undefined)
+  assert.equal(walkCandidate(a, target, { ...walkTrack, messages: [['WayTags'], ['foot=no']] }), undefined)
+  const back = { ...walkTrack, path: [a.point, corner, a.point] }
+
+  assert.equal(walkCandidate(a, target, back), undefined)
+  const via = { turn: { name: '공원', point: corner } }
+  const round = walkCandidate(a, via, back)
+
+  assert.ok(round && !round.loop)
+  assert.equal(rankWalks([round, course], via, 'default')[0], course)
+  assert.deepEqual(rankWalks([{ ...course, seconds: 2500 }], target, 'default'), [])
+})
+
+test('목표 시간이 같을 때 포장 보행로와 조깅 선호가 각기 다른 코스를 우선한다', () => {
+  const target = { minutes: 30 }
+  const flat = walkCandidate(a, target, walkTrack)!
+  const steep = { ...flat, climb: 80, surface: { foot: 90, paved: 90, unknown: 0, stairs: 115 } }
+
+  assert.equal(rankWalks([flat, steep], target, 'paved')[0], steep)
+  assert.equal(rankWalks([steep, flat], target, 'jog')[0], flat)
+})
+
+test('산책 코스는 출발점을 끝에 다시 넣고 보행 프로필만 쓰며 중복 경로를 제거한다', async t => {
+  const request = t.mock.method(globalThis, 'fetch', async () => Response.json({ features: [{
+    geometry: { type: 'LineString', coordinates: block.map(point => [...point, 0]) },
+    properties: { messages: walkTags, 'total-time': '1800', 'track-length': '2400', 'filtered ascend': '9' },
+  }] }))
+
+  const signal = new AbortController().signal
+
+  await assert.rejects(walkCourses(a, { minutes: 0 }, 'default', signal), /산책 시간/)
+  await assert.rejects(walkCourses(a, { turn: a }, 'default', signal), /반환점/)
+  assert.equal(request.mock.callCount(), 0)
+  const list = await walkCourses(a, { minutes: 30 }, 'jog', signal)
+
+  assert.equal(list.length, 1)
+  assert.equal(request.mock.callCount(), 3)
+
+  for (const call of request.mock.calls) {
+    const params = new URL(String(call.arguments[0])).searchParams
+    const points = params.get('lonlats')!.split('|')
+
+    assert.equal(params.get('profile'), 'hiking-beta')
+    assert.equal(params.get('profile:consider_elevation'), '1')
+    assert.equal(points.length, 5)
+    assert.equal(points[0], points.at(-1))
+  }
 })
