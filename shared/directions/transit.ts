@@ -13,6 +13,7 @@ export type Leg = {
   distance: number
   path: Coordinates[]
   turnIndex?: number
+  profile?: { messages: string[][]; overlap: number; heights?: (number | undefined)[] }
   via: string[]
   wait: number
   climb?: number
@@ -197,12 +198,15 @@ function combinedRanks<T>(places: T[], measures: ((place: T) => number)[]) {
   return scores
 }
 
-export function transitPlanner(net: Network) {
-  const districts = Object.values(net.districts ?? {})
-
-  const popular = combinedRanks(districts.flatMap(area => area.social ?? []), [
+export function popularityRanks(districts: District[]) {
+  return combinedRanks(districts.flatMap(area => area.social ?? []), [
     place => place.shops, place => place.weekends, place => place.weekends / place.previous,
   ])
+}
+
+export function transitPlanner(net: Network) {
+  const districts = Object.values(net.districts ?? {})
+  const popular = popularityRanks(districts)
 
   const work = combinedRanks(districts.filter(area => area.workers && area.employers !== undefined), [
     area => area.workers!, area => area.employers!,

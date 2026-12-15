@@ -195,7 +195,7 @@ if (process.argv.includes('--verify-activity')) {
   if (!activity.equals(expected)) throw new Error('서울시 상권 기준표가 원본 집계와 다릅니다.')
 }
 
-await destinations(net, {
+const boundaries = await destinations(net, {
   boundaries: await seoul('OA-22160', '3', '1', '969f7033bd3609a5fd586790f5b2cfedc638d7647ef45c78f9c75e1dabf79f68'),
   rent: await readFile('scripts/reference/seoul-monthly-rent-2026-09-11.csv'),
   establishments: await readFile('scripts/reference/seoul-establishments-2024.csv'),
@@ -205,5 +205,7 @@ await destinations(net, {
 })
 
 await writeFile('public/' + networkFile, JSON.stringify(networkSchema.parse(net)))
+
+await writeFile('public/seoul-areas-v1.json', JSON.stringify(boundaries))
 
 console.log('대중교통 정류장 %d개, 방향별 노선 %d개', net.stops.length, net.lines.length)

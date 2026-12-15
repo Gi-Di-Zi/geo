@@ -3,6 +3,9 @@ import test from 'node:test'
 import Feature from 'ol/Feature.js'
 import { LineString, MultiLineString, MultiPoint } from 'ol/geom.js'
 import { walkStyle, type WalkSection } from '../../app/utils/walk-style.ts'
+import { areaScale } from '../../app/utils/area-comparison.ts'
+import { courseSurfaces, grades, routePaint } from '../../app/utils/walk-conditions.ts'
+import { heightAt } from '../../app/utils/walk-tiles.ts'
 import { Circle } from 'ol/style.js'
 import { badge } from '../../app/utils/map-symbols.ts'
 import View from 'ol/View.js'
@@ -546,6 +549,42 @@ const walkTags = [
 
 const walkTrack = { path: block, seconds: 1800, distance: 2400, climb: 9, messages: walkTags, via: [] }
 
+test('지역 비교는 구별 만족도와 동별 지표를 구분하고 상한 이하와 자료 누락을 따로 처리한다', () => {
+  const rent = { monthly: 64, deposit: 3000, contracts: 30, legal: ['가동'] }
+  const first = { name: '가동', borough: '가구', satisfaction: 5, employers: 400, rent, social: { shops: 40, weekends: 100, previous: 50 } }
+
+  const areas = {
+    a: first,
+    b: { ...first, name: '나동', employers: 20, rent: { ...rent, monthly: 88 }, social: { shops: 20, weekends: 50, previous: 80 } },
+    c: { name: '다동', borough: '나구', satisfaction: 7, employers: 18 },
+    d: { name: '라동', borough: '다구', satisfaction: 8, employers: 19 },
+  }
+
+  assert.equal(areaScale(areas, 'satisfaction').cutoff, 7)
+  assert.equal(areaScale(areas, 'rent').cutoff, 76)
+  const limit = areaScale(areas, 'rent', 64)
+
+  assert.equal(limit.read('a').band, 'lower')
+  assert.equal(limit.read('b').band, 'upper')
+  assert.equal(limit.read('d').band, 'unknown')
+  assert.equal(areaScale(areas, 'shops').read('b').label, '적음')
+  assert.equal(areaScale(areas, 'popularity').read('a').label, '높음')
+  assert.equal(areaScale(areas, 'employers').read('c').label, '적음')
+})
+
+test('노면은 반환점 전후의 기록을 순서대로 연결하고 고도 누락은 평지로 표시하지 않는다', () => {
+  const path = [a.point, corner, a.point]
+  const messages = [['Longitude', 'Latitude', 'WayTags'], ['127006000', '37556000', 'highway=footway surface=asphalt'], ['127000000', '37550000', 'surface=gravel']]
+  const leg = walkCandidate(a, { turn: { name: '쉼터', point: corner } }, { ...walkTrack, path, messages })!.journey.legs[0]!
+
+  assert.deepEqual(courseSurfaces(leg), ['paved', 'unpaved'])
+  assert.deepEqual(routePaint(leg, 'grade'), ['unknown', 'unknown'])
+  assert.deepEqual(routePaint(leg, 'surface', () => 'unknown'), ['paved', 'unpaved'])
+  assert.deepEqual(grades([[0, 0], [50, 0], [100, 0], [150, 0], [200, 0]], [10, 13, 13, 10, undefined], 1), ['up', 'flat', 'down', 'unknown'])
+  assert.equal(heightAt(new Uint8ClampedArray([128, 27, 128, 255]), 0, 0), 27.5)
+  assert.equal(heightAt(new Uint8ClampedArray(4), 0, 0), undefined)
+})
+
 test('고도 없는 좌표가 섞인 도보 경로를 읽고 잘못된 경위도는 거부한다', async t => {
   const coords = [[...a.point, 12], corner, [...c.point, null]]
 
@@ -647,6 +686,8 @@ test('왕복 구간은 확대해도 일정 간격으로 나누고 화살표와 �
     const styles = style(feature, resolution)
 
     assert.ok(Array.isArray(styles))
+    assert.equal(styles.filter(item => item.getZIndex() === -1).length, 1)
+    assert.ok(styles.every(item => !item.getStroke()?.getLineDash()?.length))
 
     for (const [index, direction] of [[0, 1], [4, -1]] as const) {
       const line = styles[index + 1]!.getGeometry()
@@ -763,23 +804,24 @@ test('보조 도보 서비스의 비보행 구간과 누락된 경유 구간을 
   await assert.rejects(footTrack(block, signal), /경유지/)
 })
 
-test('다른 서비스가 늦어도 반환점이 검증된 첫 도보 경로를 먼저 내보내고 실패 뒤에도 보존한다', async t => {
+test('다른 서비스가 실패해도 검증된 반환점 코스를 최종 결과로 한 번만 제공한다', async t => {
   const started = Promise.withResolvers<void>()
-  const shownFirst = Promise.withResolvers<void>()
+  const routed = Promise.withResolvers<void>()
   const signal = new AbortController().signal
   const library = { name: '도서관', point: corner, detail: '도서관' }
-  const shown: number[] = []
 
   const request = t.mock.method(globalThis, 'fetch', async (url: URL) => {
     if (url.hostname === 'brouter.de') {
       started.resolve()
-      await shownFirst.promise
+      await routed.promise
       throw new DOMException('timeout', 'TimeoutError')
     }
 
     await started.promise
     assert.equal(url.hostname, 'routing.openstreetmap.de')
     assert.match(url.pathname, /routed-foot\/route\/v1\/foot\/127\.000000,37\.550000;127\.006000,37\.556000;.*;127\.000000,37\.550000$/)
+
+    routed.resolve()
 
     return footResponse('walking')
   })
@@ -789,13 +831,9 @@ test('다른 서비스가 늦어도 반환점이 검증된 첫 도보 경로를 
 
   const courses = await walkCourses(a, { minutes: 30 }, 'interest', signal, {
     places: [library],
-    onResults(list) {
-      shown.push(list[0]!.seconds)
-      shownFirst.resolve()
-    },
   })
 
-  assert.deepEqual(shown, [1730])
+  assert.equal(courses[0]?.seconds, 1730)
   assert.equal(courses.length, 1)
   assert.equal(courses[0]?.landmark, library)
   assert.equal(courses[0]?.surface, undefined)

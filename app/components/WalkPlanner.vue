@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Place } from '#shared/directions/network'
 import { distanceText } from '#shared/directions/road'
-import { distinctWalks, nearbyLandmarks, walkCourses, type Course, type WalkPreference } from '#shared/directions/walk'
+import { nearbyLandmarks, walkCourses, type Course, type WalkPreference } from '#shared/directions/walk'
 import { walkColors } from '../utils/walk-style'
 
 const props = defineProps<{
@@ -134,18 +134,9 @@ async function search() {
 
   function show(list: Course[]) {
     if (signal.aborted) return
-    const first = !courses.value.length
+    courses.value = list
 
-    // 늦게 도착한 후보가 있어도 사용자가 고른 코스와 버튼 위치는 유지한다.
-    if (chosen.value) {
-      const index = courses.value.indexOf(chosen.value)
-      const others = distinctWalks([chosen.value, ...list]).slice(1)
-
-      others.splice(index, 0, chosen.value)
-      courses.value = others
-    } else courses.value = list
-
-    if (first) nextTick(() => {
+    nextTick(() => {
       if (signal.aborted) return
       summary.value?.focus({ preventScroll: true })
       summary.value?.scrollIntoView({ block: 'nearest', behavior: props.motion ? 'smooth' : 'instant' })
@@ -163,9 +154,11 @@ async function search() {
       await waitForPlaces(origin, target.minutes, signal)
     }
 
-    const list = await walkCourses(origin, target, preference.value, signal, { places: props.spots, onResults: show })
+    const list = await walkCourses(origin, target, preference.value, signal, { places: props.spots })
 
-    if (!signal.aborted) recent = { key, until: Date.now() + 120000, list }
+    if (signal.aborted) return
+    show(list)
+    recent = { key, until: Date.now() + 120000, list }
   } catch (reason) {
     if (signal.aborted) return
     error.value = reason instanceof Error && reason.name === 'Error'
@@ -205,7 +198,7 @@ defineExpose({ assign, start, turn, active })
     <p v-else-if="preference === 'paved'" class="hint">포장 재질이 확인된 보행로 비율이 높은 길을 우선해요.</p>
     <p v-else-if="preference === 'interest'" class="hint">도서관이나 공원처럼 둘러보거나 쉬어 갈 곳을 찾아요. 쉬는 시간은 제외해요.</p>
     <p v-else class="hint">{{ timed ? '한 바퀴 걸어 출발지로 돌아오는 코스를 찾아요.' : '반환점을 지나 다른 길로 돌아오는 코스를 우선해요.' }}</p>
-    <button v-if="busy" class="search" @click="cancel"><span role="status">{{ course ? '다른 코스 비교 중…' : '도보 코스 찾는 중…' }}</span> 취소</button>
+    <button v-if="busy" class="search" @click="cancel"><span role="status">산책 코스 비교 중…</span> 취소</button>
     <button v-else class="search" @click="search">산책 코스 찾기</button>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <section v-if="course" ref="summary" class="results" aria-label="산책 코스 결과" tabindex="-1">
@@ -215,7 +208,7 @@ defineExpose({ assign, start, turn, active })
           <span class="number">{{ i + 1 }}코스</span>
           <svg viewBox="0 0 68 40" aria-hidden="true">
             <polyline :points="shape.out" :stroke="walkColors.out" />
-            <polyline :points="shape.back" :stroke="walkColors.back" stroke-dasharray="4 3" />
+            <polyline :points="shape.back" :stroke="walkColors.back" />
             <circle :cx="shape.start[0]" :cy="shape.start[1]" r="3.5" :fill="walkColors.out" />
             <circle :cx="shape.turn[0]" :cy="shape.turn[1]" r="3.5" fill="#ba3023" />
           </svg>

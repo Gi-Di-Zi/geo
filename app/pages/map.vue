@@ -2,7 +2,7 @@
 import WalkPlanner from '../components/WalkPlanner.vue'
 import TripFinder from '../components/TripFinder.vue'
 import { metres, networkFile, networkSchema } from '#shared/directions/network'
-import type { Place } from '#shared/directions/network'
+import type { District, Place } from '#shared/directions/network'
 import { stationIndex } from '#shared/directions/search'
 import { transitPlanner } from '#shared/directions/transit'
 import type { Filter, Journey } from '#shared/directions/transit'
@@ -60,6 +60,7 @@ const walking = computed(() => tab.value === 'walk')
 const routing = computed(() => tab.value === 'route')
 const start = ref<Place>(), end = ref<Place>(), place = ref<Place>()
 const lookup = shallowRef<ReturnType<typeof stationIndex>>()
+const districts = shallowRef<Record<string, District>>()
 const plan = shallowRef<ReturnType<typeof transitPlanner>>()
 const base = useRuntimeConfig().app.baseURL
 const routes = shallowRef<Journey[]>([])
@@ -99,6 +100,7 @@ async function loadNetwork() {
     const data = networkSchema.parse(await response.json())
 
     lookup.value = stationIndex(data)
+    districts.value = data.districts
     plan.value = transitPlanner(data)
   } catch {
     failed.value = true
@@ -356,7 +358,8 @@ async function search() {
         </Transition>
       </div>
       <div class="map-box">
-        <DirectionsMap v-model:motion="motion" @spots="walkSpots = $event" :drawer="showingDrawer" :stations="lookup?.stations" :collapsed="collapsed" :loop="walking"
+        <DirectionsMap v-model:motion="motion" @spots="walkSpots = $event" @expand-map="collapsed = true" :drawer="showingDrawer" :stations="lookup?.stations" :collapsed="collapsed" :loop="walking"
+          :districts="districts" :comparison="routing || walking ? undefined : finder?.comparison" :budget="finder?.budget"
           :start="routing ? start : walking ? walker?.start : undefined" :end="routing ? end : walking ? walker?.turn : finder?.end"
           :starts="routing || walking ? undefined : finder?.starts" :place="place" :journey="place ? undefined : currentJourney"
           :focus="walking ? -1 : routing ? focus : finder?.focus ?? -1" :transit="!walking && (!routing || transit)" :traffic="routing && mode === 'car' && traffic && !place"

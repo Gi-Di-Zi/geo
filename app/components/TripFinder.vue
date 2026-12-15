@@ -205,7 +205,10 @@ onDeactivated(() => {
   busy.value = false
 })
 
-defineExpose({ drawer, starts, end, active, focus, assign, count: computed(() => rows.value.length) })
+const comparison = computed(() => props.meeting ? 'popularity' : housing.value ? 'home' : popular.value ? 'shops' : 'employers')
+const budget = computed(() => options.maxRent || undefined)
+
+defineExpose({ comparison, budget, drawer, starts, end, active, focus, assign, count: computed(() => rows.value.length) })
 </script>
 
 <template>

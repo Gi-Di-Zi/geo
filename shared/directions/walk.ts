@@ -100,9 +100,11 @@ export function walkCandidate(start: Place, target: WalkTarget, track: Track, la
   const turnaround = turn ?? { point: path[turnIndex]!, name: '반환점' }
   const surface = walkSurfaces(messages, distance)
 
+  const profile = { messages, overlap, heights: 'heights' in track ? track.heights : undefined }
+
   const journey: Journey = {
     seconds,
-    legs: [{ mode: 'walk', label: '산책', from: start, to: start, seconds, distance, path, turnIndex, via, climb, wait: 0 }],
+    legs: [{ mode: 'walk', label: '산책', from: start, to: start, seconds, distance, path, turnIndex, profile, via, climb, wait: 0 }],
   }
 
   return { journey, turnaround, landmark, seconds, distance, climb, surface, offset, turnOffset, overlap, loop }
@@ -130,7 +132,7 @@ function samplePath(course: Course) {
   })
 }
 
-export function distinctWalks(sorted: Course[]) {
+function distinctWalks(sorted: Course[]) {
   const choices: Course[] = []
   const samples: Coordinates[][] = []
 
@@ -270,7 +272,6 @@ function searchOrder(fast: boolean, timed: boolean, landmarks?: Place[]): (Direc
 
 type WalkOptions = {
   places?: Place[]
-  onResults?: (courses: Course[]) => void
 }
 
 export async function walkCourses(start: Place, target: WalkTarget, preference: WalkPreference, signal: AbortSignal, options: WalkOptions = {}) {
@@ -304,15 +305,11 @@ export async function walkCourses(start: Place, target: WalkTarget, preference: 
 
     if (!course) return
     courses.push(course)
-    const next = rankWalks(courses, target, preference)
+    ranked = rankWalks(courses, target, preference)
 
-    if (next.length && (ranked.length !== next.length || next.some((item, index) => ranked[index] !== item))) {
-      ranked = next
-      options.onResults?.(ranked)
-      finish ??= setTimeout(() => stop.abort(), 4000)
+    if (ranked.length) finish ??= setTimeout(() => stop.abort(), 4000)
 
-      if (ranked.length === 3 && ranked.every(c => c.loop && (preference === 'default' || preference === 'interest' || c.surface))) stop.abort()
-    }
+    if (ranked.length === 3 && ranked.every(c => c.loop && (preference === 'default' || preference === 'interest' || c.surface))) stop.abort()
 
     return course
   }

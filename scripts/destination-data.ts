@@ -88,7 +88,8 @@ async function neighborhoods(net: Network, sources: Sources) {
   const boundaries = await shp(sources.boundaries)
 
   if (Array.isArray(boundaries) || boundaries.features.length !== 425) throw new Error('행정동 경계 개수 변경')
-  const areas = new VectorSource({ features: new GeoJSON().readFeatures(boundaries) })
+  const format = new GeoJSON()
+  const areas = new VectorSource({ features: format.readFeatures(boundaries) })
   const districts: Record<string, District> = {}
   const fields = z.object({ ADSTRD_CD: z.string().regex(/^11\d{6}$/), ADSTRD_NM: z.string() })
 
@@ -139,6 +140,20 @@ async function neighborhoods(net: Network, sources: Sources) {
 
     if (district) stop.district = String(district)
   }
+
+  // 노선과 같은 경계 판본을 쓰되 비교 지도를 열 때만 내려받는다.
+  const outlines = areas.getFeatures().map(feature => {
+    const geometry = feature.getGeometry()
+
+    if (!geometry || geometry.getType() !== 'Polygon') throw new Error('서울 행정동 경계 형식 변경')
+
+    // 정류장 판정은 원본을 유지하고 화면용 경계만 같은 격자에 맞춰 단순화한다.
+    const outline = format.writeGeometryObject(geometry.simplify(.00005), { decimals: 5 })
+
+    return { type: 'Feature', id: feature.getId(), properties: {}, geometry: outline }
+  })
+
+  return { type: 'FeatureCollection', features: outlines }
 }
 
 async function busDemand(net: Network, data: Buffer) {
@@ -231,7 +246,9 @@ async function trainLoads(net: Network, data: Buffer) {
 }
 
 export async function destinations(net: Network, sources: Sources) {
-  await neighborhoods(net, sources)
+  const boundaries = await neighborhoods(net, sources)
   await busDemand(net, sources.buses)
   await trainLoads(net, sources.trains)
+
+  return boundaries
 }

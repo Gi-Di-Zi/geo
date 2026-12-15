@@ -19,23 +19,32 @@ import { Circle, Fill, Stroke, Style, Text } from 'ol/style'
 import { fromLonLat, toLonLat, transformExtent } from 'ol/proj'
 import { boundingExtent, getCenter, intersects } from 'ol/extent'
 import { coordinates } from '#shared/directions/network'
-import type { Coordinates, Place } from '#shared/directions/network'
+import type { Coordinates, District, Place } from '#shared/directions/network'
+import AreaComparison from './AreaComparison.vue'
 import { busColor, railColors } from '#shared/directions/transit'
 import type { Journey } from '#shared/directions/transit'
 import { journeyStyle } from '../utils/journey-style'
-import { walkStyle, walkColors, type WalkSection } from '../utils/walk-style'
+import WalkLayers from './WalkLayers.vue'
+import type { Paint } from '../utils/walk-conditions'
+import { walkStyle, type WalkSection } from '../utils/walk-style'
 
 type Origin = { place: Place; label: string; route?: Journey; active: boolean }
 
-const props = defineProps<{ starts?: Origin[]; stations?: Place[]; collapsed: boolean; drawer: boolean; loop?: boolean; start?: Place; end?: Place; place?: Place; journey?: Journey; transit: boolean; traffic: boolean; focus: number }>()
-const emit = defineEmits<{ pick: [value: Place]; resetFocus: []; spots: [places: Place[]] }>()
+const props = defineProps<{
+  starts?: Origin[]; stations?: Place[]; collapsed: boolean; drawer: boolean; loop?: boolean
+  start?: Place; end?: Place; place?: Place; journey?: Journey; transit: boolean; traffic: boolean; focus: number
+  districts?: Record<string, District>; comparison?: 'home' | 'employers' | 'shops' | 'popularity'; budget?: number
+}>()
+
+const readyMap = shallowRef<Map>()
+const emit = defineEmits<{ pick: [value: Place]; resetFocus: []; spots: [places: Place[]]; expandMap: [] }>()
 const motion = defineModel<boolean>('motion', { required: true })
 const target = ref<HTMLDivElement>()
 const unavailable = ref(false)
 const source = new VectorSource()
 const routes = new VectorLayer({ source, declutter: 'labels' })
 const section = ref<WalkSection>('all')
-const sections = [{ id: 'all', name: '전체' }, { id: 'out', name: '가는 길' }, { id: 'back', name: '오는 길' }] as const
+const routePaint = shallowRef<Paint>([])
 const nearby = new VectorSource<Feature<Point>>()
 const markers = new VectorLayer({ source: nearby, declutter: 'labels' })
 const showPlaces = ref(true), showRail = ref(true), showBus = ref(false)
@@ -186,7 +195,7 @@ function fit(points: Coordinates[]) {
 
   view.fit(boundingExtent(points.map(point => fromLonLat(point))), {
     duration: motion.value ? 280 : 0, easing: easeOut,
-    padding: mobile ? [props.journey && (props.transit || props.loop) ? 102 : 85, 55, 38, 41] : [props.loop ? 118 : 105, 94, 78, leftGap() + 45], maxZoom: points.length === 1 ? 16 : 17,
+    padding: mobile ? [props.journey && props.loop ? 124 : props.journey && props.transit ? 102 : 85, 55, 38, 41] : [props.loop ? 146 : 105, 94, 78, leftGap() + 45], maxZoom: points.length === 1 ? 16 : 17,
   })
 }
 
@@ -233,7 +242,7 @@ function draw() {
     const active = props.focus < 0 || props.focus === i
 
     line.setStyle(props.loop && leg.turnIndex !== undefined
-      ? walkStyle(path, leg.turnIndex, () => section.value)
+      ? walkStyle(path, leg.turnIndex, () => section.value, () => routePaint.value)
       : journeyStyle(path, leg, props.transit, active, centerX))
     source.addFeature(line)
 
@@ -327,6 +336,7 @@ watch(target, element => {
     layers: [base, speeds, markers, routes, new VectorLayer({ source: position })],
   })
   map.on('change:size', draw)
+  readyMap.value = map
   map.on('moveend', drawStops)
   map.on('pointermove', event => {
     target.value?.classList.toggle('over-place', !event.dragging && !view.getAnimating() && Boolean(placeAt(event.pixel)))
@@ -341,9 +351,12 @@ watch(target, element => {
 
 watch(() => [props.loop, props.starts, props.start, props.end, props.place, props.journey, props.focus, props.collapsed, props.drawer], draw, { flush: 'post' })
 
-watch(() => props.journey, () => { section.value = 'all' })
+watch(() => props.journey, () => {
+  section.value = 'all'
+  routePaint.value = []
+})
 
-watch(section, () => routes.changed())
+watch([section, routePaint], () => routes.changed())
 
 watch([() => props.stations, showRail, showBus], drawStops)
 
@@ -375,6 +388,8 @@ onBeforeUnmount(() => {
 <template>
   <section class="canvas" aria-label="경로 지도">
     <div ref="target" class="map" tabindex="0" aria-label="지도를 드래그해 이동하세요. 표시된 장소를 누르면 출발지나 도착지로 지정할 수 있습니다." />
+    <AreaComparison v-if="readyMap && comparison && districts" :key="comparison" :map="readyMap" :areas="districts"
+      :purpose="comparison" :budget="budget" :motion="motion" :inset="leftGap" @expand="emit('expandMap')" />
     <p v-if="message || unavailable" :key="message" class="hint" role="status">{{ message || '배경지도를 불러올 수 없습니다.' }}</p>
     <div class="tools" role="group" aria-label="지도 도구">
       <button title="확대" aria-label="확대" @click="zoom(1)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg></button>
@@ -396,19 +411,13 @@ onBeforeUnmount(() => {
         <img :src="item.src" width="26" height="26" alt="" draggable="false">
       </button>
     </div>
-    <div v-if="loop && journey" class="walk-switch" role="group" aria-label="산책 방향">
-      <button v-for="item in sections" :key="item.id" :class="item.id" :aria-pressed="section === item.id" @click="section = item.id">
-        <svg v-if="item.id !== 'all'" viewBox="0 0 22 12" aria-hidden="true">
-          <path :d="item.id === 'out' ? 'M1 6h19m-5-4 5 4-5 4' : 'M21 6h-4m-4 0H2m5-4L2 6l5 4'" />
-        </svg>{{ item.name }}
-      </button>
-    </div>
+    <WalkLayers v-if="readyMap && loop" v-model:section="section" :map="readyMap" :leg="journey?.legs[0]" @paint="routePaint = $event" />
     <div v-if="props.traffic" class="legend traffic" role="status">
       <template v-if="!inSeoul">서울 지역만 교통 정보 제공</template>
       <template v-else-if="trafficStatus">{{ trafficStatus }}</template>
       <template v-else><span>실시간</span><span>원활</span><span>서행</span><span>정체</span></template>
     </div>
-    <div v-if="journey && transit" class="legend" role="group" aria-label="경로 기호">
+    <div v-if="journey && transit" class="legend" :class="{ regional: comparison }" role="group" aria-label="경로 기호">
       <span v-if="modes.has('rail')" class="rail"><i aria-hidden="true" />지하철</span>
       <span v-if="modes.has('bus')" class="bus"><svg aria-hidden="true" viewBox="0 0 30 12"><path d="M0 6h6m18 0h6" /><rect x="11" y="2" width="8" height="8" rx="1" /></svg>버스</span>
       <span v-if="modes.has('walk')" class="walk"><i aria-hidden="true" />도보</span>
@@ -422,15 +431,6 @@ onBeforeUnmount(() => {
 .map.over-place { cursor: pointer; }
 .map:active { cursor: grabbing; }
 .map:focus-visible { outline-offset: -3px; }
-.walk-switch { position: absolute; top: 12px; left: max(10px, var(--left-gap)); display: flex; gap: 2px; padding: 3px; background: white; border-radius: 11px; box-shadow: 0 2px 10px #14294530; animation: appear .18s var(--ease); }
-.walk-switch button { display: flex; align-items: center; gap: 5px; padding: 0 10px; min-height: 34px; border: 0; border-radius: 8px; color: #203956; background: transparent; font: 600 .8125rem var(--font); cursor: pointer; transition: color .16s, background-color .16s; }
-.walk-switch button:hover { background: #f0f3f8; }
-.walk-switch .out { color: v-bind('walkColors.out'); }
-.walk-switch .back { color: v-bind('walkColors.back'); }
-.walk-switch button[aria-pressed=true] { background: #203956; color: white; }
-.walk-switch .out[aria-pressed=true] { background: v-bind('walkColors.out'); }
-.walk-switch .back[aria-pressed=true] { background: v-bind('walkColors.back'); }
-.walk-switch svg { width: 22px; stroke-width: 2.5; }
 .legend { position: absolute; top: 18px; left: max(18px, var(--left-gap)); display: flex; flex-wrap: wrap; gap: 4px 12px; max-width: calc(100% - var(--left-gap) - 124px); padding: 9px 12px; border-radius: 10px; background: white; box-shadow: 0 2px 10px #14294530; color: #182f4b; font-size: .8125rem; font-weight: 600; pointer-events: none; }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 .legend i { position: relative; width: 25px; border-top: 4px solid; }
@@ -439,6 +439,7 @@ onBeforeUnmount(() => {
 .legend .bus path { stroke-width: 4px; }
 .legend .walk i { width: 20px; border-top-style: dotted; color: #384858; }
 .legend .walk i::after { content: none; }
+.legend.regional { top: auto; bottom: 28px; }
 .hint { position: absolute; font: 600 .875rem/1.5 var(--font); padding: 10px 15px; border: 0; border-radius: 24px; box-shadow: 0 2px 10px #14294530; }
 .hint { left: calc(50% + var(--left-gap) / 2); bottom: 30px; translate: -50%; text-align: center; width: max-content; max-width: calc(100% - var(--left-gap) - 128px); background: #182f4b; color: white; pointer-events: none; }
 .tools { --tool-size: 36px; position: absolute; right: 12px; top: 12px; display: grid; padding: 3px; gap: 2px; border-radius: var(--r-panel); background: var(--surface); border: 1px solid var(--rule); box-shadow: 0 4px 16px rgb(22 32 42 / .16); }
@@ -466,6 +467,11 @@ svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.8; fill: 
   .tools hr { display: none; }
 }
 :deep(.ol-attribution) { background: #fffffff2; }
+:deep(.ol-attribution ul) { line-height: 16px; }
+@container (width < 520px) {
+  .canvas:has(.guide.colored) .layers { bottom: 40px; }
+  .canvas:has(.guide.colored) .tools { --tool-size: 30px; }
+}
 @media (min-width: 801px) {
   .legend { left: max(18px, var(--left-gap)); max-width: calc(100% - var(--left-gap) - 119px); }
 }
@@ -480,8 +486,6 @@ svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.8; fill: 
   .hint { left: 12px; translate: none; max-width: calc(100% - 140px); font-size: .75rem; padding: 7px 10px; }
 }
 @container (height < 258px) {
-  .walk-switch { top: 6px; flex-direction: column; }
-  .walk-switch button { padding: 0 6px; min-height: 28px; }
   .tools { --tool-size: 30px; grid-auto-flow: column; }
   .legend { top: 6px; max-width: calc(100% - 196px); padding: 6px; font-size: .75rem; }
 }

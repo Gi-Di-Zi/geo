@@ -11,7 +11,9 @@ const track = z.object({
   geometry: z.object({
     type: z.literal('LineString'),
     // 같은 경로에서도 고도가 기록되지 않은 지점은 경위도 두 값만 온다.
-    coordinates: z.array(z.tuple([z.number(), z.number(), z.number().nullish()]).transform(([x, y]) => [x, y]).pipe(coordinates)).min(2),
+    coordinates: z.array(z.tuple([z.number(), z.number(), z.number().nullish()])
+      .transform(([x, y, height]) => ({ point: [x, y], height: height ?? null }))
+      .pipe(z.object({ point: coordinates, height: z.number().nullable() }))).min(2),
   }),
   properties: z.object({
     'total-time': positive, 'track-length': positive,
@@ -73,7 +75,8 @@ export async function activeTrack(mode: 'foot' | 'bike', points: Coordinates[], 
 
   if (!data.success) throw new Error('경로의 거리와 고도 정보를 확인할 수 없습니다.')
   const { properties, geometry } = data.data.features[0]!
-  const path = geometry.coordinates
+  const path = geometry.coordinates.map(item => item.point)
+  const heights = geometry.coordinates.map(item => item.height ?? undefined)
   const seconds = properties['total-time']
   const climb = properties['filtered ascend']
 
@@ -83,7 +86,7 @@ export async function activeTrack(mode: 'foot' | 'bike', points: Coordinates[], 
     return instruction ? [instruction + ' · ' + Math.round(row[3]!) + 'm 이동'] : []
   })
 
-  return { seconds, climb, via, path, distance: properties['track-length'], messages: properties.messages }
+  return { seconds, climb, via, path, heights, distance: properties['track-length'], messages: properties.messages }
 }
 
 export async function activeDirections(mode: 'foot' | 'bike', from: Place, to: Place, options: ActiveOptions, signal: AbortSignal): Promise<Journey[]> {
