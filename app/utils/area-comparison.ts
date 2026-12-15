@@ -1,5 +1,6 @@
 import { popularityRanks } from '../../shared/directions/transit.ts'
 import type { District } from '../../shared/directions/network.ts'
+import type { RegionalTable } from '../../shared/directions/regions.ts'
 
 export type Metric = 'satisfaction' | 'rent' | 'employers' | 'shops' | 'popularity'
 
@@ -9,6 +10,29 @@ export const metrics = {
   employers: { name: '10인 이상 사업체', unit: '곳', upper: '많음', lower: '적음' },
   shops: { name: '외식업 점포', unit: '곳', upper: '많음', lower: '적음' },
   popularity: { name: '상권 인기', unit: '점', upper: '높음', lower: '낮음' },
+}
+
+const nationalMetrics = {
+  satisfaction: { ...metrics.satisfaction, unit: '%' },
+  rent: { name: '월세 이하 비율', unit: '%', upper: '높음', lower: '낮음' },
+  employers: metrics.employers,
+  shops: { ...metrics.shops, name: '숙박·음식점업' },
+  popularity: { ...metrics.popularity, name: '외지인 방문', unit: '명' },
+}
+
+export function nationalScale(table: RegionalTable, metric: Metric, limit: number) {
+  const values = new Map<string, number>()
+
+  for (const [id, row] of Object.entries(table)) {
+    const value = metric === 'rent' ? row.rentShares?.[limit] : metric === 'popularity' ? row.visitors : row[metric]
+
+    if (value !== undefined) values.set(id, value)
+  }
+
+  const spec = metric === 'rent' ? { ...nationalMetrics.rent, name: '월세 ' + limit + '만 원 이하 비율' } : nationalMetrics[metric]
+  const reference = metric === 'rent' || metric === 'satisfaction' ? '전국 시도별' : '전국 시군구별'
+
+  return comparison(values, [...values.values()], spec, reference, Object.keys(table).length)
 }
 
 export function areaScale(areas: Record<string, District>, metric: Metric, budget?: number) {
@@ -30,20 +54,25 @@ export function areaScale(areas: Record<string, District>, metric: Metric, budge
   }
 
   const samples = metric === 'satisfaction' ? new Map(districts.map(d => [d.borough, d.satisfaction])) : values
-  const sorted = [...samples.values()].sort((a, b) => a - b)
+  const reference = metric === 'satisfaction' ? '서울 25개 구' : '서울 동별'
+
+  return comparison(values, [...samples.values()], metrics[metric], reference, districts.length, metric === 'rent', budget)
+}
+
+function comparison(values: Map<string, number>, samples: number[], spec: typeof metrics.rent, region: string, total: number, cheaper = false, budget?: number) {
+  const sorted = samples.sort((a, b) => a - b)
   const median = ((sorted[Math.floor((sorted.length - 1) / 2)] ?? 0) + (sorted[Math.floor(sorted.length / 2)] ?? 0)) / 2
-  const custom = metric === 'rent' && budget !== undefined && Number.isInteger(budget) && budget > 0
+  const custom = cheaper && budget !== undefined && Number.isInteger(budget) && budget > 0
   const cutoff = custom ? budget : median
-  const spec = metrics[metric]
-  const format = (n: number) => n.toLocaleString('ko-KR', { maximumFractionDigits: 3 }) + spec.unit
-  const reference = (custom ? '상한 ' : metric === 'satisfaction' ? '서울 25개 구 중앙값 ' : '서울 동별 중앙값 ') + format(cutoff)
+  const format = (n: number, unit = spec.unit) => n.toLocaleString('ko-KR', { maximumFractionDigits: 3 }) + unit
+  const reference = (custom ? '상한 ' : region + ' 중앙값 ') + format(cutoff)
   // 중앙값 양쪽을 세 구간씩 나눈다. 같은 값은 동점으로 두고, 월세 상한은 입력 금액에 고정한다.
   const quantile = (part: number) => sorted[Math.floor(sorted.length * part / 6)] ?? cutoff
   const cuts = custom ? [.75, .9, 1.1, 1.25].map(n => n * cutoff) : [1, 2, 4, 5].map(quantile)
   const positions = new Map<number, number>()
 
   for (const [i, value] of sorted.entries()) {
-    if (metric !== 'rent' || !positions.has(value)) positions.set(value, metric === 'rent' ? i + 1 : sorted.length - i)
+    if (!cheaper || !positions.has(value)) positions.set(value, cheaper ? i + 1 : sorted.length - i)
   }
 
   function level(value: number, lower: boolean) {
@@ -56,9 +85,9 @@ export function areaScale(areas: Record<string, District>, metric: Metric, budge
     const value = values.get(code)
 
     if (value === undefined) return { band: 'unknown', value: '자료 없음', label: '자료 없음', level: -1 } as const
-    const lower = metric === 'rent' ? value <= cutoff : value < cutoff
-    const diff = value - cutoff
-    const difference = diff === 0 ? '동일' : (diff > 0 ? '+' : '−') + format(Math.abs(diff))
+    const lower = cheaper ? value <= cutoff : value < cutoff
+    const diff = Math.round((value - cutoff) * 1000) / 1000
+    const difference = diff === 0 ? '동일' : (diff > 0 ? '+' : '−') + format(Math.abs(diff), spec.unit === '%' ? '%p' : spec.unit)
 
     return {
       band: lower ? 'lower' : 'upper', value: format(value), label: lower ? spec.lower : spec.upper,
@@ -66,5 +95,5 @@ export function areaScale(areas: Record<string, District>, metric: Metric, budge
     } as const
   }
 
-  return { read, reference, spec, cutoff, count: sorted.length, missing: values.size < districts.length }
+  return { read, reference, spec, cutoff, cheaper, count: sorted.length, missing: values.size < total }
 }

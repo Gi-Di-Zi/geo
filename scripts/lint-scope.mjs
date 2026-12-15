@@ -8,6 +8,8 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const files = [
   'scripts/transit-data.ts',
   'scripts/destination-data.ts',
+  'scripts/national-data.ts',
+  'shared/directions/regions.ts',
   'tests/directions/transit.test.ts',
   'shared/directions/network.ts',
   'shared/directions/search.ts',

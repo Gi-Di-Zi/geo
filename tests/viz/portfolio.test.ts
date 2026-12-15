@@ -626,6 +626,13 @@ test('추천 탭은 패널 밖에서 전환하며 도착지 후보와 모임의 
   await page.route('https://vector.openstreetmap.org/**', route => route.fulfill({
     body: Buffer.alloc(0), contentType: 'application/vnd.mapbox-vector-tile', headers: { 'Access-Control-Allow-Origin': '*' },
   }))
+  const requests: string[] = []
+
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+
+    if (/\/(seoul-areas|korea-(housing|business|visits))-v\d+\.json$/.test(path)) requests.push(path)
+  })
   await page.goto(base + '/map')
   await expect(button('경로 찾기')).toBeEnabled()
   await expect(button('장소 찾기')).toHaveCount(0)
@@ -634,7 +641,12 @@ test('추천 탭은 패널 밖에서 전환하며 도착지 후보와 모임의 
   await button('도착지 정하기').click()
   const regional = page.getByRole('region', { name: '지역 비교 지도' })
 
+  await expect(button('지역 비교 켜기')).toBeVisible()
+  await expect(regional).toHaveCount(0)
+  assert.deepEqual(requests, [])
+  await button('지역 비교 켜기').click()
   await expect(regional).toContainText('서울 25개 구 중앙값')
+  assert.deepEqual(requests, ['/seoul-areas-v1.json'])
   await expect(regional.getByRole('img', { name: '주거 만족도 6단계' }).locator('i')).toHaveCount(6)
   await button('월세').click()
   await expect(regional).toContainText('자료 없음')
@@ -645,9 +657,16 @@ test('추천 탭은 패널 밖에서 전환하며 도착지 후보와 모임의 
   await expect(regional.getByRole('img', { name: '월세 6단계' })).toBeVisible()
   await budget.fill('')
   await button('지역 비교 끄기').click()
-  await expect(regional).not.toContainText('중앙값')
+  await expect(regional).toHaveCount(0)
   await button('지역 비교 켜기').click()
+  await button('전국 보기').click()
+  await expect(regional).toContainText('전국 시도별 중앙값')
+  await button('월세').click()
+  await regional.getByRole('combobox', { name: '전국 월세 기준' }).selectOption('30')
+  await expect(regional.getByRole('img', { name: '월세 30만 원 이하 비율 6단계' })).toBeVisible()
+  assert.deepEqual(requests.filter(path => path.includes('korea-')), ['/korea-housing-v1.json'])
   await button('서울 전체').click()
+  await expect(regional).toContainText('서울 동별 중앙값')
   await button('주거 만족도').click()
   await button('검색 패널 펼치기').click()
   await choose('출발', '서울역')
@@ -684,6 +703,8 @@ test('추천 탭은 패널 밖에서 전환하며 도착지 후보와 모임의 
   await button('도착지 추천').click()
   await expect(page.getByRole('alert')).toContainText('월세')
   await button('만남의 장소 찾기').click()
+  await expect(regional).toHaveCount(0)
+  await button('지역 비교 켜기').click()
   await expect(regional).toContainText('외식업 점포')
   await page.setViewportSize({ width: 1280, height: 812 })
   await button('도착지 추천').click()
@@ -701,6 +722,8 @@ test('추천 탭은 패널 밖에서 전환하며 도착지 후보와 모임의 
   await page.setViewportSize({ width: 390, height: 850 })
   await button('상세 닫기').click()
   await button('직장 찾기').click()
+  await expect(regional).toHaveCount(0)
+  await button('지역 비교 켜기').click()
   await expect(regional).toContainText('10인 이상 사업체')
   await expect(candidates).toHaveCount(0)
   const crowd = page.getByRole('combobox', { name: '혼잡 피하기' })
@@ -722,6 +745,8 @@ test('추천 탭은 패널 밖에서 전환하며 도착지 후보와 모임의 
   await expect(page.locator('.results h2')).toContainText(await candidates.nth(1).locator('span').first().evaluate(node => node.firstChild!.textContent!))
   await button('상세 닫기').click()
   await button('모임 장소 정하기').click()
+  await expect(regional).toHaveCount(0)
+  await button('지역 비교 켜기').click()
   await expect(regional).toContainText('상권 인기')
   await expect(page.locator('.origin')).toHaveCount(1)
   await choose('출발지 1', '서울역')
@@ -888,4 +913,57 @@ test('산책 코스는 시간 또는 반환점을 선택하고 도보로 출발�
   await expect(result).toHaveCount(0)
   await expect(button('산책 코스 찾기')).toBeEnabled()
   assert.deepEqual(faults, [])
+})
+
+test('서울 교통 자료가 없어도 부산에서 전국 지표를 따로 켜고 실패한 자료만 다시 받는다', { timeout: 40_000 }, async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 820 },
+    permissions: ['geolocation'], geolocation: { latitude: 35.163, longitude: 129.16 },
+  })
+
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const regional = page.getByRole('region', { name: '지역 비교 지도' })
+  let seoulRequests = 0
+  let businessRequests = 0
+
+  await page.route('**/seoul-transit-*.json', route => route.abort())
+  await page.route('**/seoul-areas-*.json', route => {
+    seoulRequests++
+
+    return route.abort()
+  })
+  await page.route('**/korea-business-*.json', route => ++businessRequests === 1 ? route.abort() : route.continue())
+  await page.route('https://vector.openstreetmap.org/**', route => route.fulfill({
+    body: Buffer.alloc(0), contentType: 'application/vnd.mapbox-vector-tile', headers: { 'Access-Control-Allow-Origin': '*' },
+  }))
+  await page.goto(base + '/map')
+  await expect(button('다시 받기')).toBeVisible()
+  await button('도착지 정하기').click()
+  await button('직장 찾기').click()
+  await button('현재 위치로 이동').click()
+  await expect(page.locator('.canvas .hint')).toHaveText('현재 위치')
+  assert.equal(businessRequests, 0)
+  await button('지역 비교 켜기').click()
+  await expect(button('서울 전체')).toBeDisabled()
+  await button('지역 자료 다시 불러오기').click()
+  await expect(regional).toContainText('부산광역시 해운대구')
+  await expect(regional).toContainText('2,211곳')
+  await expect(regional).toContainText('229개 시군구')
+  assert.equal(businessRequests, 2)
+  await button('만남의 장소 찾기').click()
+  await expect(regional).toHaveCount(0)
+  await button('지역 비교 켜기').click()
+  await expect(regional).toContainText('숙박·음식점업')
+  await expect(regional).toContainText('2,701곳')
+  await button('모임 장소 정하기').click()
+  await expect(regional).toHaveCount(0)
+  await button('지역 비교 켜기').click()
+  await expect(regional).toContainText('외지인 방문')
+  await expect(regional).toContainText('5,692,956명')
+  await expect(regional).toContainText('230개 시군구')
+  assert.equal(seoulRequests, 0)
 })

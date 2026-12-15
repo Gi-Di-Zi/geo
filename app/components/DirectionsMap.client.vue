@@ -20,7 +20,6 @@ import { fromLonLat, toLonLat, transformExtent } from 'ol/proj'
 import { boundingExtent, getCenter, intersects } from 'ol/extent'
 import { coordinates } from '#shared/directions/network'
 import type { Coordinates, District, Place } from '#shared/directions/network'
-import AreaComparison from './AreaComparison.vue'
 import { busColor, railColors } from '#shared/directions/transit'
 import type { Journey } from '#shared/directions/transit'
 import { journeyStyle } from '../utils/journey-style'
@@ -36,6 +35,8 @@ const props = defineProps<{
   districts?: Record<string, District>; comparison?: 'home' | 'employers' | 'shops' | 'popularity'; budget?: number
 }>()
 
+const AreaComparison = defineAsyncComponent(() => import('./AreaComparison.vue'))
+const comparing = ref(false)
 const readyMap = shallowRef<Map>()
 const emit = defineEmits<{ pick: [value: Place]; resetFocus: []; spots: [places: Place[]]; expandMap: [] }>()
 const motion = defineModel<boolean>('motion', { required: true })
@@ -360,6 +361,8 @@ watch(target, element => {
 
 watch(() => [props.loop, props.starts, props.start, props.end, props.place, props.journey, props.focus, props.collapsed, props.drawer], draw, { flush: 'post' })
 
+watch(() => props.comparison, () => { comparing.value = false })
+
 watch(() => props.journey, () => {
   section.value = 'all'
   routePaint.value = []
@@ -397,8 +400,15 @@ onBeforeUnmount(() => {
 <template>
   <section class="canvas" aria-label="경로 지도">
     <div ref="target" class="map" tabindex="0" aria-label="지도를 드래그해 이동하세요. 표시된 장소를 누르면 출발지나 도착지로 지정할 수 있습니다." />
-    <AreaComparison v-if="readyMap && comparison && districts" :key="comparison" :map="readyMap" :areas="districts"
-      :purpose="comparison" :budget="budget" :motion="motion" :inset="leftGap" @overview="stop" @expand="emit('expandMap')" />
+    <template v-if="readyMap && comparison">
+      <AreaComparison v-if="comparing" :key="comparison" :map="readyMap" :areas="districts" :local="inSeoul"
+        :purpose="comparison" :budget="budget" :motion="motion" :inset="leftGap"
+        @close="comparing = false" @overview="stop" @expand="emit('expandMap')" />
+      <button v-else class="compare" aria-label="지역 비교 켜기" aria-pressed="false" @click="comparing = true">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m2 6 8-4 8 4-8 4zM2 10l8 4 8-4M2 14l8 4 8-4"/></svg>
+        지역 비교
+      </button>
+    </template>
     <p v-if="message || unavailable" :key="message" class="hint" role="status">{{ message || '배경지도를 불러올 수 없습니다.' }}</p>
     <div class="tools" role="group" aria-label="지도 도구">
       <button title="확대" aria-label="확대" @click="zoom(1)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg></button>
@@ -438,6 +448,9 @@ onBeforeUnmount(() => {
 <style scoped>
 .canvas { container-type: size; position: relative; min-width: 0; height: 100%; background: var(--stage); }
 .map { position: absolute; inset: 0; cursor: grab; }
+.compare { position: absolute; top: 12px; left: max(10px, var(--left-gap)); display: flex; gap: 6px; align-items: center; min-height: 38px; padding: 0 12px; color: var(--ink); font: 600 .8125rem var(--font); border-radius: 10px; border: 1px solid var(--rule); background: var(--surface); box-shadow: 0 2px 10px #14294530; cursor: pointer; }
+.compare:hover { background: #eef4ff; }
+.compare svg { width: 18px; fill: none; stroke: var(--blue); stroke-width: 1.75; stroke-linejoin: round; }
 .map.over-place { cursor: pointer; }
 .map:active { cursor: grabbing; }
 .map:focus-visible { outline-offset: -3px; }

@@ -3,7 +3,10 @@ import test from 'node:test'
 import Feature from 'ol/Feature.js'
 import { LineString, MultiLineString, MultiPoint } from 'ol/geom.js'
 import { walkStyle, type WalkSection } from '../../app/utils/walk-style.ts'
-import { areaScale } from '../../app/utils/area-comparison.ts'
+import TopoJSON from 'ol/format/TopoJSON.js'
+import { nationalData } from '../../scripts/national-data.ts'
+import { rentLimits } from '../../shared/directions/regions.ts'
+import { areaScale, nationalScale } from '../../app/utils/area-comparison.ts'
 import { conditionDistances, courseSurfaces, grades, routePaint, surface } from '../../app/utils/walk-conditions.ts'
 import { heightAt, terrainSamples } from '../../app/utils/walk-tiles.ts'
 import { Circle } from 'ol/style.js'
@@ -919,4 +922,54 @@ test('검색 취소와 도보 서비스 연결 실패를 구분한다', async t 
   assert.equal(request.mock.callCount(), 0)
   await assert.rejects(walkCourses(a, { minutes: 30 }, 'default', new AbortController().signal), /도보 경로 서비스에 연결/)
   assert.equal(request.mock.callCount(), 2)
+})
+
+test('전국 비교는 해당 시점의 경계에만 연결하고 섬과 시군구별 고유 이름을 보존한다', async () => {
+  for (const [dataset, count] of [['housing', 17], ['business', 229], ['visits', 230]] as const) {
+    const { topology, values } = await nationalData(dataset)
+    const features = new TopoJSON().readFeatures(topology)
+    const ids = features.map(feature => feature.getId())
+
+    assert.equal(features.length, count)
+    assert.equal(new Set(ids).size, count)
+    assert.deepEqual(ids.sort(), Object.keys(values).sort())
+    assert.ok(features.every(f => f.getGeometry()!.getExtent().every(Number.isFinite)))
+    assert.ok(Math.max(...features.map(f => f.getGeometry()!.getExtent()[2]!)) > 131.86)
+    assert.ok(Math.min(...features.map(f => f.getGeometry()!.getExtent()[1]!)) < 33.2)
+  }
+})
+
+test('전국 주거 지표는 시도별 응답률과 보증부 월세 누적 비율로 비교한다', async () => {
+  const { values } = await nationalData('housing')
+  const housing = nationalScale(values, 'satisfaction', 50)
+
+  assert.equal(housing.count, 17)
+  assert.equal(housing.read('서울특별시').value, '90.2%')
+  assert.equal(housing.read('서울특별시 강남구').band, 'unknown')
+  assert.match(housing.read('전북특별자치도').difference!, /%p$/)
+  assert.equal(nationalScale(values, 'rent', 50).read('서울특별시').value, '64.9%')
+  assert.equal(nationalScale(values, 'rent', 30).read('서울특별시').value, '27.2%')
+
+  for (const row of Object.values(values)) {
+    const shares = rentLimits.map(limit => row.rentShares![limit]!)
+
+    assert.ok(shares.every((value, i) => value >= (shares[i - 1] ?? 0) && value <= 100))
+  }
+})
+
+test('전국 사업체와 방문 연인원은 각 조사 시점의 시군구로 순위를 정한다', async () => {
+  const business = (await nationalData('business')).values
+  const visits = (await nationalData('visits')).values
+  const jobs = nationalScale(business, 'employers', 50)
+  const places = nationalScale(business, 'shops', 50)
+  const visitors = nationalScale(visits, 'popularity', 50)
+
+  assert.equal(jobs.count, 229)
+  assert.equal(jobs.read('서울특별시 강남구').value, '11,076곳')
+  assert.equal(places.read('서울특별시 강남구').value, '7,271곳')
+  assert.equal(jobs.read('인천광역시 제물포구').band, 'unknown')
+  assert.equal(visitors.count, 230)
+  assert.equal(visitors.read('인천광역시 제물포구').value, '2,284,583명')
+  assert.equal(visitors.read('서울특별시 강남구').rank, 1)
+  assert.equal(visitors.read('인천광역시 중구').band, 'unknown')
 })

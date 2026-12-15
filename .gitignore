@@ -30,3 +30,6 @@ __pycache__/
 # 고정된 교통 자료에서 빌드 시 생성
 public/seoul-transit-*.json
 public/seoul-areas-*.json
+public/korea-housing-*.json
+public/korea-business-*.json
+public/korea-visits-*.json

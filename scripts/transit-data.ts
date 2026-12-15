@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import ExcelJS from 'exceljs-community'
 import { z } from 'zod'
+import { nationalData } from './national-data.ts'
+import { regions } from '../shared/directions/regions.ts'
 import { activityTable, destinations, quarter } from './destination-data.ts'
 import { metres, networkFile, networkSchema } from '../shared/directions/network.ts'
 import type { Network, Stop, Line } from '../shared/directions/network.ts'
@@ -209,3 +211,7 @@ await writeFile('public/' + networkFile, JSON.stringify(networkSchema.parse(net)
 await writeFile('public/seoul-areas-v1.json', JSON.stringify(boundaries))
 
 console.log('대중교통 정류장 %d개, 방향별 노선 %d개', net.stops.length, net.lines.length)
+
+for (const dataset of ['housing', 'business', 'visits'] as const) {
+  await writeFile('public/' + regions[dataset].file, JSON.stringify(await nationalData(dataset)))
+}

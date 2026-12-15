@@ -2,38 +2,73 @@
 import type OlMap from 'ol/Map'
 import type { Coordinate } from 'ol/coordinate'
 import type { FeatureLike } from 'ol/Feature'
+import MultiPolygon from 'ol/geom/MultiPolygon'
+import TopoJSON from 'ol/format/TopoJSON'
 import GeoJSON from 'ol/format/GeoJSON'
 import VectorLayer from 'ol/layer/Vector'
 import VectorSource from 'ol/source/Vector'
 import { Fill, Stroke, Style, Text } from 'ol/style'
 import { unByKey } from 'ol/Observable'
 import type { District } from '#shared/directions/network'
-import { areaScale, metrics, type Metric } from '../utils/area-comparison'
+import { regions, rentLimits, type RegionalTable } from '#shared/directions/regions'
+import { areaScale, metrics, nationalScale, type Metric } from '../utils/area-comparison'
 
 const props = defineProps<{
   map: OlMap
   purpose: 'home' | 'employers' | 'shops' | 'popularity'
   budget?: number
-  areas: Record<string, District>
+  local: boolean
+  areas?: Record<string, District>
   motion: boolean
   inset: () => number
 }>()
 
-const emit = defineEmits<{ expand: []; overview: [] }>()
+const emit = defineEmits<{ expand: []; overview: []; close: [] }>()
 const home = props.purpose === 'home'
 const metric = ref<Metric>(props.purpose === 'home' ? 'satisfaction' : props.purpose)
-const scale = computed(() => areaScale(props.areas, metric.value, props.budget))
-const enabled = ref(true)
+const dataset = home ? 'housing' : props.purpose === 'popularity' ? 'visits' : 'business'
+const national = ref(!props.local || !props.areas)
+const table = shallowRef<RegionalTable>({})
+const limit = ref(props.budget && rentLimits.includes(props.budget) ? props.budget : 50)
+
+const scale = computed(() => national.value
+  ? nationalScale(table.value, metric.value, limit.value)
+  : areaScale(props.areas ?? {}, metric.value, props.budget))
+
+const unit = computed(() => national.value ? home ? '개 시도' : '개 시군구' : metric.value === 'satisfaction' ? '개 구' : '개 동')
+
+const notes = {
+  housing: '2025 주거환경 만족 응답률',
+  business: '2024 사업체노동실태현황',
+  visits: '2026년 11월 외지인 연인원 추정',
+}
+
 const ready = ref(false)
 const failed = ref(false)
 const code = ref('')
-const current = computed(() => props.areas[code.value])
+const current = computed(() => props.areas?.[code.value])
+const name = computed(() => national.value ? code.value.replace('세종특별자치시 세종시', '세종특별자치시') : current.value ? current.value.borough + ' ' + current.value.name : '')
 const detail = computed(() => scale.value.read(code.value))
-const source = new VectorSource({ attributions: '<a href="https://data.seoul.go.kr/dataList/OA-22160/S/1/datasetView.do" target="_blank" rel="noopener">서울특별시 행정동 경계</a>' })
+const source = new VectorSource()
+const seoulCredit = '<a href="https://data.seoul.go.kr/dataList/OA-22160/S/1/datasetView.do" target="_blank" rel="noopener">서울특별시 행정동 경계</a>'
+const boundaryCredit = '<a href="https://sgis.kostat.go.kr" target="_blank" rel="noopener">통계청 SGIS</a> · <a href="https://github.com/vuski/admdongkor" target="_blank" rel="noopener">vuski 경계 가공</a> <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>'
+
+const credit = {
+  housing: '<a href="https://stat.molit.go.kr/portal/cate/statMetaView.do?hRsId=327&hFormId=5403&hSelectId=5403&sFormId=5403" target="_blank" rel="noopener">국토교통부</a>',
+  business: '<a href="https://kosis.kr/statHtml/statHtml.do?orgId=118&tblId=DT_118N_SAUPM75" target="_blank" rel="noopener">고용노동부</a>',
+  visits: '<a href="https://datalab.visitkorea.or.kr/datalab/portal/bda/getInquiryBySexAndAge.do" target="_blank" rel="noopener">한국관광공사</a>',
+}
+
 const palette = ['#a23019', '#e6682e', '#ffc480', '#80dfbf', '#12a389', '#006259']
-const shades = computed(() => metric.value === 'rent' ? [...palette].reverse() : palette)
+const shades = computed(() => scale.value.cheaper ? [...palette].reverse() : palette)
 
 const context = computed(() => {
+  if (national.value) {
+    const workers = table.value[code.value]?.workers
+
+    return workers ? '전체 종사자 ' + workers.toLocaleString('ko-KR') + '명' : ''
+  }
+
   const area = current.value
 
   if (!area) return ''
@@ -52,15 +87,24 @@ const context = computed(() => {
   return prefix + '주말 추정 결제 ' + area.social.weekends.toLocaleString('ko-KR') + '건'
 })
 
-const styles = new Map<string, Style>()
+const styles = new Map<string, Style[]>()
+
+// 여러 섬이 포함된 지역도 가장 넓은 영역에 이름을 한 번만 쓴다.
+function labelGeometry(feature: FeatureLike) {
+  const geometry = feature.getGeometry()
+
+  if (!(geometry instanceof MultiPolygon)) return
+
+  return geometry.getPolygons().reduce((largest, part) => part.getArea() > largest.getArea() ? part : largest)
+}
 
 function paint(feature: FeatureLike, resolution: number) {
   const id = String(feature.getId())
-  const area = props.areas[id]
+  const area = national.value ? id.split(' ').at(-1) : props.areas?.[id]?.name
 
   if (!area) return
-  const label = resolution < 17
-  const close = resolution < 7
+  const label = resolution < (national.value ? home ? 1600 : 640 : 17)
+  const close = resolution < (national.value ? home ? 500 : 140 : 7)
   const key = id + (close ? 'detail' : label ? 'label' : '')
   const cached = styles.get(key)
 
@@ -69,15 +113,19 @@ function paint(feature: FeatureLike, resolution: number) {
   const color = shades.value[entry.level] ?? '#64748b'
   const difference = close && entry.difference ? ' (' + entry.difference + ')' : ''
 
-  const style = new Style({
+  const style = [new Style({
     fill: new Fill({ color: color + (close ? '50' : label ? '74' : '99') }),
     stroke: new Stroke({ color: color + 'c0', width: 1 }),
-    text: label ? new Text({
-      text: area.name + '\n' + entry.value + difference, font: 'bold 12px "IBM Plex Sans KR", sans-serif',
+  })]
+
+  if (label) style.push(new Style({
+    geometry: labelGeometry(feature),
+    text: new Text({
+      text: area + '\n' + entry.value + difference, font: 'bold 12px "IBM Plex Sans KR", sans-serif',
       fill: new Fill({ color: '#192f42' }), stroke: new Stroke({ color: 'white', width: 4 }), padding: [4, 8, 4, 8],
       overflow: true,
-    }) : undefined,
-  })
+    }),
+  }))
 
   styles.set(key, style)
 
@@ -95,11 +143,11 @@ const outline = new VectorLayer({
   ],
 })
 
-const controller = new AbortController()
+let controller: AbortController | undefined
 const base = useRuntimeConfig().app.baseURL
 
 function inspect(point: Coordinate) {
-  if (!ready.value || !enabled.value) return
+  if (!ready.value) return
   const feature = source.getFeaturesAtCoordinate(point)[0]
   const id = String(feature?.getId() ?? '')
 
@@ -119,7 +167,6 @@ function center() {
 async function overview() {
   if (!ready.value) return
   emit('overview')
-  enabled.value = true
 
   if (matchMedia('(max-width: 800px)').matches) {
     emit('expand')
@@ -127,45 +174,68 @@ async function overview() {
     props.map.updateSize()
   }
 
+  if (!ready.value || controller?.signal.aborted) return
   const view = props.map.getView()
 
+  const inset = props.inset()
+  const wide = national.value && (props.map.getSize()?.[0] ?? 0) - inset > 880
+  const padding = wide ? [64, 58, 48, inset + 162] : [national.value ? 214 : 190, 58, 46, inset + 12]
+
   view.cancelAnimations()
-  view.fit(source.getExtent()!, { padding: [180, 58, 34, props.inset() + 12], duration: props.motion ? 320 : 0 })
+  view.fit(source.getExtent()!, { padding, duration: props.motion ? 320 : 0 })
 }
 
-async function load() {
+async function load(country = national.value, fit = false) {
+  if (ready.value && country === national.value) return overview()
+  controller?.abort()
+  const active = new AbortController()
+
+  controller = active
+  national.value = country
+  ready.value = false
   failed.value = false
+  code.value = ''
+  selected.clear(true)
+  source.clear(true)
+  source.setAttributions(undefined)
+  table.value = {}
 
   try {
-    const response = await fetch(base + 'seoul-areas-v1.json', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]) })
+    const file = country ? regions[dataset].file : 'seoul-areas-v1.json'
+    const response = await fetch(base + file, { signal: AbortSignal.any([active.signal, AbortSignal.timeout(12000)]) })
 
     if (!response.ok) throw new Error('경계 응답 오류')
-    const features = new GeoJSON().readFeatures(await response.json(), { featureProjection: 'EPSG:3857' })
+    const data = await response.json()
 
-    if (controller.signal.aborted) return
+    if (active.signal.aborted) return
+    const options = { featureProjection: 'EPSG:3857' }
 
-    if (new Set(features.map(f => f.getId())).size !== Object.keys(props.areas).length || features.some(f => !props.areas[String(f.getId())])) {
-      throw new Error('행정동 경계 불일치')
+    const features = country
+      ? new TopoJSON().readFeatures(data.topology, options)
+      : new GeoJSON().readFeatures(data, options)
+
+    const areas = country ? data.values : props.areas
+    const expected = country ? regions[dataset].count : Object.keys(areas).length
+
+    if (features.length !== expected || new Set(features.map(f => f.getId())).size !== expected || features.some(f => !areas[String(f.getId())])) {
+      throw new Error('지역 경계 불일치')
     }
 
+    if (country) table.value = data.values
+    source.setAttributions(country ? [credit[dataset], boundaryCredit] : seoulCredit)
     source.addFeatures(features)
     ready.value = true
-    center()
+
+    if (fit) await overview()
+    else center()
   } catch {
-    if (!controller.signal.aborted) failed.value = true
+    if (!active.signal.aborted) failed.value = true
   }
 }
 
 watch(scale, () => {
   styles.clear()
   layer.changed()
-})
-
-watch(enabled, value => {
-  layer.setVisible(value)
-  outline.setVisible(value)
-
-  if (value) center()
 })
 
 const events = [
@@ -185,7 +255,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  controller.abort()
+  controller?.abort()
+  ready.value = false
   unByKey(events)
   props.map.removeLayer(layer)
   props.map.removeLayer(outline)
@@ -197,36 +268,39 @@ onBeforeUnmount(() => {
 <template>
   <section class="area-key" aria-label="지역 비교 지도">
     <div class="row">
-      <template v-if="home">
-        <button v-for="id in (['satisfaction', 'rent'] as const)" :key="id" :aria-pressed="enabled && metric === id" @click="metric = id; enabled = true">{{ metrics[id].name }}</button>
-      </template>
-      <strong v-else>{{ scale.spec.name }}</strong>
-      <button class="overview" :disabled="!ready" @click="overview">서울 전체</button>
-      <button class="toggle" :aria-label="enabled ? '지역 비교 끄기' : '지역 비교 켜기'" :aria-pressed="enabled" @click="enabled = !enabled">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1 10Q10-3 19 10Q10 23 1 10Z"/><circle cx="10" cy="10" r="3"/><path v-if="!enabled" d="M2 2l16 16"/></svg>
+      <button :aria-pressed="!national" :disabled="!areas" @click="load(false, true)">서울 전체</button>
+      <button :aria-pressed="national" @click="load(true, true)">전국 보기</button>
+      <button class="toggle" aria-label="지역 비교 끄기" aria-pressed="true" @click="emit('close')">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1 10Q10-3 19 10Q10 23 1 10Z"/><circle cx="10" cy="10" r="3"/></svg>
       </button>
     </div>
-    <template v-if="enabled">
-      <button v-if="failed" @click="load">행정동 경계 다시 불러오기</button>
-      <span v-else-if="!ready" role="status">지역 자료 불러오는 중…</span>
-      <template v-else>
-        <div class="scale">
-          <span>{{ scale.spec.lower }}</span>
-          <div class="ramp" role="img" :aria-label="scale.spec.name + ' 6단계'">
-            <i v-for="(color, index) in shades" :key="color" :style="{ background: color }"
-              :class="{ active: detail.level === index }" />
-          </div>
-          <span>{{ scale.spec.upper }}</span>
-          <span v-if="scale.missing"><i class="empty" />자료 없음</span>
+    <div v-if="home" class="row">
+      <button v-for="id in (['satisfaction', 'rent'] as const)" :key="id" :aria-pressed="metric === id" @click="metric = id">{{ metrics[id].name }}</button>
+      <select v-if="national && metric === 'rent'" v-model="limit" aria-label="전국 월세 기준">
+        <option v-for="n in rentLimits" :key="n" :value="n">{{ n }}만 원 이하</option>
+      </select>
+    </div>
+    <strong v-else>{{ scale.spec.name }}</strong>
+    <button v-if="failed" @click="load()">지역 자료 다시 불러오기</button>
+    <span v-else-if="!ready" role="status">지역 자료 불러오는 중…</span>
+    <template v-else>
+      <span v-if="national" class="reference">{{ metric === 'rent' ? '2025 보증금 있는 월세 · 아파트 포함' : notes[dataset] }}</span>
+      <div class="scale">
+        <span>{{ national && metric === 'rent' ? '비율 낮음' : scale.spec.lower }}</span>
+        <div class="ramp" role="img" :aria-label="scale.spec.name + ' 6단계'">
+          <i v-for="(color, index) in shades" :key="color" :style="{ background: color }"
+            :class="{ active: detail.level === index }" />
         </div>
-        <span class="reference">{{ scale.reference }} <b v-if="detail.difference">{{ detail.difference }}</b></span>
-        <div class="readout" v-if="current">
-          <strong>{{ current.borough }} {{ current.name }}</strong><b>{{ detail.value }}</b>
-          <span v-if="detail.rank">{{ metric === 'rent' ? '낮은' : '높은' }} 순 {{ detail.rank }}위 / {{ scale.count }}{{ metric === 'satisfaction' ? '개 구' : '개 동' }}</span>
-          <span v-if="context">{{ context }}</span>
-        </div>
-        <div v-else class="readout">서울 지역만 비교해요</div>
-      </template>
+        <span>{{ scale.spec.upper }}</span>
+        <span v-if="scale.missing"><i class="empty" />자료 없음</span>
+      </div>
+      <span class="reference">{{ scale.reference }} <b v-if="detail.difference">{{ detail.difference }}</b></span>
+      <div v-if="name" class="readout">
+        <strong>{{ name }}</strong><b>{{ detail.value }}</b>
+        <span v-if="detail.rank">{{ scale.cheaper ? '낮은' : '높은' }} 순 {{ detail.rank }}위 / {{ scale.count }}{{ unit }}</span>
+        <span v-if="context">{{ context }}</span>
+      </div>
+      <div v-else class="readout">{{ national ? '지역을 누르면 수치와 순위가 보여요' : '서울 밖은 전국 보기로 비교하세요' }}</div>
     </template>
   </section>
 </template>
@@ -234,13 +308,13 @@ onBeforeUnmount(() => {
 <style scoped>
 .area-key { position: absolute; top: 12px; left: max(10px, var(--left-gap)); display: grid; gap: 5px; width: 264px; max-width: calc(100% - max(10px, var(--left-gap)) - 68px); padding: 6px; color: #203956; background: white; border-radius: 12px; box-shadow: 0 2px 10px #14294530; font: 500 .8125rem/1.4 var(--font); font-variant-numeric: tabular-nums; }
 .row, .scale, .scale span, .reference { display: flex; align-items: center; }
-.row { gap: 2px; }
+.row { gap: 2px; flex-wrap: wrap; }
 strong { padding: 0 5px; }
 button { border-radius: 7px; min-height: 32px; padding: 0 7px; font: 600 .8125rem var(--font); cursor: pointer; color: inherit; background: transparent; border: none; }
 button:hover { background: #eef4ff; }
 button[aria-pressed=true]:not(.toggle) { color: white; background: #203956; }
-.overview { margin-left: auto; color: var(--blue); }
-.toggle { display: grid; place-items: center; }
+.row select { padding: 3px 0; background: white; font: inherit; color: inherit; border: 1px solid var(--rule); border-radius: 6px; }
+.toggle { margin-left: auto; display: grid; place-items: center; }
 svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .scale { gap: 7px; margin: 2px 5px; font-weight: 700; font-size: .75rem; }
 .scale span { gap: 5px; }
@@ -269,7 +343,7 @@ i.empty { background: #64748b; width: 10px; flex: none; }
   .row button { min-height: 26px; }
 }
 @container (height < 258px) and (width < 365px) {
-  .row strong { width: 100%; }
+  .row select { font-size: .75rem; }
   .scale span:last-child:has(i.empty) { width: 100%; }
 }
 </style>
