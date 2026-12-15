@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { Place } from '#shared/directions/network'
 import { distanceText } from '#shared/directions/road'
-import { nearbyLandmarks, walkCourses, type Course, type WalkPreference } from '#shared/directions/walk'
+import { distinctWalks, nearbyLandmarks, walkCourses, type Course, type WalkPreference } from '#shared/directions/walk'
+import { walkColors } from '../utils/walk-style'
 
 const props = defineProps<{
   lookup?: (text: string) => Place[]
@@ -26,13 +27,38 @@ const preference = ref<WalkPreference>('default')
 const courses = shallowRef<Course[]>([])
 const chosen = shallowRef<Course>()
 const course = computed(() => chosen.value ?? courses.value[0])
-const turn = computed(() => timed.value ? course.value?.landmark : waypoint.value)
+const turn = computed(() => timed.value ? course.value?.turnaround : waypoint.value)
 const active = computed(() => course.value?.journey)
 const busy = ref(false)
 const error = ref('')
 const summary = ref<HTMLElement>()
 let pending: AbortController | undefined
 let recent: { key: string; until: number; list: Course[] } | undefined
+
+function preview(item: Course) {
+  const { path, turnIndex } = item.journey.legs[0]!
+  const cos = Math.cos(path[0]![1] * Math.PI / 180)
+  const xs = path.map(point => point[0] * cos), ys = path.map(point => -point[1])
+  const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys)
+  const scale = Math.min(58 / (right - left), 30 / (bottom - top))
+
+  const points = path.map((_, i) => [
+    (34 + (xs[i]! - (left + right) / 2) * scale).toFixed(1),
+    (20 + (ys[i]! - (top + bottom) / 2) * scale).toFixed(1),
+  ])
+
+  const index = turnIndex!
+  const angle = Math.atan2(ys[0]! - ys[index]!, xs[index]! - xs[0]!)
+  const direction = ['동', '북동', '북', '북서', '서', '남서', '남', '남동'][(Math.round(angle * 4 / Math.PI) + 8) % 8]
+
+  return {
+    item, name: item.landmark?.name ?? direction + '쪽',
+    out: points.slice(0, index + 1).join(' '), back: points.slice(index).join(' '),
+    start: points[0]!, turn: points[index]!,
+  }
+}
+
+const previews = computed(() => courses.value.map(preview))
 
 function cancel() {
   pending?.abort()
@@ -110,9 +136,14 @@ async function search() {
     if (signal.aborted) return
     const first = !courses.value.length
 
-    courses.value = list
+    // 늦게 도착한 후보가 있어도 사용자가 고른 코스와 버튼 위치는 유지한다.
+    if (chosen.value) {
+      const index = courses.value.indexOf(chosen.value)
+      const others = distinctWalks([chosen.value, ...list]).slice(1)
 
-    if (chosen.value && !list.includes(chosen.value)) chosen.value = undefined
+      others.splice(index, 0, chosen.value)
+      courses.value = others
+    } else courses.value = list
 
     if (first) nextTick(() => {
       if (signal.aborted) return
@@ -178,18 +209,26 @@ defineExpose({ assign, start, turn, active })
     <button v-else class="search" @click="search">산책 코스 찾기</button>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <section v-if="course" ref="summary" class="results" aria-label="산책 코스 결과" tabindex="-1">
+      <header><strong>코스 후보 {{ courses.length }}개</strong><span>선택하면 지도에 표시돼요</span></header>
       <div class="options" role="group" aria-label="코스 선택">
-        <button v-for="(item, i) in courses" :key="item.landmark?.name ?? i" :aria-pressed="course === item" @click="chosen = item">
-          <strong>{{ Math.round(item.seconds / 60) }}분</strong>
-          {{ distanceText(item.distance) }}
-          <span v-if="item.landmark" :title="item.landmark.name">{{ item.landmark.name }}</span>
+        <button v-for="(shape, i) in previews" :key="i" :aria-pressed="course === shape.item" @click="chosen = shape.item">
+          <span class="number">{{ i + 1 }}코스</span>
+          <svg viewBox="0 0 68 40" aria-hidden="true">
+            <polyline :points="shape.out" :stroke="walkColors.out" />
+            <polyline :points="shape.back" :stroke="walkColors.back" stroke-dasharray="4 3" />
+            <circle :cx="shape.start[0]" :cy="shape.start[1]" r="3.5" :fill="walkColors.out" />
+            <circle :cx="shape.turn[0]" :cy="shape.turn[1]" r="3.5" fill="#ba3023" />
+          </svg>
+          <strong>{{ Math.round(shape.item.seconds / 60) }}분</strong>
+          {{ distanceText(shape.item.distance) }}
+          <span v-if="timed" :title="shape.name">{{ shape.name }}</span>
         </button>
       </div>
       <h3>{{ course.loop ? '순환 코스' : course.overlap > .9 ? '같은 길 왕복' : '일부 왕복' }}
         <span>도보 기준<template v-if="course.climb !== undefined"> · 누적 상승 {{ course.climb }}m</template></span>
       </h3>
       <p v-if="course.landmark" class="landmark"><strong>{{ course.landmark.name }}</strong> · {{ course.landmark.detail }}</p>
-      <p class="stops"><template v-if="turn">{{ start?.name }} → {{ turn.name }} → {{ start?.name }} 복귀</template><template v-else>{{ start?.name }} 출발 · {{ minutes }}분 목표</template></p>
+      <p class="stops"><template v-if="!timed || course.landmark">{{ start?.name }} → {{ turn?.name }} → {{ start?.name }} 복귀</template><template v-else>{{ start?.name }} 출발 · {{ minutes }}분 목표 · {{ previews[courses.indexOf(course)]?.name }} 반환점</template></p>
       <p v-if="course.offset > 15 || course.turnOffset > 15" class="hint">
         <span v-if="course.offset > 15">출발지에서 {{ course.offset }}m 떨어진 길에서 시작해요. </span>
         <span v-if="course.turnOffset > 15">반환점에서 {{ course.turnOffset }}m 떨어진 길을 지나가요.</span>
@@ -199,8 +238,9 @@ defineExpose({ assign, start, turn, active })
       <details :key="courses.indexOf(course)">
         <summary>코스 선정 기준</summary>
         <p>예상 시간은 보행 속도와 신호 대기에 따라 달라져요. {{ timed ? '목표 시간의 ±20% 안에서 같은 길을 덜 지나는 경로를 비교해요.' : '반환점까지 걸어간 뒤 출발지로 돌아오는 전체 시간이에요.' }}</p>
+        <p v-if="timed && !course.landmark">출발지에서 가장 멀리 떨어진 코스 지점을 반환점으로 표시해요.</p>
         <p v-if="course.surface">전체 거리의 {{ course.surface.unknown }}%는 노면 정보가 없어요. 포장 보행로는 지도에 포장 재질이 기록된 보행로가 전체 거리에서 차지하는 비율이에요. 실제 관리 상태는 다를 수 있어요.</p>
-        <p v-if="turn || !course.loop">이 코스에서 같은 길을 다시 걷는 왕복 구간은 전체 거리의 약 {{ Math.round(course.overlap * 100) }}%예요.</p>
+        <p>이 코스에서 같은 길을 다시 걷는 왕복 구간은 전체 거리의 약 {{ Math.round(course.overlap * 100) }}%예요.</p>
         <p v-if="course.landmark">출발지 주변 지도에 이름이 있는 문화 시설, 공원, 쉼터와 카페 중에서 골랐어요. 운영 시간과 이용 조건은 방문 전에 확인해 주세요.</p>
         <p>러닝·조깅은 보행로 비율과 계단 거리, 거리 대비 오르막을 비교해요.</p>
       </details>
@@ -240,11 +280,16 @@ p { margin: 0; overflow-wrap: anywhere; }
 .error { color: #a92a1f; }
 .results { display: grid; gap: 8px; margin-top: 4px; padding: 12px 0 3px; border-top: 1px solid var(--rule); animation: arrive .22s var(--ease); }
 .results:focus { outline: none; }
-.options { gap: 6px; }
-.options button { min-width: 0; font-size: .8125rem; padding: 5px 3px; border: 1px solid var(--rule); }
-.options button[aria-pressed=true] { border-color: var(--blue); }
+.results header { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.results header span { color: #52647a; font-size: .75rem; }
+.options { gap: 6px; grid-auto-columns: minmax(0, 1fr); }
+.options button { min-width: 0; font-size: .8125rem; padding: 6px 3px; border: 1px solid var(--rule); }
+.options button[aria-pressed=true] { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+.options svg { display: block; margin: 3px auto; width: 68px; height: 40px; stroke: none; stroke-width: 2.4; }
+.options circle { stroke: white; stroke-width: 1.2; }
 .options strong { display: block; font-size: 1.0625rem; }
-.options span { display: block; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.options span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.options .number { font-weight: 700; }
 .landmark { color: #9f3127; }
 h3 { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; margin: 4px 0 0; font-size: .9375rem; }
 h3 span { font-size: .8125rem; font-weight: 500; color: #52647a; }

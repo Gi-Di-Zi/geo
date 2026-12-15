@@ -797,11 +797,22 @@ test('산책 코스는 시간 또는 반환점을 선택하고 도보로 출발�
   const choices = result.getByRole('button')
 
   await expect(choices).toHaveCount(3)
+  await expect(result).toContainText('코스 후보 3개')
+  await expect(result).toContainText('쪽 반환점')
+  await expect(choices.locator('svg')).toHaveCount(3)
+  const directions = page.getByRole('group', { name: '산책 방향' })
+
+  await directions.getByText('가는 길').click()
+  await expect(button('가는 길')).toHaveAttribute('aria-pressed', 'true')
+  await directions.getByText('오는 길').click()
+  await expect(button('오는 길')).toHaveAttribute('aria-pressed', 'true')
   await choices.nth(1).click()
+  await expect(directions.getByText('전체')).toHaveAttribute('aria-pressed', 'true')
   await expect(choices.nth(1)).toHaveAttribute('aria-pressed', 'true')
   await result.getByText('코스 선정 기준').click()
   await expect(result).toContainText('20%는 노면 정보')
   await button('반환점으로').click()
+  await expect(directions).toHaveCount(0)
   await expect(result).toHaveCount(0)
   await expect(time).toHaveCount(0)
   await expect(button('흥미로운 반환점')).toHaveCount(0)
@@ -813,6 +824,7 @@ test('산책 코스는 시간 또는 반환점을 선택하고 도보로 출발�
   await expect(turn).toHaveValue('서울역')
   await button('산책 코스 찾기').click()
   await expect(result).toContainText('서울역', { timeout: 9000 })
+  await expect(directions).toBeVisible()
   assert.ok(requests.some(p => p.get('lonlats')?.split('|').length === 3))
 
   for (const params of requests) {

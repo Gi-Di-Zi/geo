@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import Feature from 'ol/Feature.js'
-import { LineString, MultiPoint } from 'ol/geom.js'
+import { LineString, MultiLineString, MultiPoint } from 'ol/geom.js'
+import { walkStyle, type WalkSection } from '../../app/utils/walk-style.ts'
 import { Circle } from 'ol/style.js'
 import { badge } from '../../app/utils/map-symbols.ts'
 import View from 'ol/View.js'
@@ -576,6 +577,8 @@ test('시간을 지정한 코스는 닫힌 도보 순환 경로이며 반환점 
   const leg = course.journey.legs[0]!
 
   assert.equal(leg.mode, 'walk')
+  assert.equal(leg.turnIndex, 2)
+  assert.deepEqual(course.turnaround, { name: '반환점', point: corner })
   assert.deepEqual(leg.from, leg.to)
   assert.deepEqual(leg.path[0], leg.path.at(-1))
   assert.equal(walkCandidate(a, target, { ...walkTrack, path: block.slice(0, -1) }), undefined)
@@ -613,6 +616,61 @@ test('진입로만 되짚는 순환 구간은 대안으로 남기고 왕복과 �
   assert.deepEqual(rankWalks([part, loop], target, 'default'), [loop, part])
   assert.equal(walkCandidate(a, target, { ...walkTrack, path: [a.point, entry, [127.0141, 37.55], [127.014, 37.5501], entry, a.point] }), undefined)
   assert.equal(walkCandidate(a, target, { ...walkTrack, path: [a.point, entry, [127.02, 37.55], a.point] }), undefined)
+})
+
+test('역방향과 중간점만 다른 길은 한 번만 표시하고 다른 코스는 세 개까지 비교한다', () => {
+  const target = { minutes: 30 }
+  const course = (path: Coordinates[]) => walkCandidate(a, target, { ...walkTrack, path })!
+  const first = course(block)
+  const reverse = course(block.toReversed())
+  const same = course([a.point, [127.003, 37.55001], ...block.slice(1)])
+  const second = course([a.point, [127, 37.544], [127.006, 37.544], block[1]!, a.point])
+  const third = course([a.point, [126.994, 37.55], [126.994, 37.556], block[3]!, a.point])
+  const fourth = course([a.point, [126.994, 37.55], [126.994, 37.544], [127, 37.544], a.point])
+
+  assert.deepEqual(rankWalks([first, reverse, same, second, third, fourth], target, 'default'), [first, second, third])
+  const turn = { name: '쉼터', point: block[1]! }
+
+  for (const result of [walkCandidate(a, { turn }, walkTrack), walkCandidate(a, target, walkTrack, turn)]) {
+    assert.equal(result?.journey.legs[0]?.turnIndex, 1)
+    assert.equal(result?.turnaround, turn)
+  }
+})
+
+test('왕복 구간은 확대해도 일정 간격으로 나누고 화살표와 방향 필터는 실제 진행 순서를 따른다', () => {
+  const path = new LineString([[0, 0], [200, 0], [0, 0]])
+  const feature = new Feature(path)
+  let section: WalkSection = 'all'
+  const style = walkStyle(path, 1, () => section)
+
+  for (const resolution of [1, 2]) {
+    const styles = style(feature, resolution)
+
+    assert.ok(Array.isArray(styles))
+
+    for (const [index, direction] of [[0, 1], [4, -1]] as const) {
+      const line = styles[index + 1]!.getGeometry()
+      const heads = styles[index + 2]!.getGeometry()
+
+      assert.ok(line instanceof LineString && heads instanceof MultiLineString)
+      assert.equal(line.getFirstCoordinate()[1]! / resolution, -4.5 * direction)
+      const [wing, tip] = heads.getCoordinates()[0]!
+
+      assert.equal(Math.sign(tip![0]! - wing![0]!), direction)
+    }
+  }
+
+  for (const key of ['out', 'back'] as const) {
+    section = key
+    const styles = style(feature, 2)
+
+    assert.ok(Array.isArray(styles))
+    assert.equal(styles.length, 4)
+    const line = styles[1]!.getGeometry()
+
+    assert.ok(line instanceof LineString)
+    assert.deepEqual(line.getCoordinates(), key === 'out' ? [[0, 0], [200, 0]] : [[200, 0], [0, 0]])
+  }
 })
 
 test('기본 탐색이 전부 같은 길 왕복일 때 새 방향을 시도하고 코스를 찾으면 멈춘다', async t => {

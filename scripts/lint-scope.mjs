@@ -22,6 +22,7 @@ const files = [
   'app/components/SiteCredits.vue',
   'app/components/DirectionsMap.client.vue',
   'app/utils/journey-style.ts',
+  'app/utils/walk-style.ts',
   'app/utils/map-symbols.ts',
   'app/utils/map-zoom.ts',
   'app/utils/directions-base.ts',

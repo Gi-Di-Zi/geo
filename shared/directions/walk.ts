@@ -79,28 +79,75 @@ export function walkCandidate(start: Place, target: WalkTarget, track: Track, la
 
   if (messages.some(row => /(?:^| )(?:foot=(?:no|private)|highway=motorway)(?: |$)/.test(row[tags] ?? ''))) return
   const { overlap, loop, partial } = loopMetrics(path)
-  let turnOffset = 0
 
   if ('minutes' in target && !loop && !partial) return
   const turn = 'turn' in target ? target.turn : landmark
+  let turnIndex = 0, best = Infinity
 
-  if (turn) {
-    turnOffset = path.reduce((min, point) => Math.min(min, metres(turn.point, point)), Infinity)
+  // 지정 장소가 없으면 출발지에서 가장 멀리 나간 보행로 지점을 반환점으로 삼는다.
+  for (let i = 1; i < path.length - 1; i++) {
+    const point = path[i]!
+    const score = turn ? metres(turn.point, point) : -metres(first, point)
 
-    if (turnOffset > Math.min(75, metres(start.point, turn.point) / 4)) return
+    if (score < best) {
+      best = score
+      turnIndex = i
+    }
   }
 
+  if (!turnIndex || (turn && best > Math.min(75, metres(start.point, turn.point) / 4))) return
+  const turnOffset = turn ? best : 0
+  const turnaround = turn ?? { point: path[turnIndex]!, name: '반환점' }
   const surface = walkSurfaces(messages, distance)
 
   const journey: Journey = {
     seconds,
-    legs: [{ mode: 'walk', label: '산책', from: start, to: start, seconds, distance, path, via, climb, wait: 0 }],
+    legs: [{ mode: 'walk', label: '산책', from: start, to: start, seconds, distance, path, turnIndex, via, climb, wait: 0 }],
   }
 
-  return { journey, landmark, seconds, distance, climb, surface, offset, turnOffset, overlap, loop }
+  return { journey, turnaround, landmark, seconds, distance, climb, surface, offset, turnOffset, overlap, loop }
 }
 
 export type Course = NonNullable<ReturnType<typeof walkCandidate>>
+
+// 두 서비스가 같은 길의 꼭짓점을 서로 다르게 생략할 수 있어 보행 거리 간격으로 비교한다.
+function samplePath(course: Course) {
+  const path = course.journey.legs[0]!.path
+  const lengths = [0]
+
+  for (let i = 1; i < path.length; i++) lengths.push(lengths[i - 1]! + metres(path[i - 1]!, path[i]!))
+  const step = lengths.at(-1)! / 24
+  let i = 1
+
+  return Array.from({ length: 24 }, (_, index): Coordinates => {
+    const position = (index + .5) * step
+
+    while (lengths[i]! < position) i++
+    const fraction = (position - lengths[i - 1]!) / Math.max(1, lengths[i]! - lengths[i - 1]!)
+    const a = path[i - 1]!, b = path[i]!
+
+    return [a[0] + fraction * (b[0] - a[0]), a[1] + fraction * (b[1] - a[1])]
+  })
+}
+
+export function distinctWalks(sorted: Course[]) {
+  const choices: Course[] = []
+  const samples: Coordinates[][] = []
+
+  for (const course of sorted) {
+    if (course.landmark && choices.some(item => item.landmark?.name === course.landmark?.name)) continue
+    const points = samplePath(course)
+    const same = (other: Coordinates[]) => points.filter((point, i) => metres(point, other[i]!) <= 20).length >= 21
+
+    if (samples.some(other => same(other) || same(other.toReversed()))) continue
+    samples.push(points)
+    choices.push(course)
+
+    if (choices.length === 3) break
+  }
+
+  return choices
+}
 
 export function rankWalks(courses: Course[], target: WalkTarget, preference: WalkPreference) {
   const shortest = courses.reduce((min, c) => Math.min(c.distance, min), Infinity)
@@ -119,7 +166,7 @@ export function rankWalks(courses: Course[], target: WalkTarget, preference: Wal
     return base + stairs + (c.climb === undefined ? .25 : Math.min(.5, c.climb / c.distance * 10)) - (c.surface?.foot ?? 0) / 300
   }
 
-  return courses.filter(c => error(c) <= (timed ? .2 : .65)).sort((a, b) => {
+  const sorted = courses.filter(c => error(c) <= (timed ? .2 : .65)).sort((a, b) => {
     if (a.loop !== b.loop) return a.loop ? -1 : 1
 
     if (!timed && (a.overlap > .9) !== (b.overlap > .9)) return a.overlap > .9 ? 1 : -1
@@ -127,10 +174,14 @@ export function rankWalks(courses: Course[], target: WalkTarget, preference: Wal
     if ((preference === 'paved' || preference === 'jog') && Boolean(a.surface) !== Boolean(b.surface)) return a.surface ? -1 : 1
 
     return score(a) - score(b)
-  }).filter((c, i, list) => !c.landmark || list.findIndex(item => item.landmark?.name === c.landmark?.name) === i).slice(0, 3)
+  })
+
+  return distinctWalks(sorted)
 }
 
-function waypoints(start: Coordinates, target: WalkTarget, attempt: number | 'west' | 'east', size: number): Coordinates[] {
+type Direction = number | 'west' | 'east' | 'south' | 'southeast' | 'north'
+
+function waypoints(start: Coordinates, target: WalkTarget, attempt: Direction, size: number): Coordinates[] {
   if ('turn' in target) {
     const turn = target.turn.point
 
@@ -145,7 +196,7 @@ function waypoints(start: Coordinates, target: WalkTarget, attempt: number | 'we
       start[1] + dy * progress + dx * side * cos,
     ]
 
-    if (attempt === 1) return [start, turn, bend(.5, .32), start]
+    if (attempt === 1 || attempt === 3) return [start, turn, bend(.5, attempt === 1 ? .32 : -.32), start]
 
     return [start, bend(.26, .23), bend(.74, .23), turn, bend(.74, -.23), bend(.26, -.23), start]
   }
@@ -163,6 +214,13 @@ function waypoints(start: Coordinates, target: WalkTarget, attempt: number | 'we
     return [start, [lon, start[1] + dy], [lon, start[1] - dy], start]
   }
 
+  if (attempt === 'south' || attempt === 'north') {
+    const lat = start[1] + y * (attempt === 'south' ? -1.45 : 1.45)
+
+    return [start, [start[0] - .55 * x, lat], [start[0] + .55 * x, lat], start]
+  }
+
+  if (attempt === 'southeast') return [start, [start[0] + .45 * x, start[1] - 1.6 * y], [start[0] - .2 * x, start[1] - .9 * y], start]
   const angle = attempt * Math.PI * 2 / 3
   const cos = Math.cos(angle), sin = Math.sin(angle)
 
@@ -201,15 +259,13 @@ export function nearbyLandmarks(start: Place, minutes: number, places: Place[]) 
   return [...distinct, ...more].slice(0, 3)
 }
 
-type Direction = number | 'west' | 'east' | 'adjust'
-
-function searchOrder(fast: boolean, timed: boolean, landmarks?: Place[]): Direction[] {
+function searchOrder(fast: boolean, timed: boolean, landmarks?: Place[]): (Direction | 'adjust')[] {
   if (landmarks) return landmarks.map(() => fast ? 1 : 2)
 
-  if (!timed) return fast ? [1, 2, 0] : [0, 1, 2]
+  if (!timed) return fast ? [1, 3, 2, 0] : [0, 1, 2]
 
   // 한 서비스는 한쪽에 모은 경유점부터, 다른 서비스는 넓은 순환 경로부터 비교한다.
-  return fast ? ['west', 'east', 0, 1, 'adjust'] : [0, 1, 2, 'adjust', 'west', 'east']
+  return fast ? ['west', 'south', 'southeast', 'east', 'north', 0, 1, 'adjust'] : [0, 1, 2, 'adjust', 'west', 'east']
 }
 
 type WalkOptions = {
@@ -236,7 +292,6 @@ export async function walkCourses(start: Place, target: WalkTarget, preference: 
   if (landmarks && !landmarks.length) throw new Error('이 시간에 들를 만한 장소를 주변 지도에서 찾지 못했어요. 시간을 바꾸거나 반환점을 직접 선택해 주세요.')
 
   const courses: Course[] = []
-  const seen = new Set<string>()
   const stop = new AbortController()
   const limit = AbortSignal.timeout(12000)
   const search = AbortSignal.any([signal, limit, stop.signal])
@@ -248,14 +303,10 @@ export async function walkCourses(start: Place, target: WalkTarget, preference: 
     const course = walkCandidate(start, target, track, landmark)
 
     if (!course) return
-    const key = JSON.stringify(track.path)
-
-    if (seen.has(key)) return
-    seen.add(key)
     courses.push(course)
     const next = rankWalks(courses, target, preference)
 
-    if (next.length && next.some((item, index) => ranked[index] !== item)) {
+    if (next.length && (ranked.length !== next.length || next.some((item, index) => ranked[index] !== item))) {
       ranked = next
       options.onResults?.(ranked)
       finish ??= setTimeout(() => stop.abort(), 4000)
@@ -279,7 +330,7 @@ export async function walkCourses(start: Place, target: WalkTarget, preference: 
       const direction = attempt === 'adjust' ? retry : attempt
 
       if (direction === undefined || (attempt === 'adjust' && closest < .08)) continue
-      const side = direction === 'west' || direction === 'east'
+      const side = !Number.isInteger(direction)
 
       if (search.aborted || (!fast && side && ranked.length)) break
       const landmark = landmarks?.[(index + (fast ? 0 : 1)) % landmarks.length]
@@ -310,7 +361,7 @@ export async function walkCourses(start: Place, target: WalkTarget, preference: 
 
       if (diff < closest) {
         closest = diff
-        retry = direction
+        retry = Number(direction)
         size *= Math.max(.6, Math.min(1.5, goal / course.seconds))
       }
     }

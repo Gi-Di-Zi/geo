@@ -12,6 +12,7 @@ export type Leg = {
   seconds: number
   distance: number
   path: Coordinates[]
+  turnIndex?: number
   via: string[]
   wait: number
   climb?: number
