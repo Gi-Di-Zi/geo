@@ -16,6 +16,7 @@ const files = [
   'shared/directions/road.ts',
   'shared/directions/active.ts',
   'shared/directions/walk.ts',
+  'shared/directions/walk-router.ts',
   'app/pages/map.vue',
   'app/layouts/default.vue',
   'app/components/SiteCredits.vue',

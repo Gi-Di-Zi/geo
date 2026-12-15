@@ -11,7 +11,8 @@ import { networkSchema } from '../../shared/directions/network.ts'
 import type { Coordinates, Network, Stop } from '../../shared/directions/network.ts'
 import { stationIndex } from '../../shared/directions/search.ts'
 import { railColors, transitPlanner } from '../../shared/directions/transit.ts'
-import { rankWalks, walkCandidate, walkCourses, walkSurfaces } from '../../shared/directions/walk.ts'
+import { footTrack } from '../../shared/directions/walk-router.ts'
+import { nearbyLandmarks, rankWalks, walkCandidate, walkCourses, walkSurfaces } from '../../shared/directions/walk.ts'
 import { activeDirections } from '../../shared/directions/active.ts'
 import { roadDirections } from '../../shared/directions/road.ts'
 import { addressQuery, locateAddress, searchAddresses } from '../../shared/directions/addresses.ts'
@@ -618,6 +619,7 @@ test('기본 탐색이 전부 같은 길 왕복일 때 새 방향을 시도하�
   const queries = new Set<string>()
 
   t.mock.method(globalThis, 'fetch', async url => {
+    if (new URL(String(url)).hostname === 'routing.openstreetmap.de') return new Response('', { status: 503 })
     const points = new URL(String(url)).searchParams.get('lonlats')!
 
     assert.ok(!queries.has(points))
@@ -637,10 +639,11 @@ test('기본 탐색이 전부 같은 길 왕복일 때 새 방향을 시도하�
 })
 
 test('산책 코스는 출발점을 끝에 다시 넣고 보행 프로필만 쓰며 중복 경로를 제거한다', async t => {
-  const request = t.mock.method(globalThis, 'fetch', async () => Response.json({ features: [{
-    geometry: { type: 'LineString', coordinates: block.map(point => [...point, 0]) },
-    properties: { messages: walkTags, 'total-time': '1800', 'track-length': '2400', 'filtered ascend': '9' },
-  }] }))
+  const request = t.mock.method(globalThis, 'fetch', async (url: URL) => url.hostname === 'routing.openstreetmap.de'
+    ? new Response('', { status: 503 }) : Response.json({ features: [{
+      geometry: { type: 'LineString', coordinates: block.map(point => [...point, 0]) },
+      properties: { messages: walkTags, 'total-time': '1800', 'track-length': '2400', 'filtered ascend': '9' },
+    }] }))
 
   const signal = new AbortController().signal
 
@@ -650,9 +653,12 @@ test('산책 코스는 출발점을 끝에 다시 넣고 보행 프로필만 쓰
   const list = await walkCourses(a, { minutes: 30 }, 'jog', signal)
 
   assert.equal(list.length, 1)
-  assert.equal(request.mock.callCount(), 3)
+  const detailed = request.mock.calls.filter(call => call.arguments[0].hostname === 'brouter.de')
 
-  for (const call of request.mock.calls) {
+  assert.equal(detailed.length, 3)
+  assert.equal(request.mock.callCount(), 4)
+
+  for (const call of detailed) {
     const params = new URL(String(call.arguments[0])).searchParams
     const points = params.get('lonlats')!.split('|')
 
@@ -661,4 +667,88 @@ test('산책 코스는 출발점을 끝에 다시 넣고 보행 프로필만 쓰
     assert.equal(points.length, 5)
     assert.equal(points[0], points.at(-1))
   }
+})
+
+test('흥미로운 반환점은 주변의 서로 다른 장소를 고르고 실제 방문과 시간, 순환 여부를 모두 확인한다', () => {
+  const library = { name: '도서관', point: corner, detail: '도서관' }
+  const park = { name: '공원', point: block[1]!, detail: '공원' }
+  const far = { name: '다른 공원', point: c.point, detail: '공원' }
+  const target = { minutes: 30 }
+  const course = walkCandidate(a, target, walkTrack, library)!
+
+  assert.deepEqual(nearbyLandmarks(a, 30, [far, a, park, park, library]), [library, park])
+  assert.equal(course.landmark, library)
+  assert.equal(walkCandidate(a, target, walkTrack, far), undefined)
+  assert.equal(walkCandidate(a, target, { ...walkTrack, path: [a.point, corner, a.point] }, library), undefined)
+  assert.deepEqual(rankWalks([course, { ...course, seconds: 1650 }], target, 'interest'), [course])
+  assert.deepEqual(rankWalks([{ ...course, seconds: 2500 }], target, 'interest'), [])
+})
+
+function footResponse(mode: string) {
+  const steps = [{ mode, distance: 120, maneuver: { type: 'depart' } }]
+
+  return Response.json({
+    code: 'Ok',
+    routes: [{
+      distance: 2130, duration: 1729.8, geometry: { type: 'LineString', coordinates: block },
+      legs: [{ steps }, { steps }, { steps }],
+    }],
+  })
+}
+
+test('보조 도보 서비스의 비보행 구간과 누락된 경유 구간을 거절한다', async t => {
+  const signal = new AbortController().signal
+  const request = t.mock.method(globalThis, 'fetch', async () => footResponse('driving'))
+
+  await assert.rejects(footTrack(block, signal), /경로 정보/)
+  request.mock.mockImplementation(async () => footResponse('walking'))
+  await assert.rejects(footTrack(block, signal), /경유지/)
+})
+
+test('다른 서비스가 늦어도 반환점이 검증된 첫 도보 경로를 먼저 내보내고 실패 뒤에도 보존한다', async t => {
+  const started = Promise.withResolvers<void>()
+  const shownFirst = Promise.withResolvers<void>()
+  const signal = new AbortController().signal
+  const library = { name: '도서관', point: corner, detail: '도서관' }
+  const shown: number[] = []
+
+  const request = t.mock.method(globalThis, 'fetch', async (url: URL) => {
+    if (url.hostname === 'brouter.de') {
+      started.resolve()
+      await shownFirst.promise
+      throw new DOMException('timeout', 'TimeoutError')
+    }
+
+    await started.promise
+    assert.equal(url.hostname, 'routing.openstreetmap.de')
+    assert.match(url.pathname, /routed-foot\/route\/v1\/foot\/127\.000000,37\.550000;127\.006000,37\.556000;.*;127\.000000,37\.550000$/)
+
+    return footResponse('walking')
+  })
+
+  await assert.rejects(walkCourses(a, { minutes: 30 }, 'interest', signal), /주변 지도/)
+  assert.equal(request.mock.callCount(), 0)
+
+  const courses = await walkCourses(a, { minutes: 30 }, 'interest', signal, {
+    places: [library],
+    onResults(list) {
+      shown.push(list[0]!.seconds)
+      shownFirst.resolve()
+    },
+  })
+
+  assert.deepEqual(shown, [1730])
+  assert.equal(courses.length, 1)
+  assert.equal(courses[0]?.landmark, library)
+  assert.equal(courses[0]?.surface, undefined)
+  assert.equal(courses[0]?.climb, undefined)
+})
+
+test('검색 취소와 도보 서비스 연결 실패를 구분한다', async t => {
+  const request = t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('offline') })
+
+  await assert.rejects(walkCourses(a, { minutes: 30 }, 'default', AbortSignal.abort()), { name: 'AbortError' })
+  assert.equal(request.mock.callCount(), 0)
+  await assert.rejects(walkCourses(a, { minutes: 30 }, 'default', new AbortController().signal), /도보 경로 서비스에 연결/)
+  assert.equal(request.mock.callCount(), 2)
 })

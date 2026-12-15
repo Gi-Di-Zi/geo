@@ -55,6 +55,7 @@ const hasOptions = computed(() => {
 const tab = ref<Tab>('route')
 const finder = ref<InstanceType<typeof TripFinder>>()
 const walker = ref<InstanceType<typeof WalkPlanner>>()
+const walkSpots = shallowRef<Place[]>([])
 const walking = computed(() => tab.value === 'walk')
 const routing = computed(() => tab.value === 'route')
 const start = ref<Place>(), end = ref<Place>(), place = ref<Place>()
@@ -296,7 +297,7 @@ async function search() {
               <ArrivalBoard v-if="place.board && !collapsed" :board="place.board" />
             </section>
             <KeepAlive>
-              <WalkPlanner v-if="walking" ref="walker" :lookup="lookup" :locating="locating" :motion="motion"
+              <WalkPlanner v-if="walking" :spots="walkSpots" ref="walker" :lookup="lookup" :locating="locating" :motion="motion"
                 @locate="locate" @reset="locating = undefined; error = ''; place = undefined" />
               <TripFinder v-else-if="!routing" :motion="motion" ref="finder" :key="tab" :picking="Boolean(place)" :collapsed="collapsed" :meeting="tab === 'meeting'" :lookup="lookup" :plan="plan"
                 :locating="locating" @locate="locate" @reset="locating = undefined; error = ''; place = undefined" />
@@ -355,7 +356,7 @@ async function search() {
         </Transition>
       </div>
       <div class="map-box">
-        <DirectionsMap v-model:motion="motion" :drawer="showingDrawer" :stations="lookup?.stations" :collapsed="collapsed" :loop="walking"
+        <DirectionsMap v-model:motion="motion" @spots="walkSpots = $event" :drawer="showingDrawer" :stations="lookup?.stations" :collapsed="collapsed" :loop="walking"
           :start="routing ? start : walking ? walker?.start : undefined" :end="routing ? end : walking ? walker?.turn : finder?.end"
           :starts="routing || walking ? undefined : finder?.starts" :place="place" :journey="place ? undefined : currentJourney"
           :focus="walking ? -1 : routing ? focus : finder?.focus ?? -1" :transit="!walking && (!routing || transit)" :traffic="routing && mode === 'car' && traffic && !place"

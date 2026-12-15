@@ -1,4 +1,7 @@
 import { z } from 'zod'
+import { coordinates, type Place } from '../../shared/directions/network.ts'
+import { toLonLat } from 'ol/proj'
+import { getCenter } from 'ol/extent'
 import { placeSymbol } from './map-symbols.ts'
 import { Fill, Stroke, Style, Text } from 'ol/style'
 import type { FeatureLike } from 'ol/Feature'
@@ -30,6 +33,27 @@ export function placeName(feature: FeatureLike) {
   const result = koreanName.safeParse(value)
 
   return result.success && /[가-힣]/.test(result.data) ? result.data : ''
+}
+
+const stops = new Map([
+  ['library', '도서관'], ['museum', '박물관'], ['gallery', '미술관'], ['arts_centre', '문화센터'],
+  ['theatre', '공연장'], ['attraction', '명소'], ['viewpoint', '전망대'], ['monument', '기념물'],
+  ['park', '공원'], ['garden', '정원'], ['shelter', '쉼터'], ['picnic_site', '피크닉장'], ['cafe', '카페'],
+])
+
+export function walkingLandmark(feature: FeatureLike): Place | undefined {
+  if (feature.get('layer') !== 'pois') return
+  const category = feature.get('amenity') || feature.get('leisure') || feature.get('tourism') || feature.get('historic')
+  const detail = stops.get(category)
+
+  if (!detail) return
+  const name = placeName(feature)
+  const geometry = feature.getGeometry()
+
+  if (!name || !geometry || geometry.getType() !== 'Point') return
+  const point = coordinates.safeParse(toLonLat(getCenter(geometry.getExtent())))
+
+  if (point.success) return { name, detail, point: point.data }
 }
 
 function label(text: string, color: string, size: number, onLine = false) {

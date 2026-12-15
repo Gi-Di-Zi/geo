@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import type { Place } from '#shared/directions/network'
 import { distanceText } from '#shared/directions/road'
-import { walkCourses, type Course, type WalkPreference } from '#shared/directions/walk'
+import { nearbyLandmarks, walkCourses, type Course, type WalkPreference } from '#shared/directions/walk'
 
 const props = defineProps<{
   lookup?: (text: string) => Place[]
   locating?: number | 'start' | 'end'
   motion: boolean
+  spots: Place[]
 }>()
 
 const emit = defineEmits<{ locate: [key: 'start' | 'end']; reset: [] }>()
@@ -20,17 +21,18 @@ const preferences = [
 const start = ref<Place>()
 const waypoint = ref<Place>()
 const timed = ref(true)
-const turn = computed(() => timed.value ? undefined : waypoint.value)
 const minutes = ref<number | ''>(30)
 const preference = ref<WalkPreference>('default')
 const courses = shallowRef<Course[]>([])
-const selected = ref(0)
-const course = computed(() => courses.value[selected.value])
+const chosen = shallowRef<Course>()
+const course = computed(() => chosen.value ?? courses.value[0])
+const turn = computed(() => timed.value ? course.value?.landmark : waypoint.value)
 const active = computed(() => course.value?.journey)
 const busy = ref(false)
 const error = ref('')
 const summary = ref<HTMLElement>()
 let pending: AbortController | undefined
+let recent: { key: string; until: number; list: Course[] } | undefined
 
 function cancel() {
   pending?.abort()
@@ -42,7 +44,7 @@ function clear() {
   emit('reset')
   error.value = ''
   courses.value = []
-  selected.value = 0
+  chosen.value = undefined
 }
 
 function assign(key: 'start' | 'end', place?: Place) {
@@ -55,40 +57,88 @@ function assign(key: 'start' | 'end', place?: Place) {
   }
 }
 
-watch([timed, minutes, preference], clear, { flush: 'sync' })
+watch([timed, minutes, preference], () => {
+  if (!timed.value && preference.value === 'interest') preference.value = 'default'
+  clear()
+}, { flush: 'sync' })
 
 onDeactivated(cancel)
 
 onBeforeUnmount(cancel)
 
+// 출발지를 고른 직후에는 지도가 아직 이동 중일 수 있다.
+async function waitForPlaces(origin: Place, duration: number, signal: AbortSignal) {
+  const ready = () => nearbyLandmarks(origin, duration, props.spots).length > 0
+
+  if (ready()) return
+  const limit = AbortSignal.any([signal, AbortSignal.timeout(1600)])
+
+  await new Promise<void>(resolve => {
+    const unwatch = watch(ready, found => {
+      if (found) done()
+    })
+
+    function done() {
+      unwatch()
+      limit.removeEventListener('abort', done)
+      resolve()
+    }
+
+    limit.addEventListener('abort', done, { once: true })
+  })
+}
+
 async function search() {
   clear()
+  const origin = start.value
+  const target = timed.value ? { minutes: Number(minutes.value) } : waypoint.value && { turn: waypoint.value }
 
-  if (!start.value || (!timed.value && !turn.value)) {
-    error.value = !start.value ? '출발지를 검색하거나 내 위치를 선택해 주세요.' : '지나갈 반환점을 검색하거나 지도에서 장소를 선택해 주세요.'
+  if (!origin || !target) {
+    error.value = !origin ? '출발지를 검색하거나 내 위치를 선택해 주세요.' : '지나갈 반환점을 검색하거나 지도에서 장소를 선택해 주세요.'
 
     return
   }
 
-  const target = turn.value ? { turn: turn.value } : { minutes: Number(minutes.value) }
   const request = new AbortController()
+  const { signal } = request
+  const key = JSON.stringify([origin.point, origin.name, target, preference.value])
 
   pending = request
   busy.value = true
-  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(35000)])
+
+  function show(list: Course[]) {
+    if (signal.aborted) return
+    const first = !courses.value.length
+
+    courses.value = list
+
+    if (chosen.value && !list.includes(chosen.value)) chosen.value = undefined
+
+    if (first) nextTick(() => {
+      if (signal.aborted) return
+      summary.value?.focus({ preventScroll: true })
+      summary.value?.scrollIntoView({ block: 'nearest', behavior: props.motion ? 'smooth' : 'instant' })
+    })
+  }
 
   try {
-    const list = await walkCourses(start.value, target, preference.value, signal)
+    if (recent?.key === key && recent.until > Date.now()) {
+      show(recent.list)
 
-    if (request.signal.aborted) return
-    courses.value = list
-    await nextTick()
-    summary.value?.focus({ preventScroll: true })
-    summary.value?.scrollIntoView({ block: 'nearest', behavior: props.motion ? 'smooth' : 'instant' })
+      return
+    }
+
+    if (preference.value === 'interest' && target.minutes && target.minutes >= 10 && target.minutes <= 180) {
+      await waitForPlaces(origin, target.minutes, signal)
+    }
+
+    const list = await walkCourses(origin, target, preference.value, signal, { places: props.spots, onResults: show })
+
+    if (!signal.aborted) recent = { key, until: Date.now() + 120000, list }
   } catch (reason) {
-    if (request.signal.aborted) return
+    if (signal.aborted) return
     error.value = reason instanceof Error && reason.name === 'Error'
-      ? reason.message : '산책 코스를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'
+      ? reason.message : '도보 경로 정보를 확인하지 못했어요. 출발지와 시간을 확인하고 다시 검색해 주세요.'
   } finally {
     if (request === pending) busy.value = false
   }
@@ -116,25 +166,29 @@ defineExpose({ assign, start, turn, active })
       </div>
     </div>
     <PlaceField v-else label="반환점" :lookup="lookup" :selected="turn" style="--point:#ba3023" @choose="assign('end', $event)" />
-    <div class="preference" role="group" aria-label="선호하는 길">
+    <div class="preference" :class="{ timed }" role="group" aria-label="선호하는 길">
       <button v-for="item in preferences" :key="item.id" :aria-pressed="preference === item.id" @click="preference = item.id">{{ item.name }}</button>
+      <button v-if="timed" :aria-pressed="preference === 'interest'" @click="preference = 'interest'">흥미로운 반환점</button>
     </div>
     <p v-if="preference === 'jog'" class="hint">계단과 오르막이 적은 보행로를 우선해요. 시간은 도보 기준이에요.</p>
     <p v-else-if="preference === 'paved'" class="hint">포장 재질이 확인된 보행로 비율이 높은 길을 우선해요.</p>
+    <p v-else-if="preference === 'interest'" class="hint">도서관이나 공원처럼 둘러보거나 쉬어 갈 곳을 찾아요. 쉬는 시간은 제외해요.</p>
     <p v-else class="hint">{{ timed ? '한 바퀴 걸어 출발지로 돌아오는 코스를 찾아요.' : '반환점을 지나 다른 길로 돌아오는 코스를 우선해요.' }}</p>
-    <button v-if="busy" class="search" @click="cancel"><span role="status">도보 코스 비교 중…</span> 취소</button>
+    <button v-if="busy" class="search" @click="cancel"><span role="status">{{ course ? '다른 코스 비교 중…' : '도보 코스 찾는 중…' }}</span> 취소</button>
     <button v-else class="search" @click="search">산책 코스 찾기</button>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <section v-if="course" ref="summary" class="results" aria-label="산책 코스 결과" tabindex="-1">
       <div class="options" role="group" aria-label="코스 선택">
-        <button v-for="(item, i) in courses" :key="i" :aria-pressed="selected === i" @click="selected = i">
+        <button v-for="(item, i) in courses" :key="item.landmark?.name ?? i" :aria-pressed="course === item" @click="chosen = item">
           <strong>{{ Math.round(item.seconds / 60) }}분</strong>
           {{ distanceText(item.distance) }}
+          <span v-if="item.landmark" :title="item.landmark.name">{{ item.landmark.name }}</span>
         </button>
       </div>
       <h3>{{ course.loop ? '순환 코스' : course.overlap > .9 ? '같은 길 왕복' : '일부 왕복' }}
-        <span>도보 기준 · 누적 상승 {{ course.climb }}m</span>
+        <span>도보 기준<template v-if="course.climb !== undefined"> · 누적 상승 {{ course.climb }}m</template></span>
       </h3>
+      <p v-if="course.landmark" class="landmark"><strong>{{ course.landmark.name }}</strong> · {{ course.landmark.detail }}</p>
       <p class="stops"><template v-if="turn">{{ start?.name }} → {{ turn.name }} → {{ start?.name }} 복귀</template><template v-else>{{ start?.name }} 출발 · {{ minutes }}분 목표</template></p>
       <p v-if="course.offset > 15 || course.turnOffset > 15" class="hint">
         <span v-if="course.offset > 15">출발지에서 {{ course.offset }}m 떨어진 길에서 시작해요. </span>
@@ -142,19 +196,20 @@ defineExpose({ assign, start, turn, active })
       </p>
       <p v-if="course.surface" class="stats">보행로 {{ course.surface.foot }}% · 포장 보행로 {{ course.surface.paved }}% · 계단 {{ course.surface.stairs }}m</p>
       <p v-else class="hint">이 코스에는 보행로와 노면을 비교할 자료가 부족해요.</p>
-      <details :key="selected">
+      <details :key="courses.indexOf(course)">
         <summary>코스 선정 기준</summary>
         <p>예상 시간은 보행 속도와 신호 대기에 따라 달라져요. {{ timed ? '목표 시간의 ±20% 안에서 같은 길을 덜 지나는 경로를 비교해요.' : '반환점까지 걸어간 뒤 출발지로 돌아오는 전체 시간이에요.' }}</p>
         <p v-if="course.surface">전체 거리의 {{ course.surface.unknown }}%는 노면 정보가 없어요. 포장 보행로는 지도에 포장 재질이 기록된 보행로가 전체 거리에서 차지하는 비율이에요. 실제 관리 상태는 다를 수 있어요.</p>
         <p v-if="turn || !course.loop">이 코스에서 같은 길을 다시 걷는 왕복 구간은 전체 거리의 약 {{ Math.round(course.overlap * 100) }}%예요.</p>
+        <p v-if="course.landmark">출발지 주변 지도에 이름이 있는 문화 시설, 공원, 쉼터와 카페 중에서 골랐어요. 운영 시간과 이용 조건은 방문 전에 확인해 주세요.</p>
         <p>러닝·조깅은 보행로 비율과 계단 거리, 거리 대비 오르막을 비교해요.</p>
       </details>
-      <details v-if="course.journey.legs[0]?.via.length" :key="'guide' + selected">
+      <details v-if="course.journey.legs[0]?.via.length" :key="'guide' + courses.indexOf(course)">
         <summary>도보 길 안내</summary>
         <ol><li v-for="(step, i) in course.journey.legs[0]?.via" :key="i">{{ step }}</li></ol>
       </details>
     </section>
-    <p class="provider">경로 검색 시 출발지와 경유지 좌표를 <a href="https://brouter.de/privacypolicy.html" target="_blank" rel="noopener noreferrer">BRouter</a>로 보냅니다.</p>
+    <p class="provider">경로 검색 시 출발지와 경유지 좌표를 <a href="https://brouter.de/privacypolicy.html" target="_blank" rel="noopener noreferrer">BRouter</a>와 <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener noreferrer">FOSSGIS</a>로 보냅니다. <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener noreferrer">지도 오류 신고</a></p>
   </section>
 </template>
 
@@ -175,6 +230,7 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 .presets { flex: 1 0 190px; }
 .presets button { font-size: .8125rem; }
 .preference { grid-template-columns: .65fr 1fr 1fr; border-top: 1px solid var(--rule); padding-top: 9px; }
+.preference.timed { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
 .preference button { font-size: .8125rem; }
 p { margin: 0; overflow-wrap: anywhere; }
 .hint, .provider, details, .stats { color: #52647a; font-size: .8125rem; line-height: 1.55; word-break: keep-all; }
@@ -185,9 +241,11 @@ p { margin: 0; overflow-wrap: anywhere; }
 .results { display: grid; gap: 8px; margin-top: 4px; padding: 12px 0 3px; border-top: 1px solid var(--rule); animation: arrive .22s var(--ease); }
 .results:focus { outline: none; }
 .options { gap: 6px; }
-.options button { font-size: .8125rem; padding: 5px 0; border: 1px solid var(--rule); }
+.options button { min-width: 0; font-size: .8125rem; padding: 5px 3px; border: 1px solid var(--rule); }
 .options button[aria-pressed=true] { border-color: var(--blue); }
 .options strong { display: block; font-size: 1.0625rem; }
+.options span { display: block; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.landmark { color: #9f3127; }
 h3 { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; margin: 4px 0 0; font-size: .9375rem; }
 h3 span { font-size: .8125rem; font-weight: 500; color: #52647a; }
 .stops { font-weight: 600; line-height: 1.5; }

@@ -756,6 +756,7 @@ test('산책 코스는 시간 또는 반환점을 선택하고 도보로 출발�
   const faults: string[] = []
 
   page.on('pageerror', e => faults.push(e.message))
+  await page.route('https://routing.openstreetmap.de/**', route => route.abort('failed'))
   await page.route('https://brouter.de/brouter**', async route => {
     const params = new URL(route.request().url()).searchParams
     const path = params.get('lonlats')!.split('|').map(point => [...point.split(',').map(Number), 12])
@@ -780,6 +781,8 @@ test('산책 코스는 시간 또는 반환점을 선택하고 도보로 출발�
   const time = page.getByRole('spinbutton', { name: '산책 시간' })
 
   await expect(time).toHaveValue('30')
+  await button('흥미로운 반환점').click()
+  await expect(page.getByText(/쉬는 시간은 제외/)).toBeVisible()
   await time.fill('0')
   await button('산책 코스 찾기').click()
   await expect(page.getByRole('alert')).toContainText('10분')
@@ -801,6 +804,7 @@ test('산책 코스는 시간 또는 반환점을 선택하고 도보로 출발�
   await button('반환점으로').click()
   await expect(result).toHaveCount(0)
   await expect(time).toHaveCount(0)
+  await expect(button('흥미로운 반환점')).toHaveCount(0)
   const turn = page.getByRole('textbox', { name: '반환점' })
 
   await turn.fill('서울역')

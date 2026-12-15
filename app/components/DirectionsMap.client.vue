@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import 'ol/ol.css'
 import Map from 'ol/Map'
+import VectorTile from 'ol/VectorTile'
 import View from 'ol/View'
 import Feature from 'ol/Feature'
 import { defaults } from 'ol/control'
@@ -10,7 +11,7 @@ import { easeOut } from 'ol/easing'
 import { badge, mapPin, symbol } from '../utils/map-symbols'
 import { mapZoom, wheelSteps } from '../utils/map-zoom'
 import { LineString, Point } from 'ol/geom'
-import { directionsBase, placeName } from '../utils/directions-base'
+import { directionsBase, placeName, walkingLandmark } from '../utils/directions-base'
 import VectorLayer from 'ol/layer/Vector'
 import { trafficLayer, trafficExtent } from '../utils/traffic-layer'
 import VectorSource from 'ol/source/Vector'
@@ -26,7 +27,7 @@ import { journeyStyle } from '../utils/journey-style'
 type Origin = { place: Place; label: string; route?: Journey; active: boolean }
 
 const props = defineProps<{ starts?: Origin[]; stations?: Place[]; collapsed: boolean; drawer: boolean; loop?: boolean; start?: Place; end?: Place; place?: Place; journey?: Journey; transit: boolean; traffic: boolean; focus: number }>()
-const emit = defineEmits<{ pick: [value: Place]; resetFocus: [] }>()
+const emit = defineEmits<{ pick: [value: Place]; resetFocus: []; spots: [places: Place[]] }>()
 const motion = defineModel<boolean>('motion', { required: true })
 const target = ref<HTMLDivElement>()
 const unavailable = ref(false)
@@ -246,7 +247,9 @@ function draw() {
   }
 
   if (props.end) {
-    pin(props.end.point, props.loop ? '반환점' : '도착', '#ba3023')
+    const label = props.end.name.length <= 12 ? props.end.name : props.end.name.slice(0, 11) + '…'
+
+    pin(props.end.point, props.loop ? label : '도착', '#ba3023')
 
     if (props.focus < 0) points.push(props.end.point)
   }
@@ -287,7 +290,29 @@ watch(target, element => {
   const tiles = base.getSource()!
 
   tiles.on('tileloaderror', () => { unavailable.value = true })
-  tiles.on('tileloadend', () => { unavailable.value = false })
+  // 사용자가 본 지도 타일의 장소만 잠시 보관한다. 주변 타일을 따로 내려받지 않는다.
+  const places = new globalThis.Map<string, Place[]>()
+
+  tiles.on('tileloadend', ({ tile }) => {
+    unavailable.value = false
+
+    if (!(tile instanceof VectorTile) || tile.getTileCoord()[0] !== 14) return
+    const key = tile.getTileCoord().join('/')
+
+    const named: Place[] = []
+
+    for (const feature of tile.getFeatures() ?? []) {
+      const place = walkingLandmark(feature)
+
+      if (place) named.push(place)
+    }
+
+    places.delete(key)
+    places.set(key, named)
+
+    if (places.size > 24) places.delete(places.keys().next().value!)
+    emit('spots', [...places.values()].flat())
+  })
   map = new Map({
     target: element, view, interactions: navigation(),
     controls: defaults({ attributionOptions: { collapsible: false }, rotate: false, zoom: false }),

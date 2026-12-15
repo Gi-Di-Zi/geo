@@ -1,13 +1,14 @@
 import { activeTrack, Unroutable } from './active.ts'
+import { footTrack, waitForRouter } from './walk-router.ts'
 import { metres } from './network.ts'
 import type { Coordinates, Place } from './network.ts'
 import type { Journey } from './transit.ts'
 
-export type WalkPreference = 'default' | 'paved' | 'jog'
+export type WalkPreference = 'default' | 'paved' | 'jog' | 'interest'
 
 export type WalkTarget = { minutes: number } | { turn: Place }
 
-type Track = Awaited<ReturnType<typeof activeTrack>>
+type Track = Awaited<ReturnType<typeof activeTrack | typeof footTrack>>
 
 // 각 구간의 길이로 가중한다. 보도 표시만 있고 노면 재질이 없으면 포장으로 추정하지 않는다.
 export function walkSurfaces([header, ...rows]: string[][], length: number) {
@@ -68,7 +69,7 @@ function loopMetrics(path: Coordinates[]) {
   return { overlap, loop, partial }
 }
 
-export function walkCandidate(start: Place, target: WalkTarget, track: Track) {
+export function walkCandidate(start: Place, target: WalkTarget, track: Track, landmark?: Place) {
   const { path, seconds, distance, climb, messages, via } = track
   const first = path[0]!, last = path.at(-1)!
   const offset = metres(start.point, first)
@@ -80,11 +81,15 @@ export function walkCandidate(start: Place, target: WalkTarget, track: Track) {
   const { overlap, loop, partial } = loopMetrics(path)
   let turnOffset = 0
 
-  if ('turn' in target) {
-    turnOffset = path.reduce((min, point) => Math.min(min, metres(target.turn.point, point)), Infinity)
+  if ('minutes' in target && !loop && !partial) return
+  const turn = 'turn' in target ? target.turn : landmark
 
-    if (turnOffset > Math.min(75, metres(start.point, target.turn.point) / 4)) return
-  } else if (!loop && !partial) return
+  if (turn) {
+    turnOffset = path.reduce((min, point) => Math.min(min, metres(turn.point, point)), Infinity)
+
+    if (turnOffset > Math.min(75, metres(start.point, turn.point) / 4)) return
+  }
+
   const surface = walkSurfaces(messages, distance)
 
   const journey: Journey = {
@@ -92,7 +97,7 @@ export function walkCandidate(start: Place, target: WalkTarget, track: Track) {
     legs: [{ mode: 'walk', label: '산책', from: start, to: start, seconds, distance, path, via, climb, wait: 0 }],
   }
 
-  return { journey, seconds, distance, climb, surface, offset, turnOffset, overlap, loop }
+  return { journey, landmark, seconds, distance, climb, surface, offset, turnOffset, overlap, loop }
 }
 
 export type Course = NonNullable<ReturnType<typeof walkCandidate>>
@@ -106,12 +111,12 @@ export function rankWalks(courses: Course[], target: WalkTarget, preference: Wal
     const retraceCost = c.overlap * (timed ? .12 : 1.1) + (c.loop ? 0 : .8)
     const base = error(c) * (timed ? 3 : .55) + retraceCost
 
-    if (preference === 'default') return base
+    if (preference === 'default' || preference === 'interest') return base
 
     if (preference === 'paved') return base - (c.surface?.paved ?? 0) / 200
     const stairs = c.surface ? Math.min(.6, c.surface.stairs / 80) : .2
 
-    return base + stairs + Math.min(.5, c.climb / c.distance * 10) - (c.surface?.foot ?? 0) / 300
+    return base + stairs + (c.climb === undefined ? .25 : Math.min(.5, c.climb / c.distance * 10)) - (c.surface?.foot ?? 0) / 300
   }
 
   return courses.filter(c => error(c) <= (timed ? .2 : .65)).sort((a, b) => {
@@ -119,8 +124,10 @@ export function rankWalks(courses: Course[], target: WalkTarget, preference: Wal
 
     if (!timed && (a.overlap > .9) !== (b.overlap > .9)) return a.overlap > .9 ? 1 : -1
 
+    if ((preference === 'paved' || preference === 'jog') && Boolean(a.surface) !== Boolean(b.surface)) return a.surface ? -1 : 1
+
     return score(a) - score(b)
-  }).slice(0, 3)
+  }).filter((c, i, list) => !c.landmark || list.findIndex(item => item.landmark?.name === c.landmark?.name) === i).slice(0, 3)
 }
 
 function waypoints(start: Coordinates, target: WalkTarget, attempt: number | 'west' | 'east', size: number): Coordinates[] {
@@ -166,24 +173,53 @@ function waypoints(start: Coordinates, target: WalkTarget, attempt: number | 'we
   ]
 }
 
-async function waitForNext(signal: AbortSignal) {
-  signal.throwIfAborted()
-  await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', cancel)
-      resolve()
-    }, 1050)
+// 왕복 보행 거리에서 골목과 우회 구간을 감안해 후보를 좁힌 뒤 실제 코스 시간으로 다시 확인한다.
+export function nearbyLandmarks(start: Place, minutes: number, places: Place[]) {
+  const radius = minutes * 60 * .39
 
-    function cancel() {
-      clearTimeout(timer)
-      reject(signal.reason)
-    }
+  const candidates = places.flatMap(place => {
+    const distance = metres(start.point, place.point)
 
-    signal.addEventListener('abort', cancel, { once: true })
-  })
+    if (distance < Math.max(100, radius * .45) || distance > radius * 2) return []
+    const score = Math.abs(distance / radius - 1) + (place.detail === '카페' ? .25 : 0)
+
+    return [{ place, score }]
+  }).sort((a, b) => a.score - b.score)
+
+  const distinct: Place[] = []
+  const more: Place[] = []
+
+  for (const { place } of candidates) {
+    if (distinct.some(p => p.name === place.name) || more.some(p => p.name === place.name)) continue
+
+    if (distinct.some(p => p.detail === place.detail)) more.push(place)
+    else distinct.push(place)
+
+    if (distinct.length >= 3) break
+  }
+
+  return [...distinct, ...more].slice(0, 3)
 }
 
-export async function walkCourses(start: Place, target: WalkTarget, preference: WalkPreference, signal: AbortSignal) {
+type Direction = number | 'west' | 'east' | 'adjust'
+
+function searchOrder(fast: boolean, timed: boolean, landmarks?: Place[]): Direction[] {
+  if (landmarks) return landmarks.map(() => fast ? 1 : 2)
+
+  if (!timed) return fast ? [1, 2, 0] : [0, 1, 2]
+
+  // 한 서비스는 한쪽에 모은 경유점부터, 다른 서비스는 넓은 순환 경로부터 비교한다.
+  return fast ? ['west', 'east', 0, 1, 'adjust'] : [0, 1, 2, 'adjust', 'west', 'east']
+}
+
+type WalkOptions = {
+  places?: Place[]
+  onResults?: (courses: Course[]) => void
+}
+
+export async function walkCourses(start: Place, target: WalkTarget, preference: WalkPreference, signal: AbortSignal, options: WalkOptions = {}) {
+  signal.throwIfAborted()
+
   if ('minutes' in target && (!Number.isInteger(target.minutes) || target.minutes < 10 || target.minutes > 180)) {
     throw new Error('산책 시간은 10분부터 180분까지 1분 단위로 입력해 주세요.')
   }
@@ -193,68 +229,111 @@ export async function walkCourses(start: Place, target: WalkTarget, preference: 
   }
 
   const goal = 'minutes' in target ? target.minutes * 60 : 0
+
+  const landmarks = preference === 'interest' && 'minutes' in target
+    ? nearbyLandmarks(start, target.minutes, options.places ?? []) : undefined
+
+  if (landmarks && !landmarks.length) throw new Error('이 시간에 들를 만한 장소를 주변 지도에서 찾지 못했어요. 시간을 바꾸거나 반환점을 직접 선택해 주세요.')
+
   const courses: Course[] = []
   const seen = new Set<string>()
-  // 첫 탐색은 초당 1.35m와 도로 굴곡을 가정하고, 이후 실제 응답의 도보 시간으로 보정한다.
-  const initial = goal * 1.35 / 5.5
-  let size = initial, closest = Infinity
-  let retry: number | undefined
-  const attempts = goal ? [0, 1, 2, 'adjust', 'west', 'east'] as const : [0, 1, 2]
+  const stop = new AbortController()
+  const limit = AbortSignal.timeout(12000)
+  const search = AbortSignal.any([signal, limit, stop.signal])
+  let finish: ReturnType<typeof setTimeout> | undefined
+  let ranked: Course[] = []
+  let timedOut = false, failed = false
 
-  for (const attempt of attempts) {
-    const direction = attempt === 'adjust' ? retry : attempt
+  function collect(track: Track, landmark?: Place) {
+    const course = walkCandidate(start, target, track, landmark)
 
-    if (direction === undefined) continue
-
-    if (attempt === 'adjust' && closest < .08) break
-
-    const fallback = direction === 'west' || direction === 'east'
-
-    if (fallback && rankWalks(courses, target, preference).length) break
-
-    const points = waypoints(start.point, target, direction, fallback ? initial : size)
-    const options = { hills: preference === 'jog', cycleways: false }
-    let track: Track
-
-    try {
-      if (attempt !== 0) await waitForNext(signal)
-      track = await activeTrack('foot', points, options, signal)
-    } catch (error) {
-      // 비교 중 제한 시간이 지나도 먼저 검증한 코스는 남긴다. 사용자 취소는 그대로 전달한다.
-      if (signal.aborted && signal.reason?.name === 'TimeoutError' && rankWalks(courses, target, preference).length) break
-      signal.throwIfAborted()
-
-      if (error instanceof Unroutable) continue
-
-      if (rankWalks(courses, target, preference).length) break
-      throw error
-    }
-
-    signal.throwIfAborted()
-    const course = walkCandidate(start, target, track)
-
-    if (!course) continue
+    if (!course) return
     const key = JSON.stringify(track.path)
 
-    if (seen.has(key)) continue
+    if (seen.has(key)) return
     seen.add(key)
     courses.push(course)
+    const next = rankWalks(courses, target, preference)
 
-    if (!goal || !course.loop || fallback) continue
-    const diff = Math.abs(course.seconds / goal - 1)
+    if (next.length && next.some((item, index) => ranked[index] !== item)) {
+      ranked = next
+      options.onResults?.(ranked)
+      finish ??= setTimeout(() => stop.abort(), 4000)
 
-    if (diff < closest) {
-      closest = diff
-      retry = direction
-      size *= Math.max(.6, Math.min(1.5, goal / course.seconds))
+      if (ranked.length === 3 && ranked.every(c => c.loop && (preference === 'default' || preference === 'interest' || c.surface))) stop.abort()
+    }
+
+    return course
+  }
+
+  async function compare(service: 'osrm' | 'brouter') {
+    const fast = service === 'osrm'
+    // 첫 경로는 초당 1.35m와 도로 굴곡을 가정하고 이후 실제 도보 시간으로 보정한다.
+    const initial = goal * 1.35 / 5.5
+    let size = initial, closest = Infinity
+    let retry: number | undefined
+
+    const attempts = searchOrder(fast, Boolean(goal), landmarks)
+
+    for (const [index, attempt] of attempts.entries()) {
+      const direction = attempt === 'adjust' ? retry : attempt
+
+      if (direction === undefined || (attempt === 'adjust' && closest < .08)) continue
+      const side = direction === 'west' || direction === 'east'
+
+      if (search.aborted || (!fast && side && ranked.length)) break
+      const landmark = landmarks?.[(index + (fast ? 0 : 1)) % landmarks.length]
+      const points = waypoints(start.point, landmark ? { turn: landmark } : target, direction, side ? initial : size)
+      let track: Track
+
+      try {
+        await waitForRouter(service, search)
+        const request = AbortSignal.any([search, AbortSignal.timeout(5000)])
+
+        track = fast ? await footTrack(points, request)
+          : await activeTrack('foot', points, { hills: preference === 'jog', cycleways: false }, request)
+      } catch (error) {
+        if (search.aborted) break
+
+        if (error instanceof Unroutable) continue
+
+        if (error instanceof Error && error.name === 'TimeoutError') timedOut = true
+        else failed = true
+        break
+      }
+
+      if (search.aborted) break
+      const course = collect(track, landmark)
+
+      if (!course?.loop || !goal || side || landmark) continue
+      const diff = Math.abs(course.seconds / goal - 1)
+
+      if (diff < closest) {
+        closest = diff
+        retry = direction
+        size *= Math.max(.6, Math.min(1.5, goal / course.seconds))
+      }
     }
   }
 
-  const ranked = rankWalks(courses, target, preference)
+  try {
+    await Promise.all([compare('osrm'), compare('brouter')])
+  } finally {
+    clearTimeout(finish)
+    stop.abort()
+  }
 
-  if (!ranked.length) throw new Error(goal
+  signal.throwIfAborted()
+
+  if (ranked.length) return ranked
+
+  if (timedOut || limit.aborted) throw new Error('도보 경로 응답이 늦어지고 있어요. 다시 검색해 주세요.')
+
+  if (failed) throw new Error('도보 경로 서비스에 연결하지 못했어요. 네트워크 연결을 확인하고 다시 검색해 주세요.')
+
+  if (landmarks) throw new Error('주변 장소를 지나 시간에 맞게 돌아오는 길이 없어요. 시간을 바꾸거나 반환점을 직접 선택해 주세요.')
+
+  throw new Error(goal
     ? '지정한 시간에 가까운 순환 코스를 찾지 못했어요. 시간을 늘리거나 출발지를 보행로 가까이 옮겨 주세요.'
     : '반환점을 지나는 도보 코스를 찾지 못했어요. 보행로에 가까운 장소를 선택해 주세요.')
-
-  return ranked
 }
