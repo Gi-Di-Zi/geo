@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import ExcelJS from 'exceljs-community'
 import { z } from 'zod'
-import { destinations, quarter } from './destination-data.ts'
+import { activityTable, destinations, quarter } from './destination-data.ts'
 import { metres, networkFile, networkSchema } from '../shared/directions/network.ts'
 import type { Network, Stop, Line } from '../shared/directions/network.ts'
 
@@ -29,7 +29,7 @@ async function source(hash: string, url: string, body?: URLSearchParams, select?
 
   if (local && digest(local) === hash) return local
 
-  const response = await fetch(url, { method: body ? 'POST' : 'GET', body, signal: AbortSignal.timeout(45000) })
+  const response = await fetch(url, { method: body ? 'POST' : 'GET', body, signal: AbortSignal.timeout(select ? 180_000 : 45_000) })
 
   if (!response.ok) throw new Error('노선 자료 다운로드 오류 ' + response.status)
   const raw = Buffer.from(await response.arrayBuffer())
@@ -179,13 +179,27 @@ function statistics(infId: string, hash: string, series: 'sales' | 'stores' | 'w
     new URLSearchParams({ infId, infSeq: '1', srvType: 'S', serviceKind: '1' }), raw => quarter(raw, series))
 }
 
+const activity = await readFile('scripts/reference/seoul-activity-2026-q2.csv')
+
+if (createHash('sha256').update(activity).digest('hex') !== '958077b9171acd5e673d2bda1ea5d1454cbf64f26290fb6862942206631220b9') {
+  throw new Error('서울시 상권 기준표가 변경됐습니다. 고정 분기 자료와 대조하세요.')
+}
+
+if (process.argv.includes('--verify-activity')) {
+  const expected = await activityTable({
+    stores: await statistics('OA-22172', '9ba9394b3d9e4112bda699ebba6eeda93fbee663554486a41dc71f03610830eb', 'stores'),
+    sales: await statistics('OA-22175', 'a56e7aab289791b100258bea747c5dbab65216cbc5cade082430f9717f8f90eb', 'sales'),
+    workers: await statistics('OA-22184', '1de80a197174f58e545d5ceeeae07cb8b36741a5959c93f305f819d673b6d708', 'workers'),
+  })
+
+  if (!activity.equals(expected)) throw new Error('서울시 상권 기준표가 원본 집계와 다릅니다.')
+}
+
 await destinations(net, {
   boundaries: await seoul('OA-22160', '3', '1', '969f7033bd3609a5fd586790f5b2cfedc638d7647ef45c78f9c75e1dabf79f68'),
   rent: await readFile('scripts/reference/seoul-monthly-rent-2026-09-11.csv'),
   establishments: await readFile('scripts/reference/seoul-establishments-2024.csv'),
-  stores: await statistics('OA-22172', '9ba9394b3d9e4112bda699ebba6eeda93fbee663554486a41dc71f03610830eb', 'stores'),
-  sales: await statistics('OA-22175', 'a56e7aab289791b100258bea747c5dbab65216cbc5cade082430f9717f8f90eb', 'sales'),
-  workers: await statistics('OA-22184', '1de80a197174f58e545d5ceeeae07cb8b36741a5959c93f305f819d673b6d708', 'workers'),
+  activity,
   trains: await seoul('OA-12928', '1', '24', '3de8b7bc6d78f9e10ecf553171b6b5fe4b099010dd4077763621bb96334a811b'),
   buses: await seoul('OA-12913', '3', '116', '0b688a4ffcbdec60a1b95365c52771905e29ab73f41407da0941404e38c61e2e'),
 })

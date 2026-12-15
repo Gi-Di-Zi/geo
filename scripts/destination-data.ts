@@ -21,7 +21,7 @@ const survey = new Map<string, [string, number]>([
   ['11740', ['강동구', 6.93]],
 ])
 
-type Sources = { boundaries: Buffer; rent: Buffer; stores: Buffer; sales: Buffer; workers: Buffer; establishments: Buffer; trains: Buffer; buses: Buffer }
+type Sources = { boundaries: Buffer; rent: Buffer; activity: Buffer; establishments: Buffer; trains: Buffer; buses: Buffer }
 
 type Peaks = [number, number]
 
@@ -48,7 +48,8 @@ async function readCsv(content: string, visit: (row: string[]) => void) {
   })
 }
 
-async function socialAreas(districts: Record<string, District>, sources: Sources) {
+// 서울시 상권분석서비스의 고정 분기 자료에서 지도에 쓰는 행정동별 수치만 남긴다.
+export async function activityTable(sources: { stores: Buffer; sales: Buffer; workers: Buffer }) {
   const counts = new Map<string, { shops: number; weekends: number; previous: number }>()
 
   await readCsv(sources.stores.toString(), row => {
@@ -68,11 +69,19 @@ async function socialAreas(districts: Record<string, District>, sources: Sources
     if (stats) stats[row[0] === '20262' ? 'weekends' : 'previous'] += Number(row[weekend])
   })
 
-  for (const [code, stats] of counts) {
-    const area = districts[code]
+  const workers = new Map<string, string>()
 
-    if (area && stats.shops && stats.weekends && stats.previous) area.social = stats
+  await readCsv(sources.workers.toString(), row => workers.set(row[1]!, row[3]!))
+  const codes = new Set([...counts.keys(), ...workers.keys()])
+  const lines = ['행정동_코드,직장인구,외식업_점포,주말_매출_건수,전분기_주말_매출_건수']
+
+  for (const code of [...codes].sort()) {
+    const stats = counts.get(code)
+
+    lines.push([code, workers.get(code), stats?.shops, stats?.weekends, stats?.previous].join(','))
   }
+
+  return Buffer.from(lines.join('\n') + '\n')
 }
 
 async function neighborhoods(net: Network, sources: Sources) {
@@ -91,17 +100,22 @@ async function neighborhoods(net: Network, sources: Sources) {
     feature.setId(code)
   }
 
-  await socialAreas(districts, sources)
   await readCsv(sources.rent.toString(), row => {
     const area = districts[row[0]!]
 
     if (area) area.rent = { legal: row[1]!.split(' '), monthly: Number(row[2]), deposit: Number(row[3]), contracts: Number(row[4]) }
   })
 
-  await readCsv(sources.workers.toString(), row => {
-    const area = districts[row[1]!]
+  await readCsv(sources.activity.toString(), ([code, workers, shops, weekends, previous]) => {
+    const area = districts[code!]
 
-    if (area) area.workers = Number(row[3])
+    if (!area) return
+
+    if (workers) area.workers = Number(workers)
+
+    if (Number(shops) && Number(weekends) && Number(previous)) {
+      area.social = { shops: Number(shops), weekends: Number(weekends), previous: Number(previous) }
+    }
   })
 
   // 서울특별시 기본통계 DT_201004_O040003_2015. 지도 경계에 맞춰 상일1·2동은 상일동으로 합산한다.
