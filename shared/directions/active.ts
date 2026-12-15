@@ -10,7 +10,8 @@ const positive = z.string().regex(/^\d+$/).transform(Number).pipe(z.int().positi
 const track = z.object({
   geometry: z.object({
     type: z.literal('LineString'),
-    coordinates: z.array(z.tuple([z.number(), z.number(), z.number().nullable()]).transform(([x, y]) => [x, y]).pipe(coordinates)).min(2),
+    // 같은 경로에서도 고도가 기록되지 않은 지점은 경위도 두 값만 온다.
+    coordinates: z.array(z.tuple([z.number(), z.number(), z.number().nullish()]).transform(([x, y]) => [x, y]).pipe(coordinates)).min(2),
   }),
   properties: z.object({
     'total-time': positive, 'track-length': positive,

@@ -57,11 +57,15 @@ function loopMetrics(path: Coordinates[]) {
     area += (a[0] - x) * (b[1] - y) - (b[0] - x) * (a[1] - y)
   }
 
-  // 면적이 거의 없거나 같은 구간을 주로 되짚는 경로는 시간 지정 순환 코스에서 제외한다.
-  const overlap = Math.min(1, 2 * repeated / length)
-  const loop = overlap < .5 && Math.abs(area) * scale * 111195 ** 2 > .018 * length ** 2
+  const overlap = length ? Math.min(1, 2 * repeated / length) : 1
+  const twiceArea = Math.abs(area) * scale * 111195 ** 2
+  const loop = overlap < .5 && twiceArea > .018 * length ** 2
+  // 역 출입구처럼 진입로를 되짚어야 하는 곳은 순환 구간만으로도 면적을 확인한다.
+  // 적어도 30%는 다른 길이어야 하며 일직선 왕복이나 짧은 유턴은 제외한다.
+  const circuit = length * (1 - overlap)
+  const partial = overlap > 0 && overlap <= .7 && circuit >= 100 && twiceArea > .003 * circuit ** 2
 
-  return { overlap, loop }
+  return { overlap, loop, partial }
 }
 
 export function walkCandidate(start: Place, target: WalkTarget, track: Track) {
@@ -73,14 +77,14 @@ export function walkCandidate(start: Place, target: WalkTarget, track: Track) {
   const tags = messages[0]?.indexOf('WayTags') ?? -1
 
   if (messages.some(row => /(?:^| )(?:foot=(?:no|private)|highway=motorway)(?: |$)/.test(row[tags] ?? ''))) return
-  const { overlap, loop } = loopMetrics(path)
+  const { overlap, loop, partial } = loopMetrics(path)
   let turnOffset = 0
 
   if ('turn' in target) {
     turnOffset = path.reduce((min, point) => Math.min(min, metres(target.turn.point, point)), Infinity)
 
     if (turnOffset > Math.min(75, metres(start.point, target.turn.point) / 4)) return
-  } else if (!loop) return
+  } else if (!loop && !partial) return
   const surface = walkSurfaces(messages, distance)
 
   const journey: Journey = {
@@ -111,7 +115,7 @@ export function rankWalks(courses: Course[], target: WalkTarget, preference: Wal
   }
 
   return courses.filter(c => error(c) <= (timed ? .2 : .65)).sort((a, b) => {
-    if (!timed && a.loop !== b.loop) return a.loop ? -1 : 1
+    if (a.loop !== b.loop) return a.loop ? -1 : 1
 
     if (!timed && (a.overlap > .9) !== (b.overlap > .9)) return a.overlap > .9 ? 1 : -1
 
@@ -119,7 +123,7 @@ export function rankWalks(courses: Course[], target: WalkTarget, preference: Wal
   }).slice(0, 3)
 }
 
-function waypoints(start: Coordinates, target: WalkTarget, attempt: number, size: number): Coordinates[] {
+function waypoints(start: Coordinates, target: WalkTarget, attempt: number | 'west' | 'east', size: number): Coordinates[] {
   if ('turn' in target) {
     const turn = target.turn.point
 
@@ -140,9 +144,19 @@ function waypoints(start: Coordinates, target: WalkTarget, attempt: number, size
   }
 
   // 경유점은 길찾기 요청에만 쓰고, 화면에는 보행 네트워크에서 받은 선만 표시한다.
-  const angle = attempt * Math.PI * 2 / 3
   const x = size / 111195 / Math.cos(start[1] * Math.PI / 180)
   const y = size / 111195
+
+  // 큰 사각형이 하천이나 간선도로를 가로지르면 한쪽에 경유점을 모아 우회를 줄인다.
+  if (attempt === 'west' || attempt === 'east') {
+    const side = attempt === 'west' ? -1 : .7
+    const lon = start[0] + x * side
+    const dy = y * side * .55
+
+    return [start, [lon, start[1] + dy], [lon, start[1] - dy], start]
+  }
+
+  const angle = attempt * Math.PI * 2 / 3
   const cos = Math.cos(angle), sin = Math.sin(angle)
 
   return [
@@ -182,20 +196,32 @@ export async function walkCourses(start: Place, target: WalkTarget, preference: 
   const courses: Course[] = []
   const seen = new Set<string>()
   // 첫 탐색은 초당 1.35m와 도로 굴곡을 가정하고, 이후 실제 응답의 도보 시간으로 보정한다.
-  let size = goal * 1.35 / 5.5
-  let retry = 0, closest = Infinity
+  const initial = goal * 1.35 / 5.5
+  let size = initial, closest = Infinity
+  let retry: number | undefined
+  const attempts = goal ? [0, 1, 2, 'adjust', 'west', 'east'] as const : [0, 1, 2]
 
-  for (let i = 0; i < 4; i++) {
-    if (i === 3 && (!goal || closest < .08)) break
+  for (const attempt of attempts) {
+    const direction = attempt === 'adjust' ? retry : attempt
 
-    if (i) await waitForNext(signal)
-    const points = waypoints(start.point, target, i === 3 ? retry : i, size)
+    if (direction === undefined) continue
+
+    if (attempt === 'adjust' && closest < .08) break
+
+    const fallback = direction === 'west' || direction === 'east'
+
+    if (fallback && rankWalks(courses, target, preference).length) break
+
+    const points = waypoints(start.point, target, direction, fallback ? initial : size)
     const options = { hills: preference === 'jog', cycleways: false }
     let track: Track
 
     try {
+      if (attempt !== 0) await waitForNext(signal)
       track = await activeTrack('foot', points, options, signal)
     } catch (error) {
+      // 비교 중 제한 시간이 지나도 먼저 검증한 코스는 남긴다. 사용자 취소는 그대로 전달한다.
+      if (signal.aborted && signal.reason?.name === 'TimeoutError' && rankWalks(courses, target, preference).length) break
       signal.throwIfAborted()
 
       if (error instanceof Unroutable) continue
@@ -214,12 +240,12 @@ export async function walkCourses(start: Place, target: WalkTarget, preference: 
     seen.add(key)
     courses.push(course)
 
-    if (!goal) continue
+    if (!goal || !course.loop || fallback) continue
     const diff = Math.abs(course.seconds / goal - 1)
 
     if (diff < closest) {
       closest = diff
-      retry = i
+      retry = direction
       size *= Math.max(.6, Math.min(1.5, goal / course.seconds))
     }
   }

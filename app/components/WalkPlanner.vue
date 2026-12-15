@@ -146,7 +146,7 @@ defineExpose({ assign, start, turn, active })
         <summary>코스 선정 기준</summary>
         <p>예상 시간은 보행 속도와 신호 대기에 따라 달라져요. {{ timed ? '목표 시간의 ±20% 안에서 같은 길을 덜 지나는 경로를 비교해요.' : '반환점까지 걸어간 뒤 출발지로 돌아오는 전체 시간이에요.' }}</p>
         <p v-if="course.surface">전체 거리의 {{ course.surface.unknown }}%는 노면 정보가 없어요. 포장 보행로는 지도에 포장 재질이 기록된 보행로가 전체 거리에서 차지하는 비율이에요. 실제 관리 상태는 다를 수 있어요.</p>
-        <p v-if="turn">이 코스에서 같은 길을 다시 걷는 왕복 구간은 전체 거리의 약 {{ Math.round(course.overlap * 100) }}%예요.</p>
+        <p v-if="turn || !course.loop">이 코스에서 같은 길을 다시 걷는 왕복 구간은 전체 거리의 약 {{ Math.round(course.overlap * 100) }}%예요.</p>
         <p>러닝·조깅은 보행로 비율과 계단 거리, 거리 대비 오르막을 비교해요.</p>
       </details>
       <details v-if="course.journey.legs[0]?.via.length" :key="'guide' + selected">

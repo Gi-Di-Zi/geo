@@ -544,6 +544,22 @@ const walkTags = [
 
 const walkTrack = { path: block, seconds: 1800, distance: 2400, climb: 9, messages: walkTags, via: [] }
 
+test('고도 없는 좌표가 섞인 도보 경로를 읽고 잘못된 경위도는 거부한다', async t => {
+  const coords = [[...a.point, 12], corner, [...c.point, null]]
+
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ features: [{
+    geometry: { type: 'LineString', coordinates: coords },
+    properties: { messages: walkTags, 'total-time': '1800', 'track-length': '2400', 'filtered ascend': '9' },
+  }] }))
+  const options = { hills: false, cycleways: false }
+  const signal = new AbortController().signal
+  const [walk] = await activeDirections('foot', a, c, options, signal)
+
+  assert.deepEqual(walk?.legs[0]?.path, [a.point, corner, c.point])
+  coords[1] = [127, 100]
+  await assert.rejects(activeDirections('foot', a, c, options, signal), /거리와 고도/)
+})
+
 test('보행로는 구간의 거리로 계산하며 노면 미상과 차도는 포장 보행로로 추정하지 않는다', () => {
   assert.deepEqual(walkSurfaces(walkTags, 2400), { foot: 63, paved: 25, unknown: 38, stairs: 0 })
   assert.equal(walkSurfaces([['WayTags'], ['highway=footway']], 900), undefined)
@@ -583,6 +599,41 @@ test('목표 시간이 같을 때 포장 보행로와 조깅 선호가 각기 �
 
   assert.equal(rankWalks([flat, steep], target, 'paved')[0], steep)
   assert.equal(rankWalks([steep, flat], target, 'jog')[0], flat)
+})
+
+test('진입로만 되짚는 순환 구간은 대안으로 남기고 왕복과 짧은 유턴은 제외한다', () => {
+  const target = { minutes: 30 }
+  const entry: Coordinates = [127.014, 37.55]
+  const path: Coordinates[] = [a.point, entry, [127.018, 37.55], [127.018, 37.554], [127.014, 37.554], entry, a.point]
+  const part = walkCandidate(a, target, { ...walkTrack, path })
+  const loop = walkCandidate(a, target, { ...walkTrack, seconds: 2100 })!
+
+  assert.ok(part && !part.loop && part.overlap > .5)
+  assert.deepEqual(rankWalks([part, loop], target, 'default'), [loop, part])
+  assert.equal(walkCandidate(a, target, { ...walkTrack, path: [a.point, entry, [127.0141, 37.55], [127.014, 37.5501], entry, a.point] }), undefined)
+  assert.equal(walkCandidate(a, target, { ...walkTrack, path: [a.point, entry, [127.02, 37.55], a.point] }), undefined)
+})
+
+test('기본 탐색이 전부 같은 길 왕복일 때 새 방향을 시도하고 코스를 찾으면 멈춘다', async t => {
+  const queries = new Set<string>()
+
+  t.mock.method(globalThis, 'fetch', async url => {
+    const points = new URL(String(url)).searchParams.get('lonlats')!
+
+    assert.ok(!queries.has(points))
+    queries.add(points)
+    const path = points.split('|').length === 4 ? block : [a.point, corner, a.point]
+
+    return Response.json({ features: [{
+      geometry: { type: 'LineString', coordinates: path },
+      properties: { messages: walkTags, 'total-time': '1560', 'track-length': '2140', 'filtered ascend': '9' },
+    }] })
+  })
+  const list = await walkCourses(a, { minutes: 30 }, 'default', new AbortController().signal)
+
+  assert.equal(queries.size, 4)
+  assert.equal(list.length, 1)
+  assert.deepEqual(list[0]?.journey.legs[0]?.path, block)
 })
 
 test('산책 코스는 출발점을 끝에 다시 넣고 보행 프로필만 쓰며 중복 경로를 제거한다', async t => {
