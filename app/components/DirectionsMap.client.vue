@@ -67,12 +67,21 @@ const layers = [
 
 const leftGap = () => target.value ? Number.parseInt(getComputedStyle(target.value).getPropertyValue('--left-gap')) || 0 : 0
 const view = new View({ center: fromLonLat([126.992, 37.553]), zoom: 13, minZoom: 5, maxZoom: 19, enableRotation: false })
-const { zoom, cancel } = mapZoom(view, () => motion.value)
+const { zoom, cancel, stop } = mapZoom(view, () => motion.value)
 
 function navigation() {
-  const wheelZoom = new Interaction({
+  const smoothZoom = new Interaction({
     handleEvent(event) {
       const wheel = event.originalEvent
+
+      if (event.type === 'pointerdown' || event.type === 'keydown') stop()
+
+      if (event.type === 'dblclick' && wheel instanceof MouseEvent) {
+        event.preventDefault()
+        zoom(wheel.shiftKey ? -1 : 1, event.coordinate)
+
+        return false
+      }
 
       if (!(wheel instanceof WheelEvent) || !wheel.deltaY) return true
       event.preventDefault()
@@ -82,7 +91,7 @@ function navigation() {
     },
   })
 
-  return interactions({ mouseWheelZoom: false, zoomDuration: motion.value ? 150 : 0 }).extend([wheelZoom])
+  return interactions({ mouseWheelZoom: false, doubleClickZoom: false, zoomDuration: motion.value ? 240 : 0 }).extend([smoothZoom])
 }
 
 let map: Map | undefined
@@ -339,7 +348,7 @@ watch(target, element => {
   readyMap.value = map
   map.on('moveend', drawStops)
   map.on('pointermove', event => {
-    target.value?.classList.toggle('over-place', !event.dragging && !view.getAnimating() && Boolean(placeAt(event.pixel)))
+    target.value?.classList.toggle('over-place', !event.dragging && !view.getAnimating() && !view.getInteracting() && Boolean(placeAt(event.pixel)))
   })
   map.on('singleclick', event => {
     const place = placeAt(event.pixel)
@@ -389,7 +398,7 @@ onBeforeUnmount(() => {
   <section class="canvas" aria-label="경로 지도">
     <div ref="target" class="map" tabindex="0" aria-label="지도를 드래그해 이동하세요. 표시된 장소를 누르면 출발지나 도착지로 지정할 수 있습니다." />
     <AreaComparison v-if="readyMap && comparison && districts" :key="comparison" :map="readyMap" :areas="districts"
-      :purpose="comparison" :budget="budget" :motion="motion" :inset="leftGap" @expand="emit('expandMap')" />
+      :purpose="comparison" :budget="budget" :motion="motion" :inset="leftGap" @overview="stop" @expand="emit('expandMap')" />
     <p v-if="message || unavailable" :key="message" class="hint" role="status">{{ message || '배경지도를 불러올 수 없습니다.' }}</p>
     <div class="tools" role="group" aria-label="지도 도구">
       <button title="확대" aria-label="확대" @click="zoom(1)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg></button>
@@ -411,7 +420,8 @@ onBeforeUnmount(() => {
         <img :src="item.src" width="26" height="26" alt="" draggable="false">
       </button>
     </div>
-    <WalkLayers v-if="readyMap && loop" v-model:section="section" :map="readyMap" :leg="journey?.legs[0]" @paint="routePaint = $event" />
+    <WalkLayers v-if="readyMap && loop" v-model:section="section" :map="readyMap" :leg="journey?.legs[0]"
+      @zoom-in="zoom(15 - (view.getZoom() ?? 15))" @paint="routePaint = $event" />
     <div v-if="props.traffic" class="legend traffic" role="status">
       <template v-if="!inSeoul">서울 지역만 교통 정보 제공</template>
       <template v-else-if="trafficStatus">{{ trafficStatus }}</template>

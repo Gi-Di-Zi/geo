@@ -19,7 +19,7 @@ const props = defineProps<{
   inset: () => number
 }>()
 
-const emit = defineEmits<{ expand: [] }>()
+const emit = defineEmits<{ expand: []; overview: [] }>()
 const home = props.purpose === 'home'
 const metric = ref<Metric>(props.purpose === 'home' ? 'satisfaction' : props.purpose)
 const scale = computed(() => areaScale(props.areas, metric.value, props.budget))
@@ -30,9 +30,28 @@ const code = ref('')
 const current = computed(() => props.areas[code.value])
 const detail = computed(() => scale.value.read(code.value))
 const source = new VectorSource({ attributions: '<a href="https://data.seoul.go.kr/dataList/OA-22160/S/1/datasetView.do" target="_blank" rel="noopener">서울특별시 행정동 경계</a>' })
-const colors = { positive: '#00796b', negative: '#b74d23', unknown: '#64748b' }
-const low = computed(() => metric.value === 'rent' ? colors.positive : colors.negative)
-const high = computed(() => metric.value === 'rent' ? colors.negative : colors.positive)
+const palette = ['#a23019', '#e6682e', '#ffc480', '#80dfbf', '#12a389', '#006259']
+const shades = computed(() => metric.value === 'rent' ? [...palette].reverse() : palette)
+
+const context = computed(() => {
+  const area = current.value
+
+  if (!area) return ''
+
+  if (metric.value === 'satisfaction') return area.rent ? '월세 중앙값 ' + area.rent.monthly + '만 원' : ''
+
+  if (metric.value === 'rent') {
+    return area.rent ? '보증금 ' + area.rent.deposit.toLocaleString('ko-KR') + '만 원 · 계약 ' + area.rent.contracts + '건' : ''
+  }
+
+  if (metric.value === 'employers') return area.workers === undefined ? '' : '직장인구 ' + area.workers.toLocaleString('ko-KR') + '명'
+
+  if (!area.social) return ''
+  const prefix = metric.value === 'popularity' ? '외식업 ' + area.social.shops + '곳 · ' : ''
+
+  return prefix + '주말 추정 결제 ' + area.social.weekends.toLocaleString('ko-KR') + '건'
+})
+
 const styles = new Map<string, Style>()
 
 function paint(feature: FeatureLike, resolution: number) {
@@ -40,19 +59,21 @@ function paint(feature: FeatureLike, resolution: number) {
   const area = props.areas[id]
 
   if (!area) return
-  const label = resolution < 15
-  const key = id + (label ? 'label' : '')
+  const label = resolution < 17
+  const close = resolution < 7
+  const key = id + (close ? 'detail' : label ? 'label' : '')
   const cached = styles.get(key)
 
   if (cached) return cached
   const entry = scale.value.read(id)
-  const color = entry.band === 'unknown' ? colors.unknown : entry.band === 'lower' ? low.value : high.value
+  const color = shades.value[entry.level] ?? '#64748b'
+  const difference = close && entry.difference ? ' (' + entry.difference + ')' : ''
 
   const style = new Style({
-    fill: new Fill({ color: color + (resolution > 15 ? '57' : '38') }),
-    stroke: new Stroke({ color: color + 'ac', width: 1 }),
+    fill: new Fill({ color: color + (close ? '50' : label ? '74' : '99') }),
+    stroke: new Stroke({ color: color + 'c0', width: 1 }),
     text: label ? new Text({
-      text: area.name + '\n' + entry.value, font: 'bold 12px "IBM Plex Sans KR", sans-serif',
+      text: area.name + '\n' + entry.value + difference, font: 'bold 12px "IBM Plex Sans KR", sans-serif',
       fill: new Fill({ color: '#192f42' }), stroke: new Stroke({ color: 'white', width: 4 }), padding: [4, 8, 4, 8],
       overflow: true,
     }) : undefined,
@@ -64,12 +85,29 @@ function paint(feature: FeatureLike, resolution: number) {
 }
 
 const layer = new VectorLayer({ source, declutter: 'labels', style: paint })
+const selected = new VectorSource()
+
+const outline = new VectorLayer({
+  source: selected,
+  style: [
+    new Style({ stroke: new Stroke({ color: '#ffffffde', width: 4 }) }),
+    new Style({ stroke: new Stroke({ color: '#173958', width: 2 }) }),
+  ],
+})
+
 const controller = new AbortController()
 const base = useRuntimeConfig().app.baseURL
 
 function inspect(point: Coordinate) {
   if (!ready.value || !enabled.value) return
-  code.value = String(source.getFeaturesAtCoordinate(point)[0]?.getId() ?? '')
+  const feature = source.getFeaturesAtCoordinate(point)[0]
+  const id = String(feature?.getId() ?? '')
+
+  if (id === code.value) return
+  code.value = id
+  selected.clear(true)
+
+  if (feature) selected.addFeature(feature)
 }
 
 function center() {
@@ -80,6 +118,7 @@ function center() {
 
 async function overview() {
   if (!ready.value) return
+  emit('overview')
   enabled.value = true
 
   if (matchMedia('(max-width: 800px)').matches) {
@@ -91,7 +130,7 @@ async function overview() {
   const view = props.map.getView()
 
   view.cancelAnimations()
-  view.fit(source.getExtent()!, { padding: [132, 58, 34, props.inset() + 12], duration: props.motion ? 260 : 0 })
+  view.fit(source.getExtent()!, { padding: [180, 58, 34, props.inset() + 12], duration: props.motion ? 320 : 0 })
 }
 
 async function load() {
@@ -124,6 +163,7 @@ watch(scale, () => {
 
 watch(enabled, value => {
   layer.setVisible(value)
+  outline.setVisible(value)
 
   if (value) center()
 })
@@ -131,13 +171,16 @@ watch(enabled, value => {
 const events = [
   props.map.on('moveend', center),
   props.map.on('pointermove', e => {
-    if (!e.dragging && e.originalEvent instanceof PointerEvent && e.originalEvent.pointerType === 'mouse') inspect(e.coordinate)
+    const view = props.map.getView()
+
+    if (!e.dragging && !view.getInteracting() && !view.getAnimating() && e.originalEvent instanceof PointerEvent && e.originalEvent.pointerType === 'mouse') inspect(e.coordinate)
   }),
   props.map.on('singleclick', e => inspect(e.coordinate)),
 ]
 
 onMounted(() => {
   props.map.getLayers().insertAt(1, layer)
+  props.map.getLayers().insertAt(2, outline)
   void load()
 })
 
@@ -145,6 +188,8 @@ onBeforeUnmount(() => {
   controller.abort()
   unByKey(events)
   props.map.removeLayer(layer)
+  props.map.removeLayer(outline)
+  outline.dispose()
   layer.dispose()
 })
 </script>
@@ -166,13 +211,20 @@ onBeforeUnmount(() => {
       <span v-else-if="!ready" role="status">지역 자료 불러오는 중…</span>
       <template v-else>
         <div class="scale">
-          <span><i :style="{ background: low }" />{{ scale.spec.lower }}</span>
-          <span><i :style="{ background: high }" />{{ scale.spec.upper }}</span>
-          <span v-if="scale.missing"><i :style="{ background: colors.unknown }" />자료 없음</span>
+          <span>{{ scale.spec.lower }}</span>
+          <div class="ramp" role="img" :aria-label="scale.spec.name + ' 6단계'">
+            <i v-for="(color, index) in shades" :key="color" :style="{ background: color }"
+              :class="{ active: detail.level === index }" />
+          </div>
+          <span>{{ scale.spec.upper }}</span>
+          <span v-if="scale.missing"><i class="empty" />자료 없음</span>
         </div>
-        <span class="reference">{{ scale.reference }}</span>
-        <div class="readout" v-if="current">{{ current.borough }} {{ metric === 'satisfaction' ? '' : current.name }}
-          <b>{{ detail.value }}</b></div>
+        <span class="reference">{{ scale.reference }} <b v-if="detail.difference">{{ detail.difference }}</b></span>
+        <div class="readout" v-if="current">
+          <strong>{{ current.borough }} {{ current.name }}</strong><b>{{ detail.value }}</b>
+          <span v-if="detail.rank">{{ metric === 'rent' ? '낮은' : '높은' }} 순 {{ detail.rank }}위 / {{ scale.count }}{{ metric === 'satisfaction' ? '개 구' : '개 동' }}</span>
+          <span v-if="context">{{ context }}</span>
+        </div>
         <div v-else class="readout">서울 지역만 비교해요</div>
       </template>
     </template>
@@ -180,8 +232,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.area-key { position: absolute; top: 12px; left: max(10px, var(--left-gap)); display: grid; gap: 5px; min-width: 190px; max-width: calc(100% - max(10px, var(--left-gap)) - 68px); padding: 6px; color: #203956; background: white; border-radius: 12px; box-shadow: 0 2px 10px #14294530; font: 500 .8125rem/1.4 var(--font); font-variant-numeric: tabular-nums; }
-.row, .scale, .scale span, .readout { display: flex; align-items: center; }
+.area-key { position: absolute; top: 12px; left: max(10px, var(--left-gap)); display: grid; gap: 5px; width: 264px; max-width: calc(100% - max(10px, var(--left-gap)) - 68px); padding: 6px; color: #203956; background: white; border-radius: 12px; box-shadow: 0 2px 10px #14294530; font: 500 .8125rem/1.4 var(--font); font-variant-numeric: tabular-nums; }
+.row, .scale, .scale span, .reference { display: flex; align-items: center; }
 .row { gap: 2px; }
 strong { padding: 0 5px; }
 button { border-radius: 7px; min-height: 32px; padding: 0 7px; font: 600 .8125rem var(--font); cursor: pointer; color: inherit; background: transparent; border: none; }
@@ -190,11 +242,17 @@ button[aria-pressed=true]:not(.toggle) { color: white; background: #203956; }
 .overview { margin-left: auto; color: var(--blue); }
 .toggle { display: grid; place-items: center; }
 svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; }
-.scale { gap: 12px; margin: 1px 5px 0; font-weight: 700; }
+.scale { gap: 7px; margin: 2px 5px; font-weight: 700; font-size: .75rem; }
 .scale span { gap: 5px; }
-i { width: 12px; height: 12px; border-radius: 3px; }
-.reference { margin-inline: 5px; color: #536478; font-size: .75rem; }
-.readout { border-top: 1px solid var(--rule); padding: 5px 5px 1px; justify-content: space-between; gap: 6px; }
+.ramp { display: flex; flex: 1; gap: 1px; }
+i { flex: 1; height: 10px; border-radius: 2px; }
+i:nth-child(3) { margin-right: 3px; }
+i.active { outline: 2px solid #203956; outline-offset: 1px; z-index: 1; }
+i.empty { background: #64748b; width: 10px; flex: none; }
+.reference { justify-content: space-between; margin-inline: 5px; color: #536478; font-size: .75rem; }
+.readout { display: grid; grid-template-columns: 1fr auto; border-top: 1px solid var(--rule); padding: 5px 5px 1px; gap: 2px; }
+.readout strong { padding: 0; }
+.readout span { grid-column: 1 / -1; color: #536478; font-size: .75rem; }
 @container (width < 390px) {
   .area-key { top: 6px; left: 6px; }
   button { padding-inline: 5px; }
@@ -202,12 +260,16 @@ i { width: 12px; height: 12px; border-radius: 3px; }
 @container (height < 290px) {
   .readout { display: none; }
 }
-@container (height < 258px) and (width < 390px) {
-  .area-key { min-width: 0; width: calc(100% - 157px); gap: 3px; }
+@container (height < 258px) and (width < 450px) {
+  .area-key { top: 6px; left: 6px; max-width: calc(100% - 160px); gap: 3px; }
   .row, .scale { flex-wrap: wrap; }
-  .scale { gap: 5px; }
+  .scale { gap: 5px; margin-inline: 2px; }
+  .ramp { min-width: 60px; }
   .row button, .row strong, .scale { font-size: .75rem; padding-inline: 3px; }
   .row button { min-height: 26px; }
+}
+@container (height < 258px) and (width < 365px) {
   .row strong { width: 100%; }
+  .scale span:last-child:has(i.empty) { width: 100%; }
 }
 </style>

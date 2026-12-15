@@ -1,24 +1,29 @@
 import type { Coordinate } from 'ol/coordinate.js'
 import { fromLonLat } from 'ol/proj.js'
+import { getDistance } from 'ol/sphere.js'
 import type { Leg } from '../../shared/directions/transit.ts'
 
 export type WalkMode = 'normal' | 'surface' | 'grade'
 
-export type Surface = 'paved' | 'unpaved' | 'unknown'
+export type Surface = 'paved' | 'blocks' | 'unpaved' | 'gravel' | 'unknown'
 
-export type Grade = 'up' | 'down' | 'flat' | 'unknown'
+export type Grade = 'up' | 'steepUp' | 'down' | 'steepDown' | 'flat' | 'unknown'
 
 export type Paint = (Surface | Grade)[]
 
 export const ink = {
-  paved: '#1760c0', unpaved: '#9d5208', unknown: '#697589',
-  up: '#be3b22', flat: '#00755b', down: '#235dc4',
+  paved: '#1760c0', blocks: '#7933b1', unpaved: '#995018', gravel: '#db8410', unknown: '#697589',
+  up: '#e66c13', steepUp: '#b4253d', flat: '#00755b', down: '#1387bf', steepDown: '#3939ac',
 }
 
 export function surface(tag: string): Surface {
-  if (/^(?:paved|asphalt|concrete|concrete:lanes|concrete:plates|paving_stones|sett|cobblestone|metal|wood)$/.test(tag)) return 'paved'
+  if (/^(?:paving_stones|sett|cobblestone|concrete:plates)$/.test(tag)) return 'blocks'
 
-  if (/^(?:unpaved|dirt|earth|ground|gravel|fine_gravel|sand|mud|grass|compacted|pebblestone|rock|woodchips)$/.test(tag)) return 'unpaved'
+  if (/^(?:gravel|fine_gravel|pebblestone)$/.test(tag)) return 'gravel'
+
+  if (/^(?:paved|asphalt|concrete|concrete:lanes|metal|wood)$/.test(tag)) return 'paved'
+
+  if (/^(?:unpaved|dirt|earth|ground|sand|mud|grass|compacted|rock|woodchips)$/.test(tag)) return 'unpaved'
 
   return 'unknown'
 }
@@ -69,6 +74,15 @@ export function grades(points: Coordinate[], heights: (number | undefined)[], sc
     lengths.push(lengths[i - 1]! + scale * Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!))
   }
 
+  function height(index: number, neighbor: number, distance: number) {
+    const first = heights[index], second = heights[neighbor]
+
+    if (first === undefined || second === undefined) return
+    const span = lengths[neighbor]! - lengths[index]!
+
+    return span ? first + (second - first) * (distance - lengths[index]!) / span : first
+  }
+
   for (let i = 1; i < points.length; i++) {
     let left = i - 1, right = i
     const start = (lengths[i - 1]! + lengths[i]!) / 2
@@ -76,8 +90,10 @@ export function grades(points: Coordinate[], heights: (number | undefined)[], sc
     while (left && start - lengths[left]! < 20 && heights[left - 1] !== undefined) left--
 
     while (right + 1 < points.length && lengths[right]! - start < 20 && heights[right + 1] !== undefined) right++
-    const a = heights[left], b = heights[right]
-    const distance = lengths[right]! - lengths[left]!
+    const from = Math.max(lengths[left]!, start - 20)
+    const to = Math.min(lengths[right]!, start + 20)
+    const a = height(left, left + 1, from), b = height(right, right - 1, to)
+    const distance = to - from
 
     if (a === undefined || b === undefined || heights[i] === undefined || heights[i - 1] === undefined || distance < 12) {
       result.push('unknown')
@@ -86,10 +102,26 @@ export function grades(points: Coordinate[], heights: (number | undefined)[], sc
 
     const slope = (b - a) / distance
 
-    result.push(slope >= .03 ? 'up' : slope <= -.03 ? 'down' : 'flat')
+    if (slope >= .08) result.push('steepUp')
+    else if (slope <= -.08) result.push('steepDown')
+    else result.push(slope >= .03 ? 'up' : slope <= -.03 ? 'down' : 'flat')
   }
 
   return result
+}
+
+export function conditionDistances(leg: Leg, paint: Paint, section: 'all' | 'out' | 'back') {
+  const meters = new Map<Paint[number], number>()
+  const start = section === 'back' ? leg.turnIndex ?? 0 : 0
+  const end = section === 'out' ? leg.turnIndex ?? paint.length : paint.length
+
+  for (let i = start; i < end; i++) {
+    const tag = paint[i]
+
+    if (tag) meters.set(tag, (meters.get(tag) ?? 0) + getDistance(leg.path[i]!, leg.path[i + 1]!))
+  }
+
+  return meters
 }
 
 export type RoadLookup = (from: Coordinate, to: Coordinate) => Surface

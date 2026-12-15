@@ -4,8 +4,8 @@ import Feature from 'ol/Feature.js'
 import { LineString, MultiLineString, MultiPoint } from 'ol/geom.js'
 import { walkStyle, type WalkSection } from '../../app/utils/walk-style.ts'
 import { areaScale } from '../../app/utils/area-comparison.ts'
-import { courseSurfaces, grades, routePaint } from '../../app/utils/walk-conditions.ts'
-import { heightAt } from '../../app/utils/walk-tiles.ts'
+import { conditionDistances, courseSurfaces, grades, routePaint, surface } from '../../app/utils/walk-conditions.ts'
+import { heightAt, terrainSamples } from '../../app/utils/walk-tiles.ts'
 import { Circle } from 'ol/style.js'
 import { badge } from '../../app/utils/map-symbols.ts'
 import View from 'ol/View.js'
@@ -514,27 +514,73 @@ test('지도 도구와 지도에 쓰는 전동차, 버스, 장소 그림이 서�
   assert.notEqual(badge('cafe', '#000'), badge('food', '#000'))
 })
 
-test('확대가 끝나기 전에 다시 누르면 단계를 누적하고 반대 방향은 현재 위치에서 시작한다', t => {
+test('확대 입력을 한 프레임 흐름으로 누적하고 반대 방향과 중단, 한계, 포인터 중심을 유지한다', () => {
   const view = new View({ center: [0, 0], zoom: 13, minZoom: 5, maxZoom: 19 })
-  const targets: number[] = []
-  let moving = false
+  let next: FrameRequestCallback | undefined
+  let now = performance.now()
+  let motion = true
 
-  t.mock.method(view, 'getAnimating', () => moving)
-  t.mock.method(view, 'cancelAnimations', () => { moving = false })
+  const { zoom, stop } = mapZoom(view, () => motion, {
+    requestAnimationFrame(callback) {
+      assert.equal(next, undefined)
+      next = callback
 
-  t.mock.method(view, 'animate', ({ zoom }: { zoom: number }) => {
-    moving = true
-    targets.push(zoom)
+      return 1
+    },
+    cancelAnimationFrame() { next = undefined },
   })
 
-  const { zoom } = mapZoom(view, () => true)
+  function tick() {
+    const callback = next
 
-  zoom(1)
-  zoom(1)
+    assert.ok(callback)
+    next = undefined
+    now += 16
+    callback(now)
+
+    return view.getZoom()!
+  }
+
+  function settle(expected: number) {
+    for (let count = 0; next && count < 40; count++) tick()
+    assert.equal(next, undefined)
+    assert.equal(view.getInteracting(), false)
+    assert.ok(Math.abs(view.getZoom()! - expected) < 1e-8)
+  }
+
+  const anchor = [100, 200]
+  const pixel = () => (anchor[0]! - view.getCenter()![0]!) / view.getResolution()!
+  const before = pixel()
+
+  zoom(1, anchor)
+  const first = tick()
+
+  assert.ok(first > 13 && first < 13.3)
+  zoom(1, anchor)
+  assert.ok(tick() > first)
+  settle(15)
+  assert.ok(Math.abs(pixel() - before) < 1e-8)
+
   zoom(-1)
-  zoom(-10)
-  zoom(10)
-  assert.deepEqual(targets, [14, 15, 12, 5, 19])
+  const partial = tick()
+
+  assert.ok(partial > 14 && partial < 15)
+  zoom(1)
+  assert.ok(tick() > partial)
+  settle(partial + 1)
+  zoom(-1)
+  tick()
+  stop()
+  assert.equal(next, undefined)
+  assert.equal(view.getInteracting(), false)
+  zoom(-20)
+  settle(5)
+  zoom(20)
+  settle(19)
+  motion = false
+  zoom(-1)
+  assert.ok(Math.abs(view.getZoom()! - 18) < 1e-8)
+  assert.equal(next, undefined)
 })
 
 const corner: Coordinates = [127.006, 37.556]
@@ -567,9 +613,28 @@ test('지역 비교는 구별 만족도와 동별 지표를 구분하고 상한 
   assert.equal(limit.read('a').band, 'lower')
   assert.equal(limit.read('b').band, 'upper')
   assert.equal(limit.read('d').band, 'unknown')
+  assert.equal(limit.read('d').level, -1)
+  assert.equal(limit.read('a').difference, '동일')
+  assert.equal(limit.read('b').difference, '+24만 원')
+  assert.equal(limit.read('b').level, 5)
+  assert.equal(limit.read('a').rank, 1)
+  assert.equal(areaScale(areas, 'satisfaction').count, 3)
+  assert.equal(areaScale(areas, 'satisfaction').read('b').rank, 3)
   assert.equal(areaScale(areas, 'shops').read('b').label, '적음')
   assert.equal(areaScale(areas, 'popularity').read('a').label, '높음')
   assert.equal(areaScale(areas, 'employers').read('c').label, '적음')
+})
+
+test('지역 비교는 같은 수치에 같은 색과 순위를 주고 월세는 상한에서 멀수록 진해진다', () => {
+  const rows = [50, 80, 95, 100, 101, 120, 150, 150].map(monthly => ({
+    name: '동', borough: '구', satisfaction: 7, rent: { monthly, deposit: 1000, contracts: 10, legal: ['동'] },
+  }))
+
+  const scale = areaScale(Object.fromEntries(rows.entries()), 'rent', 100)
+  const values = rows.map((_, i) => scale.read(String(i)))
+
+  assert.deepEqual(values.map(e => e.level), [0, 1, 2, 2, 3, 4, 5, 5])
+  assert.deepEqual(values.map(e => e.rank), [1, 2, 3, 4, 5, 6, 7, 7])
 })
 
 test('노면은 반환점 전후의 기록을 순서대로 연결하고 고도 누락은 평지로 표시하지 않는다', () => {
@@ -577,9 +642,16 @@ test('노면은 반환점 전후의 기록을 순서대로 연결하고 고도 �
   const messages = [['Longitude', 'Latitude', 'WayTags'], ['127006000', '37556000', 'highway=footway surface=asphalt'], ['127000000', '37550000', 'surface=gravel']]
   const leg = walkCandidate(a, { turn: { name: '쉼터', point: corner } }, { ...walkTrack, path, messages })!.journey.legs[0]!
 
-  assert.deepEqual(courseSurfaces(leg), ['paved', 'unpaved'])
+  assert.deepEqual(courseSurfaces(leg), ['paved', 'gravel'])
   assert.deepEqual(routePaint(leg, 'grade'), ['unknown', 'unknown'])
-  assert.deepEqual(routePaint(leg, 'surface', () => 'unknown'), ['paved', 'unpaved'])
+  assert.deepEqual(routePaint(leg, 'surface', () => 'unknown'), ['paved', 'gravel'])
+  assert.deepEqual(['paving_stones', 'concrete', 'ground', 'fine_gravel', ''].map(surface), ['blocks', 'paved', 'unpaved', 'gravel', 'unknown'])
+  assert.deepEqual([...conditionDistances(leg, courseSurfaces(leg), 'out').keys()], ['paved'])
+  assert.deepEqual([...conditionDistances(leg, courseSurfaces(leg), 'back').keys()], ['gravel'])
+  assert.ok(conditionDistances(leg, courseSurfaces(leg), 'all').get('gravel')! > 500)
+  const samples = terrainSamples([[0, 0], [120, 0]], 1)
+
+  assert.deepEqual(grades(samples, [0, 3, 4, 3, 0], 1), ['steepUp', 'up', 'down', 'steepDown'])
   assert.deepEqual(grades([[0, 0], [50, 0], [100, 0], [150, 0], [200, 0]], [10, 13, 13, 10, undefined], 1), ['up', 'flat', 'down', 'unknown'])
   assert.equal(heightAt(new Uint8ClampedArray([128, 27, 128, 255]), 0, 0), 27.5)
   assert.equal(heightAt(new Uint8ClampedArray(4), 0, 0), undefined)

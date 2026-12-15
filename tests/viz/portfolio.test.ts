@@ -533,20 +533,27 @@ test('빈 지도와 드래그는 길찾기 입력을 유지하고 표시된 장�
 
   await expect(motion).toHaveAttribute('aria-pressed', 'true')
   await expect(icon).not.toHaveCSS('transition-duration', '0s')
-  await expect.poll(async () => {
-    await page.mouse.move(x + 70, y)
 
-    return map.evaluate(node => getComputedStyle(node).cursor)
-  }).toBe('pointer')
+  async function stationAt(offset: number) {
+    await expect.poll(async () => {
+      await page.mouse.move(x + offset, y)
+
+      return map.evaluate(node => getComputedStyle(node).cursor)
+    }, { timeout: 1800, intervals: [50] }).toBe('pointer')
+  }
+
+  await stationAt(70)
   await page.mouse.move(x, y)
   await page.mouse.wheel(0, -100)
-  await page.waitForTimeout(280)
-  await page.mouse.move(x + 140, y)
-  await expect(map).toHaveCSS('cursor', 'pointer')
+  await stationAt(140)
   await button('축소').click()
-  await page.waitForTimeout(250)
-  await page.mouse.move(x + 70, y)
-  await expect(map).toHaveCSS('cursor', 'pointer')
+  await stationAt(70)
+  await page.mouse.move(x, y)
+  await page.mouse.wheel(0, -40)
+  await page.mouse.wheel(0, -60)
+  await stationAt(140)
+  await button('축소').click()
+  await stationAt(70)
   await motion.click()
   await expect(icon).toHaveCSS('transition-duration', '0s')
   await page.emulateMedia({ reducedMotion: 'no-preference' })
@@ -628,12 +635,14 @@ test('추천 탭은 패널 밖에서 전환하며 도착지 후보와 모임의 
   const regional = page.getByRole('region', { name: '지역 비교 지도' })
 
   await expect(regional).toContainText('서울 25개 구 중앙값')
+  await expect(regional.getByRole('img', { name: '주거 만족도 6단계' }).locator('i')).toHaveCount(6)
   await button('월세').click()
   await expect(regional).toContainText('자료 없음')
   const budget = page.getByRole('spinbutton', { name: '월세 상한' })
 
   await budget.fill('55')
   await expect(regional).toContainText('상한 55만 원')
+  await expect(regional.getByRole('img', { name: '월세 6단계' })).toBeVisible()
   await budget.fill('')
   await button('지역 비교 끄기').click()
   await expect(regional).not.toContainText('중앙값')
@@ -829,8 +838,12 @@ test('산책 코스는 시간 또는 반환점을 선택하고 도보로 출발�
 
   await display.selectOption('surface')
   await expect(page.locator('.guide')).toContainText('비포장')
+  await expect(page.locator('.guide')).toContainText('블록·돌')
+  await expect(page.locator('.guide')).toContainText('자갈')
   await display.selectOption('grade')
   await expect(page.locator('.guide')).toContainText('내리막')
+  await expect(page.locator('.guide')).toContainText('급오르막')
+  await expect(page.locator('.guide .key b')).toHaveCount(6)
   await display.selectOption('normal')
   const directions = page.getByRole('group', { name: '산책 방향' })
 

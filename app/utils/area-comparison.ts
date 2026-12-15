@@ -13,7 +13,7 @@ export const metrics = {
 
 export function areaScale(areas: Record<string, District>, metric: Metric, budget?: number) {
   const districts = Object.values(areas)
-  const ranks = popularityRanks(districts)
+  const ranks = popularityRanks(metric === 'popularity' ? districts : [])
   const values = new Map<string, number>()
 
   for (const [code, area] of Object.entries(areas)) {
@@ -37,15 +37,34 @@ export function areaScale(areas: Record<string, District>, metric: Metric, budge
   const spec = metrics[metric]
   const format = (n: number) => n.toLocaleString('ko-KR', { maximumFractionDigits: 3 }) + spec.unit
   const reference = (custom ? '상한 ' : metric === 'satisfaction' ? '서울 25개 구 중앙값 ' : '서울 동별 중앙값 ') + format(cutoff)
+  // 중앙값 양쪽을 세 구간씩 나눈다. 같은 값은 동점으로 두고, 월세 상한은 입력 금액에 고정한다.
+  const quantile = (part: number) => sorted[Math.floor(sorted.length * part / 6)] ?? cutoff
+  const cuts = custom ? [.75, .9, 1.1, 1.25].map(n => n * cutoff) : [1, 2, 4, 5].map(quantile)
+  const positions = new Map<number, number>()
+
+  for (const [i, value] of sorted.entries()) {
+    if (metric !== 'rent' || !positions.has(value)) positions.set(value, metric === 'rent' ? i + 1 : sorted.length - i)
+  }
+
+  function level(value: number, lower: boolean) {
+    if (lower) return value < cuts[0]! ? 0 : value < cuts[1]! ? 1 : 2
+
+    return value > cuts[3]! ? 5 : value > cuts[2]! ? 4 : 3
+  }
 
   function read(code: string) {
     const value = values.get(code)
 
-    if (value === undefined) return { band: 'unknown', value: '자료 없음', label: '자료 없음' } as const
+    if (value === undefined) return { band: 'unknown', value: '자료 없음', label: '자료 없음', level: -1 } as const
     const lower = metric === 'rent' ? value <= cutoff : value < cutoff
+    const diff = value - cutoff
+    const difference = diff === 0 ? '동일' : (diff > 0 ? '+' : '−') + format(Math.abs(diff))
 
-    return { band: lower ? 'lower' : 'upper', value: format(value), label: lower ? spec.lower : spec.upper } as const
+    return {
+      band: lower ? 'lower' : 'upper', value: format(value), label: lower ? spec.lower : spec.upper,
+      level: level(value, lower), difference, rank: positions.get(value),
+    } as const
   }
 
-  return { read, reference, spec, cutoff, missing: values.size < districts.length }
+  return { read, reference, spec, cutoff, count: sorted.length, missing: values.size < districts.length }
 }

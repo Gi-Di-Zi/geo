@@ -8,7 +8,7 @@ import VectorSource from 'ol/source/Vector.js'
 import { Stroke, Style } from 'ol/style.js'
 import type { Coordinate } from 'ol/coordinate.js'
 import type { Extent } from 'ol/extent.js'
-import { grades, ink, surface, type Elevation, type RoadLookup, type WalkMode } from './walk-conditions.ts'
+import { grades, ink, surface, type Elevation, type RoadLookup, type Surface, type WalkMode } from './walk-conditions.ts'
 
 const grid = createXYZ({ tileSize: 256, maxZoom: 14 })
 const roads = new MVT<Feature>({ featureClass: Feature, layers: ['transportation'] })
@@ -110,6 +110,22 @@ function nearest(ways: VectorSource<Feature<LineString>>): RoadLookup {
   }
 }
 
+// 긴 직선 도로도 지형 타일 한 픽셀 정도의 간격으로 나눠 중간의 언덕을 보존한다.
+export function terrainSamples(path: Coordinate[], scale: number) {
+  const points = path.slice(0, 1)
+
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1]!, b = path[i]!
+    const dx = b[0]! - a[0]!, dy = b[1]! - a[1]!
+    const count = Math.ceil(Math.hypot(dx, dy) * scale / 30)
+
+    for (let j = 1; j < count; j++) points.push([a[0]! + dx * j / count, a[1]! + dy * j / count])
+    points.push(b)
+  }
+
+  return points
+}
+
 function roadFeatures(ways: Feature<LineString>[], mode: WalkMode, elevation: Elevation, scale: number) {
   const groups = new Map<string, Coordinate[][]>()
 
@@ -124,18 +140,22 @@ function roadFeatures(ways: Feature<LineString>[], mode: WalkMode, elevation: El
     const path = way.getGeometry()!.getCoordinates()
 
     if (mode === 'surface') {
-      const tag = surface(way.get('surface') ?? '')
+      const tag: Surface = way.get('surface')
 
-      if (tag === 'paved' || tag === 'unpaved') add(ink[tag], path)
+      if (tag !== 'unknown') add(ink[tag], path)
 
       continue
     }
 
     if (way.get('structure')) continue
-    const values = grades(path, path.map(elevation), scale)
+    const points = terrainSamples(path, scale)
+    const values = grades(points, points.map(elevation), scale)
 
     for (const [i, tag] of values.entries()) {
-      if (tag !== 'unknown') add(tag === 'flat' ? ink.flat : ink.up, [path[i]!, path[i + 1]!])
+      if (tag === 'unknown') continue
+      const shade = tag === 'down' ? 'up' : tag === 'steepDown' ? 'steepUp' : tag
+
+      add(ink[shade], [points[i]!, points[i + 1]!])
     }
   }
 
@@ -228,7 +248,7 @@ export function walkingTiles() {
       return interpolate(data, x, y)
     }
 
-    const source = new VectorSource({ features: lines })
+    const source = new VectorSource({ features: mode === 'surface' ? lines : [] })
     const road = nearest(source)
     const features = roadFeatures(lines, mode, elevation, scale)
 

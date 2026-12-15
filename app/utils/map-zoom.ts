@@ -1,4 +1,3 @@
-import { easeOut } from 'ol/easing.js'
 import type View from 'ol/View.js'
 import type { Coordinate } from 'ol/coordinate.js'
 
@@ -14,29 +13,71 @@ export function wheelSteps(event: Pick<WheelEvent, 'deltaMode' | 'deltaY' | 'ctr
   return -Math.sign(amount) * Math.min(Math.abs(amount) / scale, 2)
 }
 
-export function mapZoom(view: View, motion: () => boolean) {
-  let pending: { zoom: number; direction: number } | undefined
+export function mapZoom(view: View, motion: () => boolean, frames: Pick<Window, 'requestAnimationFrame' | 'cancelAnimationFrame'> = window) {
+  let frame: number | undefined
+  let target = 0
+  let velocity = 0
+  let previous = 0
+  let anchor: Coordinate | undefined
+
+  function stop() {
+    if (frame === undefined) return
+    frames.cancelAnimationFrame(frame)
+    frame = undefined
+    velocity = 0
+    view.endInteraction(0)
+  }
 
   function cancel() {
-    pending = undefined
+    stop()
     view.cancelAnimations()
   }
 
-  function zoom(delta: number, anchor?: Coordinate) {
+  function advance(now: number) {
+    const current = view.getZoom()
+
+    if (current === undefined || view.getAnimating()) return stop()
+    // 줌 단계에서 임계 감쇠를 계산한다. 입력이 더 오면 남은 거리만 바뀌고 속도는 이어진다.
+    const dt = Math.max(0, Math.min(48, now - previous)) / 1000
+    const gap = target - current
+    const rate = 28
+    const decay = Math.exp(-rate * dt)
+    const step = (rate * gap - velocity) * dt
+    const remaining = (gap + step) * decay
+    const done = Math.abs(remaining) < .001 || remaining * gap <= 0
+
+    previous = now
+    velocity = (velocity + rate * step) * decay
+    view.adjustZoom(done ? gap : gap - remaining, anchor)
+
+    if (done) stop()
+    else frame = frames.requestAnimationFrame(advance)
+  }
+
+  function zoom(delta: number, point?: Coordinate) {
     const current = view.getZoom()
 
     if (current === undefined || !delta) return
-    const direction = Math.sign(delta)
-    // 같은 방향은 아직 도달하지 않은 단계까지 누적하고 반대 방향은 현재 화면에서 즉시 시작한다.
-    const start = view.getAnimating() && pending?.direction === direction ? pending.zoom : current
-    const target = { zoom: view.getConstrainedZoom(start + delta) ?? current, direction }
 
-    cancel()
-    pending = target
-    view.animate({ zoom: target.zoom, anchor, duration: motion() ? 135 : 0, easing: easeOut }, () => {
-      if (pending === target) pending = undefined
-    })
+    if (view.getAnimating()) cancel()
+    const continuing = frame !== undefined && (target - current) * delta > 0
+
+    if (!continuing) velocity = 0
+    target = view.getConstrainedZoom((continuing ? target : current) + delta) ?? current
+    anchor = point
+
+    if (!motion() || target === current) {
+      stop()
+      view.adjustZoom(target - current, anchor)
+
+      return
+    }
+
+    if (frame !== undefined) return
+    view.beginInteraction()
+    previous = performance.now()
+    frame = frames.requestAnimationFrame(advance)
   }
 
-  return { zoom, cancel }
+  return { zoom, cancel, stop }
 }
