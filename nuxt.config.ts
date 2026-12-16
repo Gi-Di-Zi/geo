@@ -1,28 +1,33 @@
 import { readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
+const previewAlt = 'geo-web-bridge의 CityGML 3D Tiles, LAS 점군, DEM 지형, CSV 벡터 타일 결과 화면'
+
 export default defineNuxtConfig({
   compatibilityDate: '2026-10-01',
   devtools: { enabled: false },
   css: ['~/assets/main.css'],
   app: {
     head: {
-      htmlAttrs: { lang: 'ko' },
+      htmlAttrs: { lang: 'ko-KR' },
       title: 'geo-web-bridge · 공간 데이터 시각화',
       meta: [
         // 링크 공유 미리보기 (카카오톡·슬랙·LinkedIn 등). 그림은 public/og.jpg, 주소는 공개 사이트 절대 URL
-        { property: 'og:type', content: 'website' },
         { property: 'og:locale', content: 'ko_KR' },
         { property: 'og:site_name', content: 'geo-web-bridge' },
         { property: 'og:image', content: 'https://geospatial.kro.kr/og.jpg' },
+        { property: 'og:image:type', content: 'image/jpeg' },
         { property: 'og:image:width', content: '1200' },
         { property: 'og:image:height', content: '630' },
-        { property: 'og:image:alt', content: 'geo-web-bridge: CityGML 3D Tiles, LAS 점군, DEM 지형, CSV 벡터 타일 결과 화면' },
+        { property: 'og:image:alt', content: previewAlt },
         { name: 'twitter:card', content: 'summary_large_image' },
         { name: 'twitter:image', content: 'https://geospatial.kro.kr/og.jpg' },
+        { name: 'twitter:image:alt', content: previewAlt },
       ],
       link: [
-        { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
+        { rel: 'icon', type: 'image/x-icon', sizes: '32x32', href: '/favicon.ico' },
+        { rel: 'icon', type: 'image/svg+xml', sizes: 'any', href: '/favicon.svg' },
+        { rel: 'apple-touch-icon', sizes: '180x180', href: '/apple-touch-icon.png' },
         { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
         { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' },
         { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap' },
@@ -36,16 +41,19 @@ export default defineNuxtConfig({
     // 파일을 추가·삭제하면 개발 서버를 다시 띄워 목록을 새로 만든다 (Vite 감시가 shared/를 보지 않는다)
     (_options, nuxt) => {
       const dir = fileURLToPath(new URL('./shared/catalog', import.meta.url))
+
       const getContents = () => {
         const files = readdirSync(dir, { recursive: true, encoding: 'utf8' })
           .map(f => f.replaceAll('\\', '/'))
           .filter(f => /^[^/]+\/[^_/][^/]*\.ts$/.test(f))
           .sort()
+
         return [
           ...files.map((f, i) => `import f${i} from ${JSON.stringify(`${dir.replaceAll('\\', '/')}/${f}`)}`),
           `export default [${files.map((_, i) => `f${i}`).join(', ')}]`,
         ].join('\n')
       }
+
       nuxt.options.build.templates.push({ filename: 'catalog-formats.ts', write: true, getContents })
       // 서버(Nitro)는 #build 별칭을 쓸 수 없다 → 같은 목록을 가상 모듈 #catalog-formats로 (MCP·업로드 판별)
       nuxt.hook('nitro:config', config => { config.virtual = { ...config.virtual, '#catalog-formats': getContents } })
@@ -53,6 +61,7 @@ export default defineNuxtConfig({
         if (!isClient) return
         server.watcher.add(dir)
         const restart = (path: string) => { if (path.startsWith(dir)) nuxt.callHook('restart') }
+
         server.watcher.on('add', restart)
         server.watcher.on('unlink', restart)
       })
@@ -62,7 +71,8 @@ export default defineNuxtConfig({
     // SDK 자산의 raw import를 외부 패키지 경로로 바꾸면 Nitro가 파일을 읽지 못한다.
     externals: { inline: ['@modelcontextprotocol/ext-apps'] },
     // /qgis/ 아래(플러그인 zip·plugins.xml)는 서버 경로가 매번 응답 → 미리 그린 파일로 굳히지 않는다
-    prerender: { crawlLinks: true, routes: ['/'], ignore: ['/qgis/'] },
+    compressPublicAssets: { gzip: true, brotli: false },
+    prerender: { crawlLinks: true, routes: ['/', '/sitemap.xml'], ignore: ['/qgis/'] },
     // MCP App 화면에 SDK를 통째로 넣는다 (CDN 없이 뜨게). 설치된 버전 그대로 → useStorage('assets:mcp-sdk')
     serverAssets: [{ baseName: 'mcp-sdk', dir: fileURLToPath(new URL('./node_modules/@modelcontextprotocol/ext-apps/dist/src', import.meta.url)), pattern: 'app-with-deps.js' }],
   },

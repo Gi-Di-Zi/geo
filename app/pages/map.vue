@@ -358,6 +358,10 @@ async function search() {
             <p v-if="error" class="error" role="alert">{{ error }}</p>
             <p v-if="failed" class="error" role="alert">노선 자료를 불러오지 못했습니다. <button @click="loadNetwork">다시 받기</button></p>
             <p v-else-if="!plan" class="notice" role="status">정류장과 노선을 불러오는 중…</p>
+            <p class="location-guide">
+              검색어와 경로 좌표를 외부 서비스에 보낼 수 있습니다.
+              <NuxtLink to="/privacy#location" target="_blank" rel="noopener" aria-label="위치정보 이용 안내 (새 창)">위치정보 안내</NuxtLink>
+            </p>
           </aside>
           <div ref="itinerary" v-if="routes.length && routing && !collapsed" class="itinerary">
             <button ref="edit" type="button" class="edit" :aria-label="start?.name + ' → ' + end?.name + ' 경로 수정'" @click="editPoints">
@@ -384,6 +388,9 @@ async function search() {
 </template>
 
 <style scoped>
+.location-guide { font-size: .8125rem; line-height: 1.55; color: var(--ink-2); }
+.location-guide a { display: inline-block; white-space: nowrap; }
+
 .map-page { height: 100dvh; min-height: 420px; display: flex; flex-direction: column; --blue: #1659ca; }
 .planner { position: relative; flex: 1; min-height: 0; --left-gap: 426px; }
 .planner.collapsed { --left-gap: 0px; }

@@ -1,0 +1,48 @@
+<script setup lang="ts">
+useHead(pageHead('/help', '도움말·문의', '지도 경로가 나오지 않을 때 확인할 점, 공간 데이터 변환 결과를 내려받는 방법, 파일 삭제와 오류 신고를 위한 문의처를 안내합니다.'))
+
+const sections = [
+  { id: 'map-help', label: '길찾기와 산책' },
+  { id: 'download', label: '변환 결과 받기' },
+  { id: 'delete', label: '파일 삭제 요청' },
+  { id: 'contact', label: '오류 신고·문의' },
+]
+</script>
+
+<template>
+  <GuidePage title="도움말·문의" :sections="sections">
+    <template #intro>
+      <p>이용 중 막힌 부분을 아래에서 확인하거나 <SupportEmail subject="이용 문의" />로 문의해 주세요.</p>
+    </template>
+
+    <section id="map-help">
+      <h2>경로가 나오지 않아요</h2>
+      <p>출발지와 도착지에 이름을 입력한 뒤 검색 결과에서 한 곳을 선택하세요. 지도에서는 표시된 장소나 정류장을 눌러 지정할 수 있습니다.</p>
+      <p>대중교통은 서울 버스와 수도권 전철을 기준으로 합니다. 경로가 없으면 환승을 허용하고 교통수단을 전체로 바꿔 보세요. 지역 비교에서 전국을 선택해도 대중교통 노선 범위는 그대로입니다.</p>
+      <p>산책 코스는 연결된 보행로가 필요합니다. 강변이나 큰 도로 근처에서 코스가 부족하면 시간을 늘리거나 진입로와 가까운 반환점을 직접 선택해 보세요.</p>
+      <p><NuxtLink to="/map">지도 실험실 열기</NuxtLink></p>
+    </section>
+
+    <section id="download">
+      <h2>변환 결과를 다시 받고 싶어요</h2>
+      <p>기존 결과 화면이나 저장한 링크를 열고 파일을 내려받으세요. 정리가 끝난 파일은 원본을 다시 올려 변환해야 합니다. 업로드 화면에서 파일 보관 안내를 확인할 수 있습니다.</p>
+      <p><NuxtLink to="/viz/upload">내 파일로 변환하기</NuxtLink></p>
+    </section>
+
+    <section id="delete">
+      <h2>업로드한 파일을 지우고 싶어요</h2>
+      <ol>
+        <li><SupportEmail subject="업로드 파일 삭제 요청" />로 삭제 요청을 보내세요.</li>
+        <li>사용한 기능, 대략적인 업로드 시각과 파일 형식을 적어 주세요. 원본 파일과 결과 링크는 보내지 마세요.</li>
+        <li>운영자가 해당 작업을 확인할 수 있도록 회신으로 안내하는 절차를 따라 주세요.</li>
+      </ol>
+      <p><NuxtLink to="/privacy#files">파일 보관 기간과 개인정보처리방침</NuxtLink></p>
+    </section>
+
+    <section id="contact">
+      <h2>오류를 발견했어요</h2>
+      <p>사용한 기기와 브라우저, 문제가 생긴 단계와 오류 문구를 알려 주세요. 지도 문제는 실제 집 주소 대신 가까운 역이나 공원 이름으로 설명해 주세요.</p>
+      <p>일반 오류는 <a href="https://github.com/Gi-Di-Zi/geo/issues">GitHub 공개 이슈</a>에도 남길 수 있습니다. 공개 글에 연락처나 파일, 좌표를 올리지 마세요. 비공개 문의는 이메일로 보내 주세요.</p>
+    </section>
+  </GuidePage>
+</template>

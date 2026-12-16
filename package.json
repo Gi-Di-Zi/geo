@@ -19,7 +19,7 @@
     "thumbs": "node scripts/thumbs.ts",
     "test": "node --test scripts/lint-scope.test.mjs tests/directions/transit.test.ts tests/directions/arrivals.test.ts tests/link/reference-updates.test.ts tests/link/reference-schedule.test.ts tests/link/core.test.ts tests/link/reference.test.ts tests/link/administrative.test.ts tests/link/administrative-service.test.ts tests/link/location.test.ts tests/link/location-resolve.test.ts tests/link/all.test.ts tests/link/boundary.test.ts tests/link/files.test.ts tests/link/jobs.test.ts tests/link/chunks.test.ts tests/viz/recommend.test.ts tests/viz/delivery.test.ts tests/viz/page-head.test.ts tests/viz/project-readiness.test.ts tests/viz/visit-analytics.test.ts tests/notes/concept-notes.test.ts && python3 tests/viz/upload-runner.test.py",
     "pretest": "npm run lint",
-    "test:viz": "node --test tests/viz/portfolio.test.ts tests/viz/visit-analytics.test.ts",
+    "test:viz": "node --test tests/viz/portfolio.test.ts tests/viz/public-pages.test.ts tests/viz/visit-analytics.test.ts",
     "link:reference": "node --env-file-if-exists=.env scripts/link-reference.ts",
     "link:administrative": "node --env-file-if-exists=.env scripts/link-administrative.ts",
     "link:maintenance": "node --env-file-if-exists=.env scripts/link-maintenance.ts",
@@ -88,5 +88,10 @@
     "shpjs": "6.2.0",
     "typescript": "6.0.3",
     "vue-tsc": "3.3.7"
+  },
+  "overrides": {
+    "@loaders.gl/compression@4.5.5": {
+      "fflate": "0.7.5"
+    }
   }
 }

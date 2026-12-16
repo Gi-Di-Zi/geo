@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { articles } from '#shared/public-pages'
+
 // 개념 정리노트: 주제 하나 = 줄 하나, 묶음(공통·벡터…) → 유형별. 펼치면(<details>) 1 무엇인가(+차원별) → 2 종류 → 3 차이 → 4 이어지는 질문(그 안에 또 <details>)
 // 줄 표식: ★중요(핵심 개념)만. 차원은 유형 제목에
 // 그림은 app/note-figs/<fig 또는 노트 id>.vue. 펼칠 때 처음 불러오고, 펼칠 때마다 처음부터 재생 (key를 바꿔 새로 그림)
@@ -78,8 +80,9 @@ watch(() => route.hash, openHash)
   <div>
     <FlowSteps />
     <div class="wrap page">
-      <h1 class="head">공간 데이터 개념 정리</h1>
+      <h1 class="head">{{ articles.notes.title }}</h1>
       <p class="lead muted">정의 → 종류 → 차이 → 이어지는 질문 순서로 정리했습니다. 항목마다 출처를 달았습니다.</p>
+      <ArticleSources :sources="articles.notes.sources" />
 
       <template v-for="s in sections" :key="s.cat.id">
         <h2 v-if="s.group" class="grp">{{ s.group }}</h2>

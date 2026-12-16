@@ -168,7 +168,7 @@ useHead(() => {
   const stage = flow[at.value]!
   const format = `${spec.extensions[0]} ${spec.name}`
 
-  return pageHead(route.path, `${format} · ${stage.name} · 공간 데이터 시각화`, `${cat.name} 예시 · ${format} ${stage.name}. ${stage.text}`)
+  return pageHead(route.path, `${format} · ${stage.name}`, `${cat.name} 시각화 예시에서 ${format} 형식의 ${stage.name} 단계를 확인하세요. ${stage.text}`)
 })
 </script>
 
@@ -186,6 +186,7 @@ useHead(() => {
       <p class="pager"><NuxtLink :to="{ path: '/', query: { type: cat.id } }" class="btn">← 확장자 다시 고르기</NuxtLink></p>
     </div>
     <template v-else-if="step === 'view'">
+      <h1 class="sr-only">{{ spec.name }} {{ spec.extensions[0] }} 시각화</h1>
       <section v-if="!embed && mine && mapReady && job?.job.recipe" class="job-results" aria-label="내 파일 결과 내려받기">
         <strong>변환 결과</strong>
         <span v-if="removal" class="small keep" title="이 서버는 업로드 원본과 결과를 보관하지 않습니다">서버에 보관하지 않음 · {{ removal }}에 지움 — 바로 내려받으세요</span>

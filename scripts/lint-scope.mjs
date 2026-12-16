@@ -6,6 +6,20 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('../', import.meta.url))
 
 const files = [
+  'nuxt.config.ts',
+  'app/app.vue',
+  'app/error.vue',
+  'app/pages/privacy.vue',
+  'app/pages/link-reference.vue',
+  'app/pages/help.vue',
+  'app/pages/viz/concepts.vue',
+  'app/pages/viz/tools/[tool].vue',
+  'app/components/SupportEmail.vue',
+  'app/components/GuidePage.vue',
+  'app/components/ArticleSources.vue',
+  'shared/public-pages.ts',
+  'server/routes/sitemap.xml.get.ts',
+  'server/plugins/search-privacy.ts',
   'scripts/transit-data.ts',
   'scripts/destination-data.ts',
   'scripts/national-data.ts',
@@ -112,6 +126,7 @@ const files = [
   'tests/viz/mcp-app-host.ts',
   'tests/viz/recommend.test.ts',
   'tests/viz/page-head.test.ts',
+  'tests/viz/public-pages.test.ts',
   'tests/viz/portfolio.test.ts',
   'tests/viz/visit-analytics.test.ts',
   'tests/viz/project-readiness.test.ts',

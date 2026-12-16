@@ -3,12 +3,15 @@ import { kindLabels } from '#shared/viewers'
 
 const route = useRoute()
 const tool = toolOf(String(route.params.tool))
+
 if (!tool) throw createError({ statusCode: 404, message: '없는 도구' })
+
 const type = toolTypes.find(t => t.id === tool.type)
 const usages = usagesOf(tool.id)
 const statusLabels = { active: '사용 중', stale: '업데이트 중단', dead: '개발 종료' }
 const serves = tool.serves?.map(k => kindLabels[k]).join(', ')
-useHead(() => pageHead(route.path, `${tool.name} · 공간 데이터 시각화`, `${tool.name}의 용도와 개발 상태를 확인하고 관련 공간 데이터 처리 예시를 살펴보세요.`))
+
+useHead(() => pageHead(route.path, `${tool.name} · 도구 안내`, `${tool.name}의 용도와 개발 상태를 확인하고, 이 도구를 사용하는 공간 데이터 처리 예시를 살펴보세요.`))
 </script>
 
 <template>

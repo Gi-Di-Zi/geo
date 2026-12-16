@@ -5,7 +5,7 @@ import type { NuxtError } from '#app'
 const props = defineProps<{ error: NuxtError }>()
 const missing = computed(() => props.error.statusCode === 404)
 
-useHead({ title: missing.value ? '페이지를 찾을 수 없음 · geo-web-bridge' : '오류 · geo-web-bridge' })
+useHead({ meta: [{ name: 'robots', content: 'noindex' }], title: missing.value ? '페이지를 찾을 수 없음 · geo-web-bridge' : '오류 · geo-web-bridge' })
 </script>
 
 <template>

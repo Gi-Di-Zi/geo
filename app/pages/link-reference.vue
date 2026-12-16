@@ -1,26 +1,49 @@
 <script setup lang="ts">
+import { object, optional, string } from 'zod/mini'
+
 definePageMeta({ path: '/link/reference' })
-useHead(pageHead('/link/reference', '주소·코드 기준자료', '법정동·행정동 코드의 기준자료와 갱신 상태를 확인하고 원문을 열어 볼 수 있습니다.'))
+
+useHead(pageHead('/link/reference', '주소·코드 기준자료', '법정동·행정동 코드의 출처와 기준일, 자료별 건수와 갱신 상태를 확인하고 원문을 열어 볼 수 있습니다.'))
+
 type Source = { id: string; label: string; available: boolean; source: string; sourceUrl: string; version: string; count: number; relationCount?: number; sourceDate?: string | null; publishedAt?: string | null; checkedAt?: string | null; activatedAt?: string | null; ingestedAt?: string | null; warning?: string; state: string; message?: string }
+
 type Status = { day: string; state: 'ready' | 'checking' | 'done' | 'failed'; canUpdate: boolean; retryAt?: string; message: string; lastCheckedAt: string | null; lastUpdatedAt: string | null; sources: Source[] }
+
 // 갱신은 서버가 하루 한 번 자동으로 한다 (server/plugins/link-reference.ts). 이 화면은 상태만 본다
 const data = ref<Status>(), error = ref('')
 let timer: ReturnType<typeof setTimeout> | undefined, live = true
 const stamp = (value?: string | null) => value ? new Date(value).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }) : '미제공'
-function schedule() {
-  clearTimeout(timer)
-  if (data.value?.state === 'checking') timer = setTimeout(() => { load().catch(showError) }, 1500)
-}
-function showError(value: unknown) {
-  const e = value as { data?: { data?: { message?: string }; message?: string }; message?: string }
-  if (live) error.value = e.data?.data?.message || e.data?.message || '기준자료 상태를 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요.'
-}
+
+const responseError = object({
+  data: object({ message: optional(string()), data: optional(object({ message: string() })) }),
+})
+
 async function load() {
-  const result = await $fetch<Status>('/api/link/references')
-  if (live) { data.value = result; schedule() }
+  try {
+    const result = await $fetch<Status>('/api/link/references')
+
+    if (!live) return
+    data.value = result
+    clearTimeout(timer)
+
+    if (result.state === 'checking') timer = setTimeout(load, 1500)
+  }
+  catch (cause) {
+    if (!live) return
+
+    const body = responseError.safeParse(cause).data?.data
+
+    error.value = body?.data?.message || body?.message
+      || '기준자료 상태를 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요.'
+  }
 }
-onMounted(() => { load().catch(showError) })
-onBeforeUnmount(() => { live = false; clearTimeout(timer) })
+
+onMounted(load)
+
+onBeforeUnmount(() => {
+  live = false
+  clearTimeout(timer)
+})
 </script>
 
 <template>

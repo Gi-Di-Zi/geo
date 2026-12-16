@@ -1,16 +1,20 @@
 <script setup lang="ts">
+import { articles } from '#shared/public-pages'
+
 import { terms } from '#shared/catalog/terms'
 
 const label = (id: string) => terms.find(t => t.id === id)!.label
-useHead(pageHead('/viz/concepts', '개념 · 공간 데이터 시각화', '확장자별 예시에서 밑줄로 표시한 공간 데이터 용어를 목차에서 골라 뜻을 확인하세요.'))
+
+useHead(pageHead('/viz/concepts', '개념 · 공간 데이터 시각화', '확장자별 예시에서 밑줄로 표시한 공간 데이터 용어를 목차에서 골라 뜻과 관련 설명을 확인하세요.'))
 </script>
 
 <template>
   <div>
     <FlowSteps />
     <div class="wrap page">
-      <h1>기본 개념</h1>
+      <h1>{{ articles.concepts.title }}</h1>
       <p class="prose lead">확장자 페이지의 점선 밑줄 용어 풀이. 필요한 항목만 골라 읽기.</p>
+      <ArticleSources :sources="articles.concepts.sources" />
       <nav class="toc small" aria-label="개념 목록">
         <a v-for="t in terms" :key="t.id" :href="`#${t.id}`" class="chip">{{ t.label }}</a>
       </nav>

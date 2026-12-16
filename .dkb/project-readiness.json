@@ -7,7 +7,8 @@
   "donation": false,
   "monetization": "none",
   "documents": [
-    "legacy:wiki/qa-standards.md"
+    "legacy:wiki/qa-standards.md",
+    "common:required-screens-by-platform"
   ],
   "requirements": [
     {
@@ -117,6 +118,56 @@
         "app/pages/qgis.vue",
         "tests/qgis/plugins_test.py",
         "tests/qgis/desktop_check.py"
+      ]
+    },
+    {
+      "id": "screen.public_landing",
+      "title": "공개 페이지와 검색",
+      "platform": "web",
+      "documentId": "common:required-screens-by-platform",
+      "criterion": "처음 방문한 사람과 검색 로봇이 같은 서버 본문과 정규 주소를 읽을 수 있다. 검색어와 개별 작업 주소는 공개 목록에 들어가지 않는다.",
+      "files": [
+        "app/pages/index.vue",
+        "app/utils/page-head.ts",
+        "public/robots.txt",
+        "server/routes/sitemap.xml.get.ts",
+        "tests/viz/public-pages.test.ts"
+      ]
+    },
+    {
+      "id": "screen.privacy_policy",
+      "title": "개인정보처리방침",
+      "platform": "web",
+      "documentId": "common:required-screens-by-platform",
+      "criterion": "로그인 없이 공개 파일의 삭제 기준, 위치 전송, 통계 선택과 삭제 요청 방법을 확인할 수 있다. 지도와 업로드 화면에서도 해당 안내를 찾을 수 있다.",
+      "files": [
+        "app/pages/privacy.vue",
+        "app/pages/viz/upload.vue",
+        "app/pages/map.vue",
+        "tests/viz/public-pages.test.ts"
+      ]
+    },
+    {
+      "id": "screen.help_contact",
+      "title": "도움말과 문의",
+      "platform": "web",
+      "documentId": "common:required-screens-by-platform",
+      "criterion": "도구를 사용하다 막힌 사람이 공개 이슈에 개인정보를 올리지 않고 파일 삭제를 요청할 수 있다. 메일 앱을 열 수 없어도 연락처가 표시된다.",
+      "files": [
+        "app/pages/help.vue",
+        "app/components/SupportEmail.vue",
+        "tests/viz/public-pages.test.ts"
+      ]
+    },
+    {
+      "id": "screen.not_found",
+      "title": "없는 페이지",
+      "platform": "web",
+      "documentId": "common:required-screens-by-platform",
+      "criterion": "잘못된 주소에서 오류를 확인하고 홈이나 공개 도구로 돌아갈 수 있다. 해당 주소는 색인하지 않는다.",
+      "files": [
+        "app/error.vue",
+        "tests/viz/public-pages.test.ts"
       ]
     }
   ]
