@@ -4,6 +4,7 @@
 //       node scripts/pipeline.ts --job <.data/jobs/<id>>   (업로드 작업. 서버가 띄운다)
 //       node scripts/pipeline.ts --drop <up_xxxxxxxx>       (업로드 서버 방식의 표·레이어 지우기. 작업을 지울 때 서버가 부른다)
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { cpus, release } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -19,10 +20,16 @@ const root = resolve(import.meta.dirname, '..')
 // 원본을 사이트에서 바로 받게 하는 크기 상한 (넘으면 출처에서 받게 안내)
 const PUBLISH_LIMIT = 50 * 1024 * 1024
 
-const localImages = new Map([
-  ['local:tools', { tag: 'geo-web/tools', context: join(root, 'pipeline') }],
-  ['local:tippecanoe', { tag: 'geo-web/tippecanoe', context: 'https://github.com/felt/tippecanoe.git#2.79.0' }],
-])
+export function localImage(image: string, context = join(root, 'pipeline')) {
+  if (image === 'local:tippecanoe') return { tag: 'geo-web/tippecanoe', context: 'https://github.com/felt/tippecanoe.git#2.79.0' }
+
+  if (image !== 'local:tools') return
+
+  // 도구가 추가된 뒤에도 이전 latest 이미지를 재사용하지 않도록 빌드 명세로 구분한다.
+  const digest = createHash('sha256').update(readFileSync(join(context, 'Dockerfile'))).digest('hex')
+
+  return { tag: `geo-web/tools:${digest}`, context }
+}
 
 // DB 단계용 PostGIS. 레시피가 DB 도구를 쓰면 잠깐 띄우고 단계 컨테이너를 같은 네트워크에 붙인다
 const DB = { name: 'geo-postgis', net: 'geo-net', image: 'postgis/postgis:18-3.6' }
@@ -105,7 +112,7 @@ export async function loadFormats(): Promise<FormatSpec[]> {
 }
 
 function imageOf(image: string) {
-  const local = localImages.get(image)
+  const local = localImage(image)
 
   if (!local) return image
 

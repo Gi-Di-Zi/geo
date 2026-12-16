@@ -20,6 +20,26 @@ import { standaloneArchiveFolder } from '../../server/utils/standalone-archive.t
 import { DOWNLOAD_GRACE_MINUTES, EPHEMERAL_PARTS, ephemeralExpiry, markDownloaded, RESULT_MINUTES, STAGE_MINUTES, STARTUP_GRACE_MINUTES, sweepEphemeral } from '../../server/utils/ephemeral.ts'
 import { existsSync } from 'node:fs'
 import { utimes } from 'node:fs/promises'
+import { localImage } from '../../scripts/pipeline.ts'
+
+test('변환 도구는 같은 Dockerfile에서만 이미지를 재사용한다', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'geo-tools-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const file = join(dir, 'Dockerfile')
+  await writeFile(file, 'FROM python:3\n')
+  const before = localImage('local:tools', dir)
+  assert.ok(before)
+  assert.match(before.tag, /^geo-web\/tools:[a-f0-9]{64}$/)
+  assert.deepEqual(localImage('local:tools', dir), before)
+
+  await writeFile(file, 'FROM python:3\nRUN pip install h3==4.5.0\n')
+  const after = localImage('local:tools', dir)
+  assert.ok(after)
+  assert.notEqual(after.tag, before.tag)
+  assert.equal(after.context, dir)
+  assert.equal(localImage('local:tippecanoe', dir)?.tag, 'geo-web/tippecanoe')
+  assert.equal(localImage('postgis/postgis:18-3.6', dir), undefined)
+})
 
 const HOUR = 3600_000
 const T0 = Date.parse('2026-11-02T00:00:00Z')

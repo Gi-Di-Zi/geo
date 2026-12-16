@@ -49,7 +49,7 @@ npm run thumbs [-- <유형>/<확장자> …]          # 홈 카드 그림 다시
 npm run services                              # 서버 띄우기 (서비스 레시피 실행 시 pipeline이 자동으로도 띄움)
 ```
 
-- `local:tools` 이미지는 처음 쓸 때 자동 빌드, 나머지는 공개 이미지(`shared/catalog/tools.ts`의 `image`, 버전 고정).
+- `local:tools`는 `pipeline/Dockerfile`의 SHA-256을 이미지 태그로 씁니다. 도구 구성이 바뀌면 처음 쓸 때 새 이미지를 빌드하고, 이후에는 같은 태그의 이미지를 재사용합니다.
 - 레시피 두 종류: **파일**(결과를 파일로 구워 `public/data`에 둠)과 **서버**(변환 단계에 `type: 'server'` 도구. 벡터는 상시 PostGIS에 적재, 래스터는 `pipeline/serve`(단계·GeoServer 모두 `/serve`)에 COG로 두고 서버에 발행. 결과물 경로는 `/svc/<서버 id>/…`). 서버 레시피는 `shared/catalog/_server.ts`의 `serverRecipes`(벡터: GeoServer + martin)·`geoserverRaster`로 만든다. 서버 레이어 이름(DB 표 이름)은 확장자끼리 겹치면 안 됨(검사). 서버 화면은 `npm run services` + 개발 서버가 함께 떠 있어야 보임.
 - 정확도·측정 기록:
   - 벡터타일 레시피 끝에 `tileCount`(`shared/catalog/vector-2d/_vector.ts`) 단계 — 줌별로 타일에 남은 피처 수를 변환 전과 비교. `key` = 피처를 가르는 속성(식). 변환 전 수를 못 읽으면 단계 실패.
