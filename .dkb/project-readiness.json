@@ -45,6 +45,79 @@
         "scripts/link-reference.ts",
         "tests/link/reference.test.ts"
       ]
+    },
+    {
+      "id": "screen.home",
+      "title": "홈과 주요 도구 이동",
+      "platform": "web",
+      "documentId": "legacy:wiki/qa-standards.md",
+      "criterion": "PC와 모바일에서 시각화 예시, 주소·코드 변환, 지도 실험실과 외부 도구로 이동할 수 있다.",
+      "files": [
+        "app/pages/index.vue",
+        "tests/viz/portfolio.test.ts"
+      ]
+    },
+    {
+      "id": "screen.map",
+      "title": "지도 실험실",
+      "platform": "web",
+      "documentId": "legacy:wiki/qa-standards.md",
+      "criterion": "길찾기, 도착지 정하기, 모임 장소 정하기, 산책 코스 정하기에서 입력과 완료된 결과를 유지하고 탭을 떠나면 탐색을 중단한다. 지역 비교와 노면·경사 표시는 처음에 꺼져 있고 자료를 받지 못하면 재시도할 수 있다.",
+      "files": [
+        "app/pages/map.vue",
+        "app/components/TripFinder.vue",
+        "app/components/WalkPlanner.vue",
+        "tests/directions/transit.test.ts",
+        "tests/viz/portfolio.test.ts"
+      ]
+    },
+    {
+      "id": "screen.link",
+      "title": "주소·코드 변환",
+      "platform": "web",
+      "documentId": "legacy:wiki/qa-standards.md",
+      "criterion": "주소와 코드를 변환하고 여러 후보가 있거나 사전이 준비되지 않은 행에서 원문과 선택 방법을 확인할 수 있다.",
+      "files": [
+        "app/pages/link.vue",
+        "tests/link/administrative-service.test.ts",
+        "tests/link/web.test.ts"
+      ]
+    },
+    {
+      "id": "screen.notes",
+      "title": "개념 노트",
+      "platform": "web",
+      "documentId": "legacy:wiki/qa-standards.md",
+      "criterion": "홈에서 노트의 개별 질문을 열고 새로고침해도 같은 내용을 볼 수 있다.",
+      "files": [
+        "app/pages/notes.vue",
+        "tests/notes/concept-notes.test.ts",
+        "tests/viz/portfolio.test.ts"
+      ]
+    },
+    {
+      "id": "screen.ai",
+      "title": "AI 도구 연결",
+      "platform": "web",
+      "documentId": "legacy:wiki/qa-standards.md",
+      "criterion": "연결 방법을 확인하고 MCP 앱에서 파일 업로드, 변환 추천과 결과 내려받기를 진행할 수 있다.",
+      "files": [
+        "app/pages/ai.vue",
+        "tests/viz/mcp-app.test.ts",
+        "tests/link/apps.test.ts"
+      ]
+    },
+    {
+      "id": "screen.qgis",
+      "title": "QGIS 플러그인",
+      "platform": "web",
+      "documentId": "legacy:wiki/qa-standards.md",
+      "criterion": "설치 안내와 플러그인을 열고 QGIS에서 변환한 결과를 레이어로 추가할 수 있다.",
+      "files": [
+        "app/pages/qgis.vue",
+        "tests/qgis/plugins_test.py",
+        "tests/qgis/desktop_check.py"
+      ]
     }
   ]
 }

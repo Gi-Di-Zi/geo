@@ -332,6 +332,57 @@ test('지도 실험실은 역 이름으로 대중교통을 찾고 후보 전환�
   assert.deepEqual(faults, [])
 })
 
+test('다른 탭으로 이동하면 진행 중인 길찾기만 중단하고 입력과 완료된 경로를 유지한다', { timeout: 35_000 }, async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const field = (name: string) => page.getByRole('textbox', { name, exact: true })
+
+  await page.route('https://vector.openstreetmap.org/**', route => route.fulfill({
+    body: Buffer.alloc(0), contentType: 'application/vnd.mapbox-vector-tile', headers: { 'Access-Control-Allow-Origin': '*' },
+  }))
+  await page.route('https://bus.go.kr/**', route => route.abort())
+  const road = 'https://routing.openstreetmap.de/**'
+  const gate = Promise.withResolvers<void>()
+
+  t.after(() => gate.resolve())
+  await page.route(road, async route => {
+    await gate.promise
+    await route.fulfill({ status: 503, headers: { 'Access-Control-Allow-Origin': '*' } })
+  })
+  await page.goto(base + '/map')
+  await expect(button('경로 찾기')).toBeEnabled()
+
+  for (const [label, keyword] of [['출발', '서울역'], ['도착', '강남역']] as const) {
+    await field(label).fill(keyword)
+    await field(label).press('ArrowDown')
+    await page.keyboard.press('Enter')
+  }
+
+  await button('도보').click()
+  const request = page.waitForRequest(road)
+
+  await button('경로 찾기').click()
+  await request
+  await button('도착지 정하기').click()
+  await button('길찾기').click()
+  await expect(button('경로 찾기')).toBeEnabled()
+  await expect(field('출발')).toHaveValue('서울역')
+  await expect(field('도착')).toHaveValue('강남역')
+  gate.resolve()
+  await button('대중교통').click()
+  await button('경로 찾기').click()
+  const result = page.getByRole('region', { name: '탐색 결과' })
+
+  await expect(result).toBeVisible()
+  await button('산책 코스 정하기').click()
+  await button('길찾기').click()
+  await expect(result).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
 test('도로명 출발지와 지번 도착지를 검색하고 건물 위치가 확인된 주소로 길을 찾는다', { timeout: 45_000 }, async t => {
   const browser = await launch()
 

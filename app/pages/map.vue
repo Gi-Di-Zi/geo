@@ -78,7 +78,7 @@ const swapping = ref(false)
 const motion = ref(true)
 
 function changeTab(next: Tab) {
-  locating.value = undefined
+  if (next !== tab.value) cancelSearch()
   place.value = undefined
   error.value = ''
   optionsOpen.value = false
@@ -89,12 +89,14 @@ function changeTab(next: Tab) {
 
 let pending: AbortController | undefined
 let locationId = 0
+const network = new AbortController()
 
 async function loadNetwork() {
   failed.value = false
 
   try {
-    const response = await fetch(base + networkFile, { signal: AbortSignal.timeout(20000) })
+    const signal = AbortSignal.any([network.signal, AbortSignal.timeout(20000)])
+    const response = await fetch(base + networkFile, { signal })
 
     if (!response.ok) throw new Error('노선 자료 오류')
     const data = networkSchema.parse(await response.json())
@@ -103,19 +105,27 @@ async function loadNetwork() {
     districts.value = data.districts
     plan.value = transitPlanner(data)
   } catch {
-    failed.value = true
+    if (!network.signal.aborted) failed.value = true
   }
 }
 
 onMounted(loadNetwork)
 
-onBeforeUnmount(clearResult)
+onBeforeUnmount(() => {
+  network.abort()
+  cancelSearch()
+})
 
-function clearResult() {
+function cancelSearch() {
   locationId++
   locating.value = undefined
   pending?.abort()
+  pending = undefined
   busy.value = false
+}
+
+function clearResult() {
+  cancelSearch()
   error.value = ''
   routes.value = []
   selected.value = 0
@@ -251,7 +261,8 @@ async function search() {
       const options = mode.value === 'car' ? undefined : { hills: hills[mode.value], cycleways: cycleways.value }
       const results = await roadDirections(mode.value, from, to, AbortSignal.any([current.signal, AbortSignal.timeout(20000)]), options)
 
-      if (!current.signal.aborted) routes.value = results
+      if (current.signal.aborted) return
+      routes.value = results
     }
 
     if (routes.value.length && routing.value && !place.value) showResult()
@@ -260,7 +271,10 @@ async function search() {
       error.value = reason instanceof Error && reason.name === 'Error' ? reason.message : '경로를 불러올 수 없습니다. 잠시 후 다시 시도해 주세요.'
     }
   } finally {
-    if (pending === current) busy.value = false
+    if (pending === current) {
+      pending = undefined
+      busy.value = false
+    }
   }
 }
 </script>

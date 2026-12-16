@@ -142,6 +142,8 @@ function leave(event: FocusEvent) {
   dismiss()
 }
 
+onDeactivated(dismiss)
+
 onBeforeUnmount(dismiss)
 </script>
 
