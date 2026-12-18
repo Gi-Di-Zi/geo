@@ -34,12 +34,22 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 대표 예시와 
         await expect(data.getByRole('link', { name: '주소·코드 찾기' })).toHaveAttribute('href', '/link')
       }
 
-      if (width <= 390) {
-        const nav = page.getByRole('navigation', { name: '프로젝트', exact: true })
-        await expect(nav.locator('ul.projects li')).toHaveCount(4)
-        await expect(nav.getByRole('link', { name: '지도 실험실' })).toHaveAttribute('href', '/map')
-        assert.equal(await nav.locator('ul.projects li').evaluateAll(items => new Set(items.map(item => item.getBoundingClientRect().top)).size), 1)
+      const nav = page.getByRole('navigation', { name: '프로젝트', exact: true })
+      const tools = nav.getByRole('list', { name: '데이터 도구' })
+
+      await expect(tools.getByRole('link')).toHaveCount(3)
+
+      for (const [label, path] of [['지도 만들기', '/workbench'], ['주소·코드 변환', '/link'], ['공간 파일 변환', '/viz/upload']] as const) {
+        const link = tools.getByRole('link', { name: label, exact: true })
+
+        await expect(link).toBeInViewport()
+        await expect(link).toHaveAttribute('href', path)
+        await expect(link).not.toContainText('개발 중')
       }
+
+      assert.equal(await tools.locator('li').evaluateAll(items => new Set(items.map(item => item.getBoundingClientRect().top)).size), 1)
+      await expect(nav.getByRole('link', { name: /지도 실험실|공간 분석/ })).toHaveCount(0)
+      await expect(nav.getByText('배우기')).toHaveCount(0)
 
       const section = page.getByRole('region', { name: path === '/' ? '대표 예시' : '대표 예시로 시작하기', exact: true })
 
@@ -50,13 +60,15 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 대표 예시와 
         await expect.poll(() => link.locator('img').evaluate(img => img instanceof HTMLImageElement ? img.naturalWidth : 0)).toBeGreaterThan(0)
       }
 
-      // 주소·코드 변환은 정식 기능 (개발 중 표시 없음)
-      const menu = page.locator('.flow-bar details').first()
+      const menu = nav.getByRole('button', { name: '데이터 활용 예시' })
 
-      await menu.locator('summary').click()
-      await expect(menu.getByRole('link', { name: '국내 주소·코드 변환' })).toHaveAttribute('href', '/link')
-      await expect(menu.getByRole('link', { name: '국내 주소·코드 변환' })).not.toContainText('개발 중')
-      await menu.locator('summary').click()
+      await menu.focus()
+      await menu.press('Enter')
+      await expect(nav.getByRole('link', { name: /지도 실험실/ })).toHaveAttribute('href', '/map')
+      await expect(nav.getByRole('link', { name: /공간 분석/ })).toHaveAttribute('href', '/map?tab=analysis')
+      await expect(nav.getByRole('link', { name: '개념 정리노트' })).toHaveAttribute('href', '/notes')
+      await page.keyboard.press('Escape')
+      await expect(nav.getByRole('link', { name: /공간 분석/ })).toHaveCount(0)
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${path}: ${width}px 가로 넘침`)
     }
   }
@@ -106,6 +118,7 @@ test('기존 유형 선택과 대표 예시의 수집·전처리·변환·결과
     for (const [suffix, heading] of [['', '수집'], ['/preprocess', '전처리'], ['/convert', '웹 형태 변환']]) {
       assert.equal((await page.goto(base + example.path + suffix))?.status(), 200)
       await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()
+      await expect(page.getByRole('navigation', { name: '프로젝트' }).getByRole('link', { name: '지도 만들기' })).toBeInViewport()
       await expect(page.getByRole('navigation', { name: '변환 단계' }).getByRole('link', { name: /시각화·렌더링/ })).toHaveAttribute('href', example.path + '/view')
     }
 
@@ -845,6 +858,9 @@ test('추천 탭은 패널 밖에서 전환하며 도착지 후보와 모임의 
   await expect(people.nth(0)).toContainText(/서울역.*분/)
   await expect(people.nth(1)).toContainText(/강남역.*분/)
   await expect(drawer.locator('h3').first()).toHaveText('시청역까지')
+  await button('공간 분석').click()
+  await expect(page.getByRole('region', { name: '전국 공간 분석 예시' })).toBeVisible()
+  await expect(drawer).toBeHidden()
   await button('도착지 정하기').click()
   await expect(field('출발')).toHaveValue('서울역')
   await expect(candidates.nth(1)).toHaveAttribute('aria-pressed', 'true')
@@ -962,6 +978,11 @@ test('산책 코스는 시간 또는 반환점을 선택하고 도보로 출발�
   await expect(result).toContainText('서울역', { timeout: 9000 })
   await expect(directions).toBeVisible()
   assert.ok(requests.some(p => p.get('lonlats')?.split('|').length === 3))
+  await button('공간 분석').click()
+  await expect(page.getByRole('region', { name: '전국 공간 분석 예시' })).toBeVisible()
+  await button('산책 코스 정하기').click()
+  await expect(turn).toHaveValue('서울역')
+  await expect(directions).toBeVisible()
 
   for (const params of requests) {
     const places = params.get('lonlats')!.split('|')
@@ -1032,4 +1053,71 @@ test('서울 교통 자료가 없어도 부산에서 전국 지표를 따로 켜
   await expect(regional).toContainText('5,692,956명')
   await expect(regional).toContainText('230개 시군구')
   assert.equal(seoulRequests, 0)
+})
+
+test('데이터 활용 예시에서 지도 실험실 공간 분석을 열고 전국 자료를 비교한다', { timeout: 60_000 }, async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 1320, height: 920 } })
+  const errors: string[] = [], requests: string[] = []
+
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+
+    if (/seoul-transit|^\/api\//.test(path)) requests.push(path)
+  })
+  await page.route('https://vector.openstreetmap.org/**', route => route.fulfill({
+    body: Buffer.alloc(0), contentType: 'application/vnd.mapbox-vector-tile', headers: { 'Access-Control-Allow-Origin': '*' },
+  }))
+  await page.goto(base, { waitUntil: 'networkidle' })
+  const nav = page.getByRole('navigation', { name: '프로젝트' })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+
+  await button('데이터 활용 예시').click()
+  await nav.getByRole('link', { name: /공간 분석/ }).click()
+  await expect(page).toHaveURL(base + '/map?tab=analysis')
+  await expect(button('공간 분석')).toHaveAttribute('aria-pressed', 'true')
+  const analysis = page.getByRole('region', { name: '전국 공간 분석 예시' })
+  const region = analysis.getByLabel('지역 선택', { exact: true })
+  const topic = analysis.getByLabel('분석 주제')
+  const result = analysis.locator('.readout')
+
+  await expect(analysis.locator('canvas').first()).toBeVisible()
+  await expect(analysis).toContainText('2025 주거환경 만족 응답률')
+  await expect(analysis.locator('.leaders button')).toHaveCount(5)
+  await analysis.locator('.leaders button').first().click()
+  await expect(result).toContainText('1위 / 17개 시도')
+  await button('월세').click()
+  await analysis.getByLabel('전국 월세 기준').selectOption({ label: '30만 원 이하' })
+  await expect(analysis.getByRole('img')).toHaveAccessibleName('월세 30만 원 이하 비율 6단계')
+
+  for (const [label, value, count] of [['10인 이상 사업체', '2,211곳', 229], ['숙박·음식점업', '2,701곳', 229], ['외지인 방문', '5,692,956명', 230]] as const) {
+    await topic.selectOption({ label })
+    await expect(region.locator('option')).toHaveCount(count + 1)
+    await region.selectOption({ label: '부산광역시 해운대구' })
+    await expect(result).toContainText(value)
+    await expect(result).toContainText(count + '개 시군구')
+  }
+
+  for (const width of [1024, 871, 820, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 820 })
+    await expect(button('공간 분석')).toBeInViewport()
+    await expect(analysis.locator('canvas').first()).toBeInViewport()
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+    await expect(nav.getByRole('link', { name: '공간 파일 변환' })).toBeInViewport()
+  }
+
+  await page.reload()
+  await expect(analysis).toContainText('2025 주거환경 만족 응답률')
+  assert.deepEqual(requests, [])
+  await button('길찾기').click()
+  await expect(page).toHaveURL(base + '/map')
+  await expect(button('경로 찾기')).toBeEnabled()
+  await button('공간 분석').click()
+  await expect(analysis).toBeVisible()
+  await page.goBack()
+  await expect(button('길찾기')).toHaveAttribute('aria-pressed', 'true')
+  assert.deepEqual(errors, [])
 })

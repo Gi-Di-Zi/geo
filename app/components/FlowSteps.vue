@@ -1,57 +1,11 @@
 <script setup lang="ts">
 import type { FormatSpec } from '#shared/types'
 
-/**
- * 상단 막대. 예시(확장자) 안(spec 있음): 프로젝트 이름 | 유형·확장자 · 4단계 (어느 단계로든 오감).
- * 그 밖: 프로젝트 이름들 (세로 구분선, 지금 화면은 밑줄. 누르면 그 첫 화면, 기획 중인 자리는 이름만).
- * 오른쪽 끝: 외부 도구 연결(누르면 QGIS·AI 두 갈래) + 소개(/)로 돌아가는 화살표(소개 화면에선 숨김)
- */
 const props = defineProps<{ spec?: FormatSpec; step?: FlowStep }>()
 const route = useRoute()
 const cat = computed(() => props.spec && categoryOf(props.spec.category))
 const at = computed(() => flow.findIndex(s => s.id === props.step))
 const viz = vizProject
-
-const sections = [
-  { id: 'data', links: [
-    { to: '/workbench', title: '내 데이터로 지도 만들기' },
-    { to: '/link', title: '국내 주소·코드 변환' },
-    { to: '/viz/upload', title: '공간 파일 변환' },
-  ] },
-  { id: 'notes', links: [
-    { to: '/notes', title: '개념 정리노트' },
-    { to: '/viz', title: '공간 데이터 시각화 예시' },
-    { to: '/viz/sources', title: '데이터 받는 곳' },
-  ] },
-]
-
-const navigation = ref<HTMLElement>()
-
-function closeMenu(event: Event) {
-  const opened = navigation.value?.querySelector('details[open]')
-
-  if (opened instanceof HTMLDetailsElement) {
-    opened.open = false
-
-    if (event.type === 'keydown') opened.querySelector('summary')?.focus()
-  }
-}
-
-function outside(event: Event) {
-  const menu = navigation.value?.querySelector('details[open]')
-
-  if (menu && event.target instanceof Node && !menu.contains(event.target)) closeMenu(event)
-}
-
-onMounted(() => {
-  document.addEventListener('pointerdown', outside)
-  document.addEventListener('focusin', outside)
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', outside)
-  document.removeEventListener('focusin', outside)
-})
 
 const externals = [
   { to: '/qgis', name: 'QGIS 연결', badge: '베타', text: '플러그인 · 결과 주소 · 공간 서비스', icon: 'M12 4 3 9l9 5 9-5zM3 14l9 5 9-5' },
@@ -60,79 +14,134 @@ const externals = [
 
 const external = computed(() => externals.some(l => route.path === l.to))
 
-// 메뉴는 popover(맨 위 층, 바깥 누르기·Esc 닫기는 브라우저 몫). 열기 직전에 버튼 아래로 붙인다:
-// 버튼이 오른쪽 절반이면 오른쪽 끝, 왼쪽이면 왼쪽 끝을 맞춘다 (상단바는 sticky라 열린 동안 제자리)
-const extButton = ref<HTMLButtonElement>(), extMenu = ref<HTMLElement>()
+const examples = ref<HTMLElement>()
+const developer = ref<HTMLElement>()
 
-function placeMenu(e: Event) {
-  if (!('newState' in e) || e.newState !== 'open' || !extButton.value || !extMenu.value) return
-  const r = extButton.value.getBoundingClientRect(), s = extMenu.value.style
-  s.top = `${r.bottom + 8}px`
+const inExamples = computed(() => route.path === mapProject.base || route.path === notesProject.base
+  || (route.path.startsWith('/viz') && route.path !== '/viz/upload'))
 
-  if (r.left > innerWidth / 2) { s.right = `${innerWidth - r.right}px`; s.left = 'auto' }
-  else { s.left = `${r.left}px`; s.right = 'auto' }
+// 상단 고정 메뉴를 버튼에 맞추되 좁은 화면 양옆에 여백을 둔다.
+function placeMenu(event: Event, button: HTMLButtonElement | undefined) {
+  if (!('newState' in event) || event.newState !== 'open' || !button || !(event.target instanceof HTMLElement)) return
+  const rect = button.getBoundingClientRect()
+  const bottom = button.closest('nav')?.getBoundingClientRect().bottom ?? rect.bottom
+  const style = event.target.style
+
+  style.top = bottom + 6 + 'px'
+  style.right = Math.max(12, Math.min(innerWidth - rect.right, innerWidth - 350)) + 'px'
+  style.maxHeight = Math.max(innerHeight - bottom - 18, 0) + 'px'
 }
+
+const examplesButton = ref<HTMLButtonElement>()
+const developerButton = ref<HTMLButtonElement>()
+
+function closeMenus() {
+  examples.value?.hidePopover()
+  developer.value?.hidePopover()
+}
+
+onMounted(() => window.addEventListener('resize', closeMenus))
+
+onBeforeUnmount(() => window.removeEventListener('resize', closeMenus))
 </script>
 
 <template>
-  <nav ref="navigation" class="flow-bar" :aria-label="spec ? '변환 단계' : '프로젝트'" :style="{ '--c': cat?.color }">
-    <div class="wrap inner">
-      <template v-if="spec && cat">
-        <NuxtLink :to="viz.base" class="brand">{{ viz.name }}</NuxtLink>
-        <p class="where">
-          <NuxtLink :to="{ path: viz.base, query: { type: cat.id } }" class="chip" title="확장자 다시 고르기"><span class="chip-dot" />{{ cat.name }}</NuxtLink>
-          <strong class="ext">{{ spec.extensions[0] }}</strong>
-          <span class="name" :title="spec.name">{{ spec.name }}</span>
-        </p>
-        <ol class="steps">
-          <li v-for="(s, i) in flow" :key="s.id" :class="{ done: i < at, now: i === at }" :title="s.text">
-            <NuxtLink :to="{ path: stepPath(spec, s.id), query: route.query }" :aria-current="i === at ? 'step' : undefined">
-              <span class="no">{{ i < at ? '✓' : i + 1 }}</span><span class="label">{{ s.name }}</span>
-            </NuxtLink>
-          </li>
-        </ol>
-      </template>
-      <ul v-else class="projects">
-        <li v-for="p in projects" :key="p.id">
-          <details v-if="p.id === 'data' || p.id === 'notes'" class="project-menu" @keydown.esc="closeMenu">
-            <summary class="project">{{ p.name }}</summary>
-            <div class="project-links">
-              <NuxtLink v-for="item in sections.find(section => section.id === p.id)?.links" :key="item.to" :to="item.to" @click="closeMenu">{{ item.title }}</NuxtLink>
-            </div>
-          </details>
-          <NuxtLink v-else-if="p.base" :to="p.base" class="project" :aria-label="p.name" :class="{ developing: p.status }" :aria-current="route.fullPath === p.base ? 'page' : undefined">{{ p.name }}<small v-if="p.status" class="status">{{ p.status }}</small></NuxtLink>
-          <span v-else class="project soon" :title="p.summary">{{ p.name }}</span>
+  <header class="flow-bar" :style="{ '--c': cat?.color }">
+    <nav class="wrap main-nav" aria-label="프로젝트">
+      <NuxtLink to="/" class="home" title="소개로" aria-label="데이터 도구 소개로">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5" /></svg>
+        데이터 도구
+      </NuxtLink>
+      <ul class="projects" aria-label="데이터 도구">
+        <li v-for="tool in dataTools" :key="tool.to">
+          <NuxtLink :to="tool.to" class="project" :aria-current="route.path === tool.to ? 'page' : undefined">{{ tool.name }}</NuxtLink>
         </li>
       </ul>
-      <!-- 오른쪽: 화면별 버튼(slot) + 외부 도구 연결 (사이트 공용이라 어느 프로젝트에서나 같은 자리) + 맨 끝 소개로 화살표 -->
-      <div class="extra">
-        <slot />
-        <!-- 예시 화면은 단계가 길어 한 줄에 들어가게 아이콘만 (이름은 툴팁·화면 낭독) -->
-        <button ref="extButton" type="button" class="mcp" :class="{ icon: spec, on: external }" popovertarget="ext-menu" title="외부 도구 연결 (QGIS · AI)" aria-label="개발자 도구 · 외부 도구 연결">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7V3m6 4V3M6 7h12v4a6 6 0 0 1-12 0zm6 10v4" /></svg><template v-if="!spec">개발자 도구<svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg></template>
-        </button>
-        <div id="ext-menu" ref="extMenu" popover class="ext-menu" @beforetoggle="placeMenu">
-          <NuxtLink v-for="l in externals" :key="l.to" :to="l.to" class="ext" :aria-current="route.path === l.to ? 'page' : undefined" @click="extMenu?.hidePopover()">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="l.icon" /></svg>
-            <span><b>{{ l.name }}<small class="status">{{ l.badge }}</small></b><span>{{ l.text }}</span></span>
+      <button ref="examplesButton" class="menu-trigger" :class="{ on: inExamples }" popovertarget="examples-menu" type="button">
+        데이터 활용 예시<svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+      </button>
+      <div id="examples-menu" ref="examples" popover class="menu examples" @beforetoggle="placeMenu($event, examplesButton)">
+        <div class="lab">
+          <NuxtLink :to="mapProject.base" :aria-current="route.path === '/map' && route.query.tab !== 'analysis' ? 'page' : undefined" @click="closeMenus">
+            <b>지도 실험실</b>
+            <small>길찾기 · 도착지 · 모임 장소 · 산책 코스</small>
+          </NuxtLink>
+          <NuxtLink class="analysis-link" :to="analysisExample.to" :aria-current="route.path === '/map' && route.query.tab === 'analysis' ? 'page' : undefined" @click="closeMenus">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 2v9h12m-4-4 4 4-4 4" /></svg>
+            <span>{{ analysisExample.name }}<small>주거 · 사업체 · 외지인 방문 지도</small></span>
           </NuxtLink>
         </div>
-        <NuxtLink v-if="route.path !== '/'" to="/" class="home" title="소개로" aria-label="소개로">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m0 0 6-6m-6 6 6 6" /></svg>
+        <NuxtLink to="/viz" @click="closeMenus">공간 데이터 시각화 예시</NuxtLink>
+        <NuxtLink :to="notesProject.base" @click="closeMenus">{{ notesProject.name }}</NuxtLink>
+        <NuxtLink to="/viz/sources" @click="closeMenus">데이터 받는 곳</NuxtLink>
+      </div>
+      <button ref="developerButton" type="button" class="menu-trigger" :class="{ on: external }" popovertarget="ext-menu" aria-label="개발자 도구 · 외부 도구 연결">
+        개발자 도구<svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+      </button>
+      <div id="ext-menu" ref="developer" popover class="menu developer" @beforetoggle="placeMenu($event, developerButton)">
+        <NuxtLink v-for="l in externals" :key="l.to" :to="l.to" class="ext" @click="closeMenus">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="l.icon" /></svg>
+          <span><b>{{ l.name }}</b> · {{ l.badge }}<small>{{ l.text }}</small></span>
         </NuxtLink>
       </div>
-    </div>
-  </nav>
+    </nav>
+    <nav v-if="spec && cat" class="wrap inner" aria-label="변환 단계">
+      <NuxtLink :to="viz.base" class="brand">{{ viz.name }}</NuxtLink>
+      <p class="where">
+        <NuxtLink :to="{ path: viz.base, query: { type: cat.id } }" class="chip" title="확장자 다시 고르기"><span class="chip-dot" />{{ cat.name }}</NuxtLink>
+        <strong class="ext">{{ spec.extensions[0] }}</strong>
+        <span class="name" :title="spec.name">{{ spec.name }}</span>
+      </p>
+      <ol class="steps">
+        <li v-for="(s, i) in flow" :key="s.id" :class="{ done: i < at, now: i === at }" :title="s.text">
+          <NuxtLink :to="{ path: stepPath(spec, s.id), query: route.query }" :aria-current="i === at ? 'step' : undefined">
+            <span class="no">{{ i < at ? '✓' : i + 1 }}</span><span class="label">{{ s.name }}</span>
+          </NuxtLink>
+        </li>
+      </ol>
+      <div class="extra"><slot /></div>
+    </nav>
+    <div v-else-if="$slots.default" class="wrap extra"><slot /></div>
+  </header>
 </template>
 
 <style scoped>
 .flow-bar { position: sticky; top: 0; z-index: 25; background: var(--surface); border-bottom: 1px solid var(--rule); }
+
+.main-nav, .projects, .project, .home, .menu-trigger, .extra { display: flex; align-items: center; }
+.main-nav { gap: clamp(12px, 2vw, 26px); min-height: 60px; }
+.home, .project, .menu-trigger { text-decoration: none; white-space: nowrap; letter-spacing: -.02em; }
+.home { gap: 7px; color: var(--ink); font-size: 1.125rem; font-weight: 700; min-height: 40px; }
+.main-nav svg { width: 22px; height: 22px; flex: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+.home svg { color: var(--link); width: 26px; height: 26px; }
+.projects { align-self: stretch; padding: 0; margin: 0 auto 0 0; gap: clamp(12px, 2.4vw, 30px); list-style: none; }
+.projects::before { content: ''; height: 20px; border-left: 1px solid var(--rule); }
+.projects li { display: flex; align-self: stretch; }
+.project { position: relative; color: var(--ink); font-size: 1rem; font-weight: 600; }
+.project[aria-current=page]::after { content: ''; position: absolute; inset: auto 0 -1px; height: 3px; background: var(--link); }
+.menu-trigger { padding: 0; gap: 4px; border: 0; background: transparent; color: var(--ink-2); font: 600 .9375rem var(--font); min-height: 40px; cursor: pointer; }
+.main-nav .caret { width: 16px; height: 16px; }
+.home:hover, .project:hover, .project[aria-current=page], .menu-trigger:hover, .menu-trigger.on, .menu-trigger:has(+ :popover-open) { color: var(--link); }
+.menu-trigger:has(+ :popover-open) .caret { transform: rotate(180deg); }
+.menu { position: fixed; inset: auto; margin: 0; padding: 6px; width: min(19rem, calc(100vw - 24px)); overflow: auto; border: 1px solid var(--rule); border-radius: var(--r-panel); background: var(--surface); color: var(--ink); box-shadow: 0 12px 32px #16202a24; }
+.menu a { display: block; padding: 10px 12px; border-radius: 7px; color: var(--ink); font-size: .9375rem; font-weight: 600; line-height: 1.5; text-decoration: none; }
+.menu small { display: block; color: var(--ink-2); font-weight: 400; font-size: .8125rem; margin-top: 3px; }
+.menu a:hover, .menu a:focus-visible { background: var(--paper); }
+.menu a[aria-current=page] { color: var(--link); background: #eef5ff; }
+.menu .analysis-link, .menu .ext { display: flex; align-items: flex-start; gap: 8px; }
+.menu .analysis-link svg { width: 16px; color: var(--ink-2); }
+.menu .lab { padding-bottom: 6px; margin-bottom: 5px; border-bottom: 1px solid var(--rule); }
+.menu.developer { width: min(21rem, calc(100vw - 24px)); }
+.menu .ext { align-items: center; gap: 12px; font-weight: 400; }
+.menu .ext svg { color: var(--link); }
+.extra { gap: 8px; margin-left: auto; }
+.extra:empty { display: none; }
 .inner { display: flex; align-items: center; gap: 8px 18px; min-height: 56px; flex-wrap: wrap; padding-block: 6px; }
 .brand { font-weight: 700; color: var(--ink); text-decoration: none; letter-spacing: -0.02em; white-space: nowrap; }
 /* 세로 구분선: 프로젝트 | 유형·확장자, 프로젝트 이름끼리도 같은 선 */
-.brand + .where, .projects li + li { padding-left: 16px; border-left: 1px solid var(--rule); }
+.brand + .where { padding-left: 16px; border-left: 1px solid var(--rule); }
 .where { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.ext { color: var(--c); }
+.where .ext { color: var(--c); }
 .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 8rem; }
 .steps { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; gap: 4px; }
 .steps li { display: flex; align-items: center; gap: 4px; }
@@ -142,24 +151,6 @@ function placeMenu(e: Event) {
   display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 4px; border-radius: 999px;
   font-size: var(--fs-0); color: var(--ink-2); text-decoration: none; white-space: nowrap;
 }
-/* 프로젝트 이름들: 지금 프로젝트는 진하게 + 밑줄 */
-.project-menu { position: relative; }
-.project-menu summary { cursor: pointer; font-size: inherit; display: inline-flex; align-items: center; gap: 6px; list-style: none; }
-.project-menu summary::before { content: none; }
-.project-menu summary::after { content: ''; width: 6px; height: 6px; transform: translateY(-2px) rotate(45deg); border: solid currentColor; border-width: 0 1.5px 1.5px 0; }
-.project-menu[open] summary::after { transform: translateY(2px) rotate(225deg); }
-.project-menu[open] summary { color: var(--link); }
-.project-links { position: absolute; top: calc(100% + 8px); left: 0; width: min(16rem, 85vw); padding: 6px; background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; z-index: 3; }
-li:last-child .project-links { left: auto; right: 0; }
-.project-links a { display: block; padding: 10px; color: var(--ink); text-decoration: none; border-radius: 6px; }
-.project-links a:hover { background: var(--paper); }
-.projects { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
-.project { font-weight: 700; color: var(--ink-2); text-decoration: none; letter-spacing: -0.02em; white-space: nowrap; padding-block: 4px; border-bottom: 2px solid transparent; }
-.project:hover { color: var(--ink); }
-.project[aria-current='page'] { color: var(--ink); border-bottom-color: var(--ink); }
-.project.soon { font-weight: 500; color: var(--no); cursor: default; }
-.project.developing { font-weight: 500; }
-.status { margin-left: 6px; font-size: 0.75rem; font-weight: 500; padding: 2px 6px; border: 1px solid var(--rule); border-radius: 4px; }
 .steps a:hover { background: var(--surface); color: var(--ink); }
 .no {
   width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex: none;
@@ -169,56 +160,34 @@ li:last-child .project-links { left: auto; right: 0; }
 .done .no { background: var(--ink); border-color: var(--ink); color: #fff; }
 .now a { color: var(--ink); font-weight: 700; background: var(--surface); box-shadow: 0 0 0 1px var(--ink); }
 .now .no { border-color: var(--ink); }
-.extra { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.mcp {
-  display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--rule); border-radius: 999px;
-  font-size: var(--fs-0); font-weight: 600; color: var(--ink); background: var(--surface); text-decoration: none; white-space: nowrap;
+
+@media (max-width: 870px) {
+  .main-nav { display: grid; grid-template-columns: 1fr auto auto; gap: 0 20px; }
+  .projects { grid-column: 1 / -1; grid-row: 2; margin: 0; }
+  .projects::before { display: none; }
+  .project { min-height: 42px; }
 }
-.mcp.icon { justify-content: center; width: 32px; height: 32px; padding: 0; }
-.mcp { cursor: pointer; font-family: inherit; line-height: inherit; }
-.mcp:hover, .mcp:focus-visible { border-color: var(--ink-2); }
-/* 지금 QGIS·AI 화면이면 진하게 */
-.mcp.on { background: var(--ink); border-color: var(--ink); color: #fff; }
-.mcp svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.mcp .caret { width: 14px; height: 14px; margin-right: -4px; transition: rotate .2s; }
-.mcp:has(+ .ext-menu:popover-open) .caret { rotate: 180deg; }
-.ext-menu {
-  position: fixed; inset: auto; margin: 0; width: min(21rem, calc(100vw - 32px)); padding: 6px;
-  background: var(--surface); color: var(--ink); border: 1px solid var(--rule); border-radius: var(--r-panel);
-  box-shadow: 0 12px 32px rgb(22 32 42 / 0.16);
-  transition: opacity .18s ease-out, translate .18s ease-out;
-}
-@starting-style { .ext-menu:popover-open { opacity: 0; translate: 0 -6px; } }
-.ext { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; align-items: center; padding: 10px; border-radius: 8px; color: var(--ink); text-decoration: none; }
-.ext:hover, .ext:focus-visible { background: var(--paper); }
-.ext svg { width: 36px; height: 36px; padding: 8px; border-radius: 8px; background: var(--stage); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
-.ext[aria-current='page'] svg { background: var(--ink); color: #fff; }
-.ext > span { display: grid; line-height: 1.45; }
-.ext b { font-size: var(--fs-0); }
-.ext b + span { font-size: 0.8rem; color: var(--ink-2); }
-.home { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--rule); border-radius: 50%; color: var(--ink-2); background: var(--surface); }
-.home:hover, .home:focus-visible { border-color: var(--ink-2); color: var(--ink); }
-.home svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (max-width: 768px) {
   .inner { gap: 6px 12px; }
-  .projects { gap: 4px 10px; }
-  .projects li + li { padding-left: 10px; }
-  /* 좁으면 단계 줄만 옆으로 밀린다 */
   .steps { order: 3; width: 100%; overflow-x: auto; scrollbar-width: none; }
   .extra { margin-left: 0; }
 }
-/* 아주 좁으면 지금 단계만 이름을 보이고 나머지는 번호만 (이름은 title로) */
-@media (max-width: 480px) {
-  .projects { width: 100%; gap: 4px 6px; align-items: flex-start; justify-content: space-between; font-size: clamp(0.8125rem, 4vw, var(--fs-0)); }
-  .projects li + li { padding-left: 0; border-left: 0; }
-  .project { display: inline-block; }
-  .project-menu summary { gap: 4px; }
+@media (max-width: 560px) {
+  .main-nav { gap: 0 12px; }
+  .home { font-size: 1rem; gap: 4px; }
+  .home svg { width: 20px; height: 20px; }
+  .projects { justify-content: space-between; gap: 8px; }
+  .project { font-size: .9375rem; }
+  .menu-trigger { font-size: .8125rem; gap: 2px; }
+  .main-nav .caret { width: 13px; }
   .steps li:not(.now) .label { display: none; }
   .steps li:not(.now) a { padding-right: 4px; }
   .steps li + li::before { width: 12px; }
 }
-@media (max-width: 360px) {
-  .inner { padding-inline: 8px; }
-  .projects { column-gap: 4px; }
+@media (max-width: 370px) {
+  .main-nav { padding-inline: 10px; gap: 0 8px; }
+  .home { font-size: .875rem; }
+  .home svg { display: none; }
+  .project { font-size: .875rem; }
 }
 </style>

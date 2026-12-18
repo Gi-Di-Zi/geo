@@ -17,6 +17,7 @@ const props = defineProps<{
   map: OlMap
   purpose: 'home' | 'employers' | 'shops' | 'popularity'
   budget?: number
+  example?: boolean
   local: boolean
   areas?: Record<string, District>
   motion: boolean
@@ -49,6 +50,11 @@ const code = ref('')
 const current = computed(() => props.areas?.[code.value])
 const name = computed(() => national.value ? code.value.replace('세종특별자치시 세종시', '세종특별자치시') : current.value ? current.value.borough + ' ' + current.value.name : '')
 const detail = computed(() => scale.value.read(code.value))
+const names = computed(() => Object.keys(table.value).sort((a, b) => a.localeCompare(b, 'ko')))
+
+const leaders = computed(() => names.value.map(id => ({ id, ...scale.value.read(id) }))
+  .sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity)).slice(0, 5))
+
 const source = new VectorSource()
 const seoulCredit = '<a href="https://data.seoul.go.kr/dataList/OA-22160/S/1/datasetView.do" target="_blank" rel="noopener">서울특별시 행정동 경계</a>'
 const boundaryCredit = '<a href="https://sgis.kostat.go.kr" target="_blank" rel="noopener">통계청 SGIS</a> · <a href="https://github.com/vuski/admdongkor" target="_blank" rel="noopener">vuski 경계 가공</a> <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>'
@@ -151,21 +157,44 @@ function inspect(point: Coordinate) {
   const feature = source.getFeaturesAtCoordinate(point)[0]
   const id = String(feature?.getId() ?? '')
 
-  if (id === code.value) return
+  if (props.example && !id) return
   code.value = id
-  selected.clear(true)
+}
 
-  if (feature) selected.addFeature(feature)
+watch(code, id => {
+  selected.clear(true)
+  const feature = source.getFeatureById(id)
+
+  if (feature && !Array.isArray(feature)) selected.addFeature(feature)
+})
+
+function focusRegion(id: string) {
+  code.value = id
+
+  if (!id) return overview()
+  const feature = source.getFeatureById(id)
+  const extent = feature && !Array.isArray(feature) ? feature.getGeometry()?.getExtent() : undefined
+
+  if (extent) props.map.getView().fit(extent, { padding: [54, 48, 68, 48], maxZoom: 12 })
 }
 
 function center() {
   const [width, height] = props.map.getSize() ?? []
 
-  if (width && height) inspect(props.map.getCoordinateFromPixel([(width + props.inset()) / 2, height / 2]))
+  if (!props.example && width && height) inspect(props.map.getCoordinateFromPixel([(width + props.inset()) / 2, height / 2]))
 }
 
 async function overview() {
   if (!ready.value) return
+
+  if (props.example) {
+    const extent = source.getExtent()
+
+    if (extent) props.map.getView().fit(extent, { padding: [20, 24, 52, 24] })
+
+    return
+  }
+
   emit('overview')
 
   if (matchMedia('(max-width: 800px)').matches) {
@@ -226,7 +255,7 @@ async function load(country = national.value, fit = false) {
     source.addFeatures(features)
     ready.value = true
 
-    if (fit) await overview()
+    if (fit || props.example) await overview()
     else center()
   } catch {
     if (!active.signal.aborted) failed.value = true
@@ -240,17 +269,22 @@ watch(scale, () => {
 
 const events = [
   props.map.on('moveend', center),
+  props.map.on('change:size', () => {
+    if (props.example) void overview()
+  }),
   props.map.on('pointermove', e => {
     const view = props.map.getView()
 
-    if (!e.dragging && !view.getInteracting() && !view.getAnimating() && e.originalEvent instanceof PointerEvent && e.originalEvent.pointerType === 'mouse') inspect(e.coordinate)
+    if (!props.example && !e.dragging && !view.getInteracting() && !view.getAnimating() && e.originalEvent instanceof PointerEvent && e.originalEvent.pointerType === 'mouse') inspect(e.coordinate)
   }),
   props.map.on('singleclick', e => inspect(e.coordinate)),
 ]
 
 onMounted(() => {
-  props.map.getLayers().insertAt(1, layer)
-  props.map.getLayers().insertAt(2, outline)
+  const position = props.example ? 0 : 1
+
+  props.map.getLayers().insertAt(position, layer)
+  props.map.getLayers().insertAt(position + 1, outline)
   void load()
 })
 
@@ -266,8 +300,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="area-key" aria-label="지역 비교 지도">
-    <div class="row">
+  <section class="area-key" :class="{ example }" aria-label="지역 비교 지도">
+    <div v-if="!example" class="row">
       <button :aria-pressed="!national" :disabled="!areas" @click="load(false, true)">서울 전체</button>
       <button :aria-pressed="national" @click="load(true, true)">전국 보기</button>
       <button class="toggle" aria-label="지역 비교 끄기" aria-pressed="true" @click="emit('close')">
@@ -280,7 +314,7 @@ onBeforeUnmount(() => {
         <option v-for="n in rentLimits" :key="n" :value="n">{{ n }}만 원 이하</option>
       </select>
     </div>
-    <strong v-else>{{ scale.spec.name }}</strong>
+    <strong v-else-if="!example">{{ scale.spec.name }}</strong>
     <button v-if="failed" @click="load()">지역 자료 다시 불러오기</button>
     <span v-else-if="!ready" role="status">지역 자료 불러오는 중…</span>
     <template v-else>
@@ -295,12 +329,25 @@ onBeforeUnmount(() => {
         <span v-if="scale.missing"><i class="empty" />자료 없음</span>
       </div>
       <span class="reference">{{ scale.reference }} <b v-if="detail.difference">{{ detail.difference }}</b></span>
+      <div v-if="example" class="choose">
+        <select v-model="code" aria-label="지역 선택" @change="focusRegion(code)">
+          <option value="">지역 선택</option>
+          <option v-for="id in names" :key="id" :value="id">{{ id }}</option>
+        </select>
+        <button @click="overview">전국 보기</button>
+      </div>
       <div v-if="name" class="readout">
         <strong>{{ name }}</strong><b>{{ detail.value }}</b>
         <span v-if="detail.rank">{{ scale.cheaper ? '낮은' : '높은' }} 순 {{ detail.rank }}위 / {{ scale.count }}{{ unit }}</span>
         <span v-if="context">{{ context }}</span>
       </div>
       <div v-else class="readout">{{ national ? '지역을 누르면 수치와 순위가 보여요' : '서울 밖은 전국 보기로 비교하세요' }}</div>
+      <div v-if="example" class="leaders">
+        <h3>{{ scale.spec.name }} 상위 지역</h3>
+        <button v-for="item in leaders" :key="item.id" :aria-pressed="item.id === code" @click="focusRegion(item.id)">
+          <span>{{ item.rank }}위</span>{{ item.id }}<b>{{ item.value }}</b>
+        </button>
+      </div>
     </template>
   </section>
 </template>
@@ -346,4 +393,16 @@ i.empty { background: #64748b; width: 10px; flex: none; }
   .row select { font-size: .75rem; }
   .scale span:last-child:has(i.empty) { width: 100%; }
 }
+.area-key.example { position: static; width: auto; max-width: none; padding: 0; margin-top: 14px; box-shadow: none; gap: 10px; font-size: .9rem; }
+.example .reference, .example .scale { margin: 0; font-size: .8125rem; flex-wrap: wrap; }
+.example .ramp { min-width: 90px; }
+.example .readout { background: var(--paper); padding: 10px 12px; border: 0; border-radius: 6px; }
+.example .row { gap: 6px; }
+.example .row button, .choose button, .choose select { min-height: 36px; padding-inline: 9px; border: 1px solid #acb9c7; border-radius: 6px; }
+.choose { display: flex; gap: 8px; }
+.choose select { flex: 1; min-width: 0; color: var(--ink); background: white; font: inherit; }
+.leaders h3 { font-size: 1rem; margin-block: 10px; }
+.leaders button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; border-radius: 0; border-top: 1px solid var(--rule); text-align: left; }
+.leaders b { margin-left: auto; white-space: nowrap; }
+.leaders span { flex: none; font-weight: 400; }
 </style>

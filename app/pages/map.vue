@@ -27,6 +27,7 @@ const tabs = [
   { id: 'destination', name: '도착지 정하기', short: '도착지', icon: 'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z' },
   { id: 'meeting', name: '모임 장소 정하기', short: '모임 장소', icon: 'M15 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM3 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2M18 4a4 4 0 0 1 0 7m1 3a6 6 0 0 1 3 5v2' },
   { id: 'walk', name: '산책 코스 정하기', short: '산책 코스', icon: 'M4 11a8 8 0 1 1 3 7M4 5v6h6M9 14l3-5 3 5M12 9V6' },
+  { id: 'analysis', name: '공간 분석', short: '공간 분석', icon: 'M3 20h18M5 16V9h3v7zm6 0V4h3v12zm6 0v-5h3v5z' },
 ] as const
 
 type Tab = (typeof tabs)[number]['id']
@@ -52,7 +53,10 @@ const hasOptions = computed(() => {
   }
 })
 
-const tab = ref<Tab>('route')
+const route = useRoute()
+const router = useRouter()
+const tab = computed(() => tabs.find(item => item.id === route.query.tab)?.id ?? 'route')
+const analysing = computed(() => tab.value === 'analysis')
 const finder = ref<InstanceType<typeof TripFinder>>()
 const walker = ref<InstanceType<typeof WalkPlanner>>()
 const walkSpots = shallowRef<Place[]>([])
@@ -78,11 +82,15 @@ const swapping = ref(false)
 const motion = ref(true)
 
 function changeTab(next: Tab) {
-  if (next !== tab.value) cancelSearch()
+  if (next !== tab.value) {
+    void router.push({ path: '/map', query: { ...route.query, tab: next === 'route' ? undefined : next } })
+  } else resetPanel()
+}
+
+function resetPanel() {
   place.value = undefined
   error.value = ''
   optionsOpen.value = false
-  tab.value = next
   collapsed.value = false
   panel.value?.scrollTo(0, 0)
 }
@@ -109,7 +117,22 @@ async function loadNetwork() {
   }
 }
 
-onMounted(loadNetwork)
+// 전국 통계만 볼 때는 서울 대중교통망을 내려받지 않는다.
+function ensureNetwork() {
+  if (analysing.value || networkRequested) return
+  networkRequested = true
+  void loadNetwork()
+}
+
+let networkRequested = false
+
+onMounted(ensureNetwork)
+
+watch(tab, () => {
+  cancelSearch()
+  resetPanel()
+  ensureNetwork()
+})
 
 onBeforeUnmount(() => {
   network.abort()
@@ -289,7 +312,8 @@ async function search() {
           <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="item.icon" /></svg>{{ item.short }}
         </button>
       </div>
-      <div id="trip-drawer-host" class="sheet">
+      <LazyRegionalExamples v-if="analysing" />
+      <div v-show="!analysing" id="trip-drawer-host" class="sheet">
         <button type="button" class="handle" :aria-expanded="!collapsed" :aria-label="collapsed ? '검색 패널 펼치기' : '검색 패널 접기'" @click="collapsed = !collapsed">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
           <span v-if="collapsed">검색 패널 펼치기</span>
@@ -315,7 +339,7 @@ async function search() {
             <KeepAlive>
               <WalkPlanner v-if="walking" :spots="walkSpots" ref="walker" :lookup="lookup" :locating="locating" :motion="motion"
                 @locate="locate" @reset="locating = undefined; error = ''; place = undefined" />
-              <TripFinder v-else-if="!routing" :motion="motion" ref="finder" :key="tab" :picking="Boolean(place)" :collapsed="collapsed" :meeting="tab === 'meeting'" :lookup="lookup" :plan="plan"
+              <TripFinder v-else-if="!routing && !analysing" :motion="motion" ref="finder" :key="tab" :picking="Boolean(place)" :collapsed="collapsed" :meeting="tab === 'meeting'" :lookup="lookup" :plan="plan"
                 :locating="locating" @locate="locate" @reset="locating = undefined; error = ''; place = undefined" />
             </KeepAlive>
             <template v-if="routing">
@@ -371,11 +395,11 @@ async function search() {
             <JourneyList :routes="routes" :selected="selected" :transit="transit" :focus="focus"
               @choose="selected = $event; focus = -1; showOnMap()" @zoom="focus = $event; showOnMap()" />
           </div>
-          <VisitAnalytics />
+          <VisitAnalytics v-if="!analysing" />
         </div>
         </Transition>
       </div>
-      <div class="map-box">
+      <div v-if="!analysing" class="map-box">
         <DirectionsMap v-model:motion="motion" @spots="walkSpots = $event" @expand-map="collapsed = true" :drawer="showingDrawer" :stations="lookup?.stations" :collapsed="collapsed" :loop="walking"
           :districts="districts" :comparison="routing || walking ? undefined : finder?.comparison" :budget="finder?.budget"
           :start="routing ? start : walking ? walker?.start : undefined" :end="routing ? end : walking ? walker?.turn : finder?.end"
@@ -417,7 +441,8 @@ svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke
 .collapsed .handle svg { rotate: 180deg; }
 .tabs { position: absolute; z-index: 5; top: 16px; left: 18px; width: 388px; padding: 4px; border-radius: 14px; background: white; box-shadow: 0 3px 16px #12284626, 0 1px 3px #162e4626; }
 .tabs button { flex: 1 0 auto; min-height: 40px; white-space: nowrap; padding: 0 7px; border-radius: 10px; font-size: .875rem; letter-spacing: -.03em; }
-.tabs svg { width: 17px; height: 17px; }
+.tabs svg { display: none; width: 17px; height: 17px; }
+.tabs button[aria-pressed=true] svg { display: block; }
 .tabs button[aria-pressed=true] { color: white; background: var(--blue); }
 .tabs button:focus-visible { outline-offset: -3px; }
 .points { position: relative; display: grid; gap: 6px; padding-right: 41px; }
@@ -483,7 +508,7 @@ svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke
 }
 @media (max-width: 380px) {
   aside, .itinerary { padding-inline: 12px; }
-  .tabs svg, .modes svg { display: none; }
+  .tabs button[aria-pressed=true] svg, .modes svg { display: none; }
   .tabs { padding-inline: 4px; }
 }
 .planner { --ease: cubic-bezier(.16, 1, .3, 1); }

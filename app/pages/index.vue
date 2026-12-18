@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 첫 화면: 두 도구를 가로로 나란히. 하나를 펼치면 다른 하나는 세로 띠로 접힌다 (기본은 중심 도구인 시각화).
+// 지도 만들기와 주소 찾기를 먼저 제공하고 공개 예시와 설명을 아래에 펼친다.
 import { tools } from '#shared/catalog/tools'
 import { viewers } from '#shared/viewers'
 
@@ -91,10 +91,16 @@ async function show(id: string) {
             <NuxtLink to="/link" class="btn-go">주소·코드 찾기</NuxtLink>
           </nav>
           <p class="small muted local-note">미리보기는 이 탭에서 최대 24시간 유지됩니다. <a href="/geo-workbench.html" download>오프라인 도구 받기</a></p>
-          <NuxtLink :to="mapProject.base" class="map-link">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="5" cy="6" r="3" /><circle cx="19" cy="18" r="3" /><path d="M8 6h9a3 3 0 1 1 0 6H7a3 3 0 1 0 0 6h9" /></svg>
-            지도 실험실에서 길찾기
-          </NuxtLink>
+          <div class="map-examples">
+            <NuxtLink :to="mapProject.base" class="map-link">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="5" cy="6" r="3" /><circle cx="19" cy="18" r="3" /><path d="M8 6h9a3 3 0 1 1 0 6H7a3 3 0 1 0 0 6h9" /></svg>
+              지도 실험실에서 길찾기
+            </NuxtLink>
+            <NuxtLink :to="analysisExample.to" class="map-link">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20h18M5 16V9h3v7zm6 0V4h3v12zm6 0v-5h3v5z" /></svg>
+              지역별 공간 분석 예시
+            </NuxtLink>
+          </div>
         </header>
 
         <section class="notebook" aria-labelledby="notebook-title">
@@ -235,7 +241,8 @@ async function show(id: string) {
 .intro { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(22rem, 1fr); gap: 24px 4%; align-items: center; }
 .hero { min-width: 0; }
 .local-note { margin-top: 10px; }
-.map-link { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; margin-top: 10px; font-weight: 600; }
+.map-examples { display: flex; flex-wrap: wrap; gap: 0 18px; margin-top: 8px; }
+.map-link { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; font-weight: 600; }
 .map-link svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 2; }
 .hero h1 { margin-top: 6px; font-size: clamp(1.875rem, 3.3vw, var(--fs-5)); text-wrap: balance; }
 .notebook {
@@ -368,6 +375,8 @@ async function show(id: string) {
 @media (max-width: 560px) { .stack li { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
 @media (max-width: 480px) {
   .lead { font-size: 1.0625rem; }
+  .map-examples { font-size: .8125rem; column-gap: 12px; }
+  .map-link { gap: 4px; }
   .notebook ul { gap: 0 8px; justify-content: space-between; }
   .full h2 { font-size: var(--fs-3); text-wrap: balance; }
 }

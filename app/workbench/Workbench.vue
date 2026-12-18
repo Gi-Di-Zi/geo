@@ -410,9 +410,9 @@ function addPoint(point: Position) {
           <label>합계 낼 열<select v-model="current.measure"><option :value="-1">건수만 보기</option><option v-for="(h,i) in headers" :key="i" :value="i">{{ h }}</option></select></label>
         </template>
       </aside>
-      <section id="analysis" class="bench-analysis" aria-label="공간 분석">
+      <section id="analysis" class="bench-analysis" aria-label="내 지점 비교">
         <div class="bench-line">
-          <h2>공간 분석</h2>
+          <h2>내 지점 비교</h2>
           <button v-if="!current || current.manual" :aria-pressed="manual" @click="manual = !manual">{{ manual ? '지점 추가 중지' : '지도에서 지점 추가' }}</button>
           <label v-if="!offline" class="inline"><input v-model="roads" type="checkbox">도로 배경</label>
         </div>

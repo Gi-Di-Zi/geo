@@ -57,6 +57,7 @@ const files = [
   'app/utils/walk-conditions.ts',
   'app/utils/walk-tiles.ts',
   'app/components/AreaComparison.vue',
+  'app/components/RegionalExamples.client.vue',
   'app/components/WalkLayers.vue',
   'app/utils/map-symbols.ts',
   'app/utils/map-zoom.ts',
