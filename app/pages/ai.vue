@@ -109,7 +109,7 @@ const tools = [
       <section class="part" aria-labelledby="deployment">
         <h2 id="deployment">현재 공개 배포에서 가능한 범위</h2>
         <ul class="prose limits">
-          <li>파일은 최대 200MB, 업로드는 접속자별 하루 1GiB, 변환은 한 번에 하나입니다. 저장 공간이 부족하거나 다른 작업이 진행 중이면 새 요청을 거절합니다.</li>
+          <li>파일은 최대 20MiB, 업로드는 접속자별 하루 1GiB, 변환은 한 번에 하나입니다. 저장 공간이 부족하거나 다른 작업이 진행 중이면 새 요청을 거절합니다.</li>
           <li>파일 결과를 만드는 경로만 제공합니다. 서버 로컬 파일 경로·외부 URL 가져오기·새 공간 서비스 발행은 제공하지 않습니다.</li>
           <li>{{ publicUploadNotice }}</li>
           <li>준비된 26개 예시와 기존 공간 서버 데이터는 계속 조회할 수 있습니다.</li>

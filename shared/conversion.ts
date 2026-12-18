@@ -1,7 +1,7 @@
 import { tools } from './catalog/tools.ts'
 import type { FormatSpec, Recipe } from './types.ts'
 
-export const MAX_UPLOAD_BYTES = 200 * 1024 ** 2
+export const MAX_UPLOAD_BYTES = 20 * 1024 ** 2
 
 /** 업로드 서버 방식이 발행한 임시 서비스의 이용 기간. 발행 완료 시각부터 센다 (결과 파일 보관과는 별개) */
 export const SERVICE_HOURS = 48

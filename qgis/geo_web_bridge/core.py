@@ -18,7 +18,7 @@ from qgis.PyQt.QtCore import QUrl
 
 from .client import ServerError, download, get_json, post_file
 
-UPLOAD_LIMIT = 200 * 1024 ** 2
+UPLOAD_LIMIT = 20 * 1024 ** 2
 VIEWERS = [('auto', '자동 추천'), ('ol', 'OpenLayers'), ('maplibre', 'MapLibre GL JS'), ('deck', 'Deck.gl'), ('cesium', 'CesiumJS')]
 FORMS = [('files', '결과 파일 + 적용 코드'), ('html', '바로 열리는 HTML 지도')]
 # 예시 원본에서 열 파일: 유형에 맞는 확장자 중 가장 큰 것 (압축 안의 설명 json·csv·pdf는 건너뛴다)
@@ -120,7 +120,7 @@ def convert(server, path, fmt, intent, out_dir, report=lambda text, percent=None
     server = server.rstrip('/')
     size = os.path.getsize(path)
     if size > UPLOAD_LIMIT:
-        raise ServerError(f'파일이 {size / 1024 ** 2:.0f}MB로 서버 한도(200MB)를 넘습니다. 범위·피처를 줄이거나 직접 설치한 서버를 쓰세요.')
+        raise ServerError(f'파일이 {size / 1024 ** 2:.2f}MiB로 서버 한도(20MiB)를 넘습니다. 필요한 영역만 내보내거나 QGIS에서 직접 변환하세요.')
     fields = {'format': fmt, 'priority': intent.get('priority', 'balanced'), 'delivery': 'file', 'form': intent.get('form', 'files')}
     if intent.get('viewer', 'auto') != 'auto':
         fields['viewer'] = intent['viewer']

@@ -1,3 +1,4 @@
+import { LinkServiceError, readDelimited } from '../../../shared/link/delimited.ts'
 import ExcelJS from 'exceljs-community'
 import { crc32, inflateRawSync } from 'node:zlib'
 import type { InputRow, LinkBatch } from '../../../shared/link/types.ts'
@@ -19,11 +20,7 @@ export const linkLimits = {
   resultRows: limit('LINK_MAX_RESULT_ROWS', 100_000),
   resultBytes: limit('LINK_MAX_RESULT_BYTES', 60 * 1024 ** 2),
 }
-export class LinkServiceError extends Error {
-  code: string
-  statusCode: number
-  constructor(code: string, message: string, statusCode = 400) { super(message); this.code = code; this.statusCode = statusCode }
-}
+export { LinkServiceError }
 export interface InputSheet { name: string; rows: string[][]; issues: Record<string, string> }
 export interface InputBook { sheets: InputSheet[]; encoding: string; name: string }
 export interface FileSettings { sheet?: string; headerRow?: boolean | number; column?: number; encoding?: 'utf-8' | 'euc-kr' }
@@ -35,27 +32,7 @@ function validateBook(book: InputBook) {
 }
 
 export function parseDelimited(text: string, delimiter = text.includes('\t') ? '\t' : ','): string[][] {
-  if (text.length > linkLimits.uncompressedBytes) throw new LinkServiceError('FILE_TOO_LARGE', '입력 텍스트가 한도를 넘었습니다.', 413)
-  const rows: string[][] = [], row: string[] = []
-  let value = '', quoted = false, afterQuote = false
-  const cell = () => { row.push(value); value = ''; afterQuote = false; if (row.length > linkLimits.columns) throw new LinkServiceError('TOO_MANY_COLUMNS', '열 수 한도를 넘었습니다.') }
-  const line = () => { cell(); rows.push(row.splice(0)); if (rows.length > linkLimits.rows + 1) throw new LinkServiceError('TOO_MANY_ROWS', '행 수 한도를 넘었습니다.', 413) }
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i]!
-    if (quoted) {
-      if (ch === '"' && text[i + 1] === '"') { value += '"'; i++ }
-      else if (ch === '"') { quoted = false; afterQuote = true }
-      else value += ch
-    }
-    else if (ch === delimiter) cell()
-    else if (ch === '\r' || ch === '\n') { line(); if (ch === '\r' && text[i + 1] === '\n') i++ }
-    else if (ch === '"' && value === '' && !afterQuote) quoted = true
-    else if (afterQuote || ch === '"') throw new LinkServiceError('INVALID_CSV', 'CSV 따옴표 구문이 잘못되었습니다.')
-    else value += ch
-  }
-  if (quoted) throw new LinkServiceError('INVALID_CSV', '닫히지 않은 CSV 따옴표입니다.')
-  if (value || row.length || (text.length && !/[\r\n]$/.test(text))) line()
-  return rows
+  return readDelimited(text, delimiter, linkLimits)
 }
 
 /** 압축 해제 전에 중앙 디렉터리 크기·경로·암호화를 검사한다. */

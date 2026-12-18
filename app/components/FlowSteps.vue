@@ -12,7 +12,46 @@ const cat = computed(() => props.spec && categoryOf(props.spec.category))
 const at = computed(() => flow.findIndex(s => s.id === props.step))
 const viz = vizProject
 
-const compactNames = new Map([['viz', '시각화'], ['link', '주소·코드'], ['notes', '개념노트']])
+const sections = [
+  { id: 'data', links: [
+    { to: '/workbench', title: '내 데이터로 지도 만들기' },
+    { to: '/link', title: '국내 주소·코드 변환' },
+    { to: '/viz/upload', title: '공간 파일 변환' },
+  ] },
+  { id: 'notes', links: [
+    { to: '/notes', title: '개념 정리노트' },
+    { to: '/viz', title: '공간 데이터 시각화 예시' },
+    { to: '/viz/sources', title: '데이터 받는 곳' },
+  ] },
+]
+
+const navigation = ref<HTMLElement>()
+
+function closeMenu(event: Event) {
+  const opened = navigation.value?.querySelector('details[open]')
+
+  if (opened instanceof HTMLDetailsElement) {
+    opened.open = false
+
+    if (event.type === 'keydown') opened.querySelector('summary')?.focus()
+  }
+}
+
+function outside(event: Event) {
+  const menu = navigation.value?.querySelector('details[open]')
+
+  if (menu && event.target instanceof Node && !menu.contains(event.target)) closeMenu(event)
+}
+
+onMounted(() => {
+  document.addEventListener('pointerdown', outside)
+  document.addEventListener('focusin', outside)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', outside)
+  document.removeEventListener('focusin', outside)
+})
 
 const externals = [
   { to: '/qgis', name: 'QGIS 연결', badge: '베타', text: '플러그인 · 결과 주소 · 공간 서비스', icon: 'M12 4 3 9l9 5 9-5zM3 14l9 5 9-5' },
@@ -36,7 +75,7 @@ function placeMenu(e: Event) {
 </script>
 
 <template>
-  <nav class="flow-bar" :aria-label="spec ? '변환 단계' : '프로젝트'" :style="{ '--c': cat?.color }">
+  <nav ref="navigation" class="flow-bar" :aria-label="spec ? '변환 단계' : '프로젝트'" :style="{ '--c': cat?.color }">
     <div class="wrap inner">
       <template v-if="spec && cat">
         <NuxtLink :to="viz.base" class="brand">{{ viz.name }}</NuxtLink>
@@ -55,7 +94,13 @@ function placeMenu(e: Event) {
       </template>
       <ul v-else class="projects">
         <li v-for="p in projects" :key="p.id">
-          <NuxtLink v-if="p.base" :to="p.base" class="project" :aria-label="p.name" :class="{ developing: p.status }" :aria-current="route.path.startsWith(p.base) ? 'page' : undefined"><span class="full">{{ p.name }}</span><span class="compact">{{ compactNames.get(p.id) ?? p.name }}</span><small v-if="p.status" class="status">{{ p.status }}</small></NuxtLink>
+          <details v-if="p.id === 'data' || p.id === 'notes'" class="project-menu" @keydown.esc="closeMenu">
+            <summary class="project">{{ p.name }}</summary>
+            <div class="project-links">
+              <NuxtLink v-for="item in sections.find(section => section.id === p.id)?.links" :key="item.to" :to="item.to" @click="closeMenu">{{ item.title }}</NuxtLink>
+            </div>
+          </details>
+          <NuxtLink v-else-if="p.base" :to="p.base" class="project" :aria-label="p.name" :class="{ developing: p.status }" :aria-current="route.fullPath === p.base ? 'page' : undefined">{{ p.name }}<small v-if="p.status" class="status">{{ p.status }}</small></NuxtLink>
           <span v-else class="project soon" :title="p.summary">{{ p.name }}</span>
         </li>
       </ul>
@@ -63,8 +108,8 @@ function placeMenu(e: Event) {
       <div class="extra">
         <slot />
         <!-- 예시 화면은 단계가 길어 한 줄에 들어가게 아이콘만 (이름은 툴팁·화면 낭독) -->
-        <button ref="extButton" type="button" class="mcp" :class="{ icon: spec, on: external }" popovertarget="ext-menu" title="외부 도구 연결 (QGIS · AI)" aria-label="외부 도구 연결">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7V3m6 4V3M6 7h12v4a6 6 0 0 1-12 0zm6 10v4" /></svg><template v-if="!spec">외부 도구 연결<svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg></template>
+        <button ref="extButton" type="button" class="mcp" :class="{ icon: spec, on: external }" popovertarget="ext-menu" title="외부 도구 연결 (QGIS · AI)" aria-label="개발자 도구 · 외부 도구 연결">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7V3m6 4V3M6 7h12v4a6 6 0 0 1-12 0zm6 10v4" /></svg><template v-if="!spec">개발자 도구<svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg></template>
         </button>
         <div id="ext-menu" ref="extMenu" popover class="ext-menu" @beforetoggle="placeMenu">
           <NuxtLink v-for="l in externals" :key="l.to" :to="l.to" class="ext" :aria-current="route.path === l.to ? 'page' : undefined" @click="extMenu?.hidePopover()">
@@ -98,7 +143,16 @@ function placeMenu(e: Event) {
   font-size: var(--fs-0); color: var(--ink-2); text-decoration: none; white-space: nowrap;
 }
 /* 프로젝트 이름들: 지금 프로젝트는 진하게 + 밑줄 */
-.compact { display: none; }
+.project-menu { position: relative; }
+.project-menu summary { cursor: pointer; font-size: inherit; display: inline-flex; align-items: center; gap: 6px; list-style: none; }
+.project-menu summary::before { content: none; }
+.project-menu summary::after { content: ''; width: 6px; height: 6px; transform: translateY(-2px) rotate(45deg); border: solid currentColor; border-width: 0 1.5px 1.5px 0; }
+.project-menu[open] summary::after { transform: translateY(2px) rotate(225deg); }
+.project-menu[open] summary { color: var(--link); }
+.project-links { position: absolute; top: calc(100% + 8px); left: 0; width: min(16rem, 85vw); padding: 6px; background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; z-index: 3; }
+li:last-child .project-links { left: auto; right: 0; }
+.project-links a { display: block; padding: 10px; color: var(--ink); text-decoration: none; border-radius: 6px; }
+.project-links a:hover { background: var(--paper); }
 .projects { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
 .project { font-weight: 700; color: var(--ink-2); text-decoration: none; letter-spacing: -0.02em; white-space: nowrap; padding-block: 4px; border-bottom: 2px solid transparent; }
 .project:hover { color: var(--ink); }
@@ -155,11 +209,10 @@ function placeMenu(e: Event) {
 }
 /* 아주 좁으면 지금 단계만 이름을 보이고 나머지는 번호만 (이름은 title로) */
 @media (max-width: 480px) {
-  .full { display: none; }
-  .compact { display: inline; }
-  .projects { width: 100%; gap: 4px 6px; justify-content: space-between; font-size: clamp(0.8125rem, 4vw, var(--fs-0)); }
+  .projects { width: 100%; gap: 4px 6px; align-items: flex-start; justify-content: space-between; font-size: clamp(0.8125rem, 4vw, var(--fs-0)); }
   .projects li + li { padding-left: 0; border-left: 0; }
   .project { display: inline-block; }
+  .project-menu summary { gap: 4px; }
   .steps li:not(.now) .label { display: none; }
   .steps li:not(.now) a { padding-right: 4px; }
   .steps li + li::before { width: 12px; }

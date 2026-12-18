@@ -25,7 +25,14 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 대표 예시와 
 
     for (const path of ['/', '/viz']) {
       assert.equal((await page.goto(base + path))?.status(), 200)
-      await expect(page.locator('h1')).toContainText(path === '/' ? '공간 데이터를 웹으로 잇는 두 도구' : '공간 데이터 시각화')
+      await expect(page.locator('h1')).toContainText(path === '/' ? '내 데이터로 지도를 만들고' : '공간 데이터 시각화')
+
+      if (path === '/') {
+        const data = page.getByRole('navigation', { name: '데이터 도구', exact: true })
+
+        await expect(data.getByRole('link', { name: '내 데이터로 지도 만들기' })).toHaveAttribute('href', '/workbench')
+        await expect(data.getByRole('link', { name: '주소·코드 찾기' })).toHaveAttribute('href', '/link')
+      }
 
       if (width <= 390) {
         const nav = page.getByRole('navigation', { name: '프로젝트', exact: true })
@@ -44,7 +51,12 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 대표 예시와 
       }
 
       // 주소·코드 변환은 정식 기능 (개발 중 표시 없음)
-      await expect(page.locator('.flow-bar').getByRole('link', { name: /국내 주소·코드 변환/ })).not.toContainText('개발 중')
+      const menu = page.locator('.flow-bar details').first()
+
+      await menu.locator('summary').click()
+      await expect(menu.getByRole('link', { name: '국내 주소·코드 변환' })).toHaveAttribute('href', '/link')
+      await expect(menu.getByRole('link', { name: '국내 주소·코드 변환' })).not.toContainText('개발 중')
+      await menu.locator('summary').click()
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${path}: ${width}px 가로 넘침`)
     }
   }
@@ -585,9 +597,9 @@ test('빈 지도와 드래그는 길찾기 입력을 유지하고 표시된 장�
   await expect(motion).toHaveAttribute('aria-pressed', 'true')
   await expect(icon).not.toHaveCSS('transition-duration', '0s')
 
-  async function stationAt(offset: number) {
+  async function stationAt(offset: number, vertical = 0) {
     await expect.poll(async () => {
-      await page.mouse.move(x + offset, y)
+      await page.mouse.move(x + offset, y + vertical)
 
       return map.evaluate(node => getComputedStyle(node).cursor)
     }, { timeout: 1800, intervals: [50] }).toBe('pointer')
@@ -640,9 +652,12 @@ test('빈 지도와 드래그는 길찾기 입력을 유지하고 표시된 장�
   await expect(button('길찾기')).toHaveAttribute('aria-pressed', 'true')
   await expect(field('출발')).toHaveValue('')
   await expect(field('도착')).toHaveValue('')
+  // 장소 창을 닫으면 진행 중인 이동도 취소된다. 아래는 280ms 이동을 마친 역의 위치를 검사한다.
+  await page.waitForTimeout(350)
   await button('장소 선택 닫기').click()
   await expect(button('도착지로')).toHaveCount(0)
-  await page.mouse.move(x - 7, y + 23)
+  // 선택 핀이 사라진 다음 프레임에 역이 그려지므로 같은 위치로 이동해 다시 판별한다.
+  await stationAt(-7, 23)
   await expect(map).toHaveCSS('cursor', 'pointer')
   await page.mouse.click(x - 7, y + 23)
   await button('도착지로').click()

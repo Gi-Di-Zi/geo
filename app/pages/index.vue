@@ -3,7 +3,7 @@
 import { tools } from '#shared/catalog/tools'
 import { viewers } from '#shared/viewers'
 
-useHead(pageHead('/', 'geo-web-bridge · 공간 데이터 시각화', '공개 공간 데이터 예시를 둘러보고 내 파일 변환, 국내 주소·코드 조회, AI와 QGIS 연결 방법을 찾아보세요.'))
+useHead(pageHead('/', 'geo-web-bridge · 공간 데이터 지도와 분석', '내 표로 지도를 만들고 반경과 지역별 분포를 분석하세요. 국내 주소와 좌표를 변환하고 공개 공간 데이터의 처리 과정도 살펴볼 수 있습니다.'))
 
 const base = useRuntimeConfig().app.baseURL
 
@@ -61,8 +61,8 @@ const stack = [
 
 // 접힌 띠: 번호·이름·한 줄 설명·핵심어. 색은 위 가장자리 띠·핵심어에 쓴다
 const panels = [
-  { ...vizProject, no: '01', keys: ['3D Tiles', 'PMTiles', '점군', '웹 지도 4종'], color: 'var(--link)' },
-  { ...linkProject, no: '02', keys: ['PNU', '법정동·행정동', '필지 경계', '공시지가'], color: '#0F766E' },
+  { ...vizProject, keys: ['3D Tiles', 'PMTiles', '점군', '웹 지도 4종'], color: 'var(--link)' },
+  { ...linkProject, keys: ['PNU', '법정동·행정동', '필지 경계', '공시지가'], color: '#0F766E' },
 ]
 
 const shown = ref(vizProject.id)
@@ -84,9 +84,13 @@ async function show(id: string) {
     <div class="wrap page">
       <div class="intro">
         <header class="hero">
-          <p class="eyebrow">geo-web-bridge</p>
-          <h1>공간 데이터를 웹으로 잇는 두 도구</h1>
-          <p class="lead">내 파일을 웹 지도와 3D로 바꾸거나, 국내 주소와 코드로 위치와 필지 정보를 찾아보세요. 두 도구 모두 QGIS와 AI 대화에서도 쓸 수 있습니다.</p>
+          <h1>내 데이터로 지도를 만들고<br>위치와 거리를 비교하세요</h1>
+          <p class="lead">엑셀과 CSV를 이 기기에서 열어 좌표 오류를 확인하고, 주변 지점과 시군구별 분포를 살펴보세요.</p>
+          <nav class="go" aria-label="데이터 도구">
+            <NuxtLink to="/workbench" class="btn-go main">내 데이터로 지도 만들기</NuxtLink>
+            <NuxtLink to="/link" class="btn-go">주소·코드 찾기</NuxtLink>
+          </nav>
+          <p class="small muted local-note">미리보기는 이 탭에서 최대 24시간 유지됩니다. <a href="/geo-workbench.html" download>오프라인 도구 받기</a></p>
           <NuxtLink :to="mapProject.base" class="map-link">
             <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="5" cy="6" r="3" /><circle cx="19" cy="18" r="3" /><path d="M8 6h9a3 3 0 1 1 0 6H7a3 3 0 1 0 0 6h9" /></svg>
             지도 실험실에서 길찾기
@@ -114,7 +118,6 @@ async function show(id: string) {
         <section v-for="p in panels" :key="p.id" class="tool" :class="{ open: shown === p.id }" :style="{ '--c': p.color }" :aria-label="p.name">
           <Transition name="rail">
             <button v-show="shown !== p.id" class="rail" type="button" aria-expanded="false" :aria-controls="`${p.id}-body`" @click="show(p.id)">
-              <span class="no">{{ p.no }}</span>
               <b>{{ p.name }}</b>
               <span class="sum">{{ p.summary }}</span>
               <span class="keys"><span v-for="k in p.keys" :key="k" class="pill">{{ k }}</span></span>
@@ -125,7 +128,6 @@ async function show(id: string) {
             <div v-show="shown === p.id" :id="`${p.id}-body`" class="full">
               <template v-if="p.id === 'viz'">
                 <header>
-                  <p class="eyebrow"><span class="no">{{ p.no }}</span>{{ p.name }}</p>
                   <h2 id="viz-title" tabindex="-1">공간 데이터를 웹 지도와 3D로</h2>
                   <p class="lead">
                     실제 공개 원본을 수집하고 좌표계·인코딩·형상을 다듬어 웹에서 읽을 수 있는 형식으로 바꿉니다.
@@ -169,7 +171,6 @@ async function show(id: string) {
 
               <template v-else>
                 <header>
-                  <p class="eyebrow"><span class="no">{{ p.no }}</span>{{ p.name }}</p>
                   <h2 id="link-title" tabindex="-1">주소·코드를 서로 잇고, 필지까지</h2>
                   <p class="lead">
                     주소나 코드를 하나 넣으면 지번·도로명주소, PNU, 법정동·행정동 코드, 우편번호, 위치를 한 번에 찾습니다.
@@ -233,9 +234,9 @@ async function show(id: string) {
 .page { padding-top: 48px; padding-bottom: 24px; }
 .intro { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(22rem, 1fr); gap: 24px 4%; align-items: center; }
 .hero { min-width: 0; }
+.local-note { margin-top: 10px; }
 .map-link { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; margin-top: 10px; font-weight: 600; }
 .map-link svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 2; }
-.eyebrow { display: flex; align-items: center; gap: 8px; font-size: var(--fs-0); font-weight: 600; color: var(--ink-2); }
 .hero h1 { margin-top: 6px; font-size: clamp(1.875rem, 3.3vw, var(--fs-5)); text-wrap: balance; }
 .notebook {
   --accent: #5141a4;
@@ -286,7 +287,6 @@ async function show(id: string) {
   position: sticky; top: 72px; display: grid; align-content: start; gap: 12px; width: var(--rail); min-height: 24rem; padding: 30px 22px 24px;
   font: inherit; text-align: left; color: var(--ink); background: none; border: 0; cursor: pointer;
 }
-.rail .no { font-family: var(--mono); font-size: var(--fs-4); font-weight: 500; line-height: 1; color: var(--c); }
 .rail b { font-size: var(--fs-2); line-height: 1.35; }
 .sum { font-size: var(--fs-0); color: var(--ink-2); }
 .keys { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -296,7 +296,6 @@ async function show(id: string) {
 .rail:hover .more svg, .rail:focus-visible .more svg { translate: 4px 0; }
 
 .full { width: calc(100cqi - var(--rail) - var(--gap)); padding: 34px 36px 36px; }
-.full .eyebrow .no { font-family: var(--mono); color: var(--c); }
 .full h2 { margin-top: 6px; font-size: var(--fs-4); }
 .full h2:focus { outline: none; }
 /* 펼칠 때 내용이 위에서부터 차례로 떠오른다 */
@@ -361,7 +360,6 @@ async function show(id: string) {
   .tools { flex-direction: column; }
   .tool { flex: none; }
   .rail { position: static; width: 100%; min-height: 0; padding: 22px 18px 18px; gap: 8px; }
-  .rail .no { font-size: var(--fs-2); }
   .full { width: auto; padding: 28px 18px 28px; }
   .full-leave-active, .rail-leave-active { width: 100%; }
   .io { grid-template-columns: minmax(0, 1fr); }

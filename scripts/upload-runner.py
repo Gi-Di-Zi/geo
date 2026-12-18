@@ -16,7 +16,8 @@ ID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
 LABEL = 'org.geo.upload-job'
 DIRECTORY_LABEL = 'org.geo.upload-dir'
 BUSY = 75
-INPUT_LIMIT = 200 * 1024 ** 2
+INPUT_LIMIT = 20 * 1024 ** 2
+EXPANDED_LIMIT = 200 * 1024 ** 2
 OUTPUT_LIMIT = 4 * 1024 ** 3
 MIN_FREE = 10 * 1024 ** 3
 
@@ -45,8 +46,8 @@ def input_preflight(directory):
     try:
         with zipfile.ZipFile(source) as archive:
             entries = archive.infolist()
-            if len(entries) > 50_000 or sum(e.file_size for e in entries) > 2 * 1024 ** 3:
-                raise UploadRejected('ZIP은 파일 50,000개·압축 해제 크기 2GiB 이하여야 합니다.')
+            if len(entries) > 50_000 or sum(e.file_size for e in entries) > EXPANDED_LIMIT:
+                raise UploadRejected('ZIP은 파일 50,000개·압축 해제 크기 200MiB 이하여야 합니다.')
             for entry in entries:
                 name = entry.filename.replace('\\', '/')
                 mode = stat.S_IFMT(entry.external_attr >> 16)

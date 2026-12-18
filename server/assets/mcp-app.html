@@ -255,7 +255,7 @@
     const input = h('input', { type: 'file', hidden: true, onchange: e => upload(e.target.files[0]) })
     const zone = h('label', { class: 'drop' }, input,
       h('strong', {}, '파일 끌어 놓기 또는 고르기'),
-      h('span', { class: 'small muted' }, 'SHP는 zip으로(폴더째 가능), 타일셋은 zip 하나로. 최대 200MB · 한 번에 한 변환'))
+      h('span', { class: 'small muted' }, 'SHP는 zip으로(폴더째 가능), 타일셋은 zip 하나로. 최대 20MiB · 한 번에 한 변환'))
     zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('over') })
     zone.addEventListener('dragleave', () => zone.classList.remove('over'))
     zone.addEventListener('drop', e => { e.preventDefault(); zone.classList.remove('over'); upload(e.dataTransfer.files[0]) })

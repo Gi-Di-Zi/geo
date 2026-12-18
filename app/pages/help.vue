@@ -2,6 +2,7 @@
 useHead(pageHead('/help', '도움말·문의', '지도 경로가 나오지 않을 때 확인할 점, 공간 데이터 변환 결과를 내려받는 방법, 파일 삭제와 오류 신고를 위한 문의처를 안내합니다.'))
 
 const sections = [
+  { id: 'workbench-help', label: '내 표와 지도' },
   { id: 'map-help', label: '길찾기와 산책' },
   { id: 'download', label: '변환 결과 받기' },
   { id: 'delete', label: '파일 삭제 요청' },
@@ -14,6 +15,13 @@ const sections = [
     <template #intro>
       <p>이용 중 막힌 부분을 아래에서 확인하거나 <SupportEmail subject="이용 문의" />로 문의해 주세요.</p>
     </template>
+
+    <section id="workbench-help">
+      <h2>내 표를 계속 사용하고 싶어요</h2>
+      <p><NuxtLink to="/workbench">지도 만들기</NuxtLink>에서 원본 표와 검사 결과는 ‘전체 결과 CSV’로, 지도에 표시한 점은 ‘지도 GeoJSON’으로 저장하세요. 엑셀 수식은 값으로 붙여넣고 PNU는 텍스트 열로 준비하세요.</p>
+      <p>웹 미리보기는 같은 탭에서 처음 연 뒤 최대 24시간 유지합니다. 탭을 닫거나 ‘지우기’를 누르면 다시 열 수 없으니 먼저 저장하세요. <a href="/geo-workbench.html" download>오프라인 도구</a>는 브라우저에서 파일을 열어 반복해서 쓸 수 있습니다. 도로 배경과 주소 조회는 웹에서만 제공합니다.</p>
+      <p>서버 변환은 파일 20MiB, ZIP 해제 후 200MiB 이내입니다. 큰 자료는 QGIS에서 필요한 영역을 선택해 ‘선택한 객체를 다른 이름으로 저장’으로 내보내거나, PC에서 GDAL 등으로 처리하세요. QGIS의 Geo 변환 플러그인도 서버로 파일을 보냅니다.</p>
+    </section>
 
     <section id="map-help">
       <h2>경로가 나오지 않아요</h2>

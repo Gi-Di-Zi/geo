@@ -174,6 +174,18 @@ class UploadRunnerTests(unittest.TestCase):
                 self.assertEqual(json.loads((job / 'job.json').read_text())['state'], 'failed')
                 self.assertEqual(source.read_bytes(), original)
 
+    def test_input_size_boundary_before_conversion(self):
+        for size, code in [(20 * 1024 ** 2, 0), (20 * 1024 ** 2 + 1, 64)]:
+            with self.subTest(size=size):
+                job = self.job()
+                source = job / 'raw/input.geojson'
+                with source.open('wb') as stream:
+                    stream.truncate(size)
+                process = self.start(job)
+                process.communicate(timeout=6)
+                self.assertEqual(process.returncode, code)
+                self.assertEqual(source.stat().st_size, size)
+
     def test_zip_declared_uncompressed_limit_is_enforced(self):
         job = self.job('.zip')
         source = job / 'raw/input.zip'
@@ -181,7 +193,7 @@ class UploadRunnerTests(unittest.TestCase):
             archive.writestr('data.geojson', 'x')
         body = bytearray(source.read_bytes())
         central = body.index(b'PK\x01\x02')
-        struct.pack_into('<I', body, central + 24, 2 * 1024 ** 3 + 1)
+        struct.pack_into('<I', body, central + 24, 200 * 1024 ** 2 + 1)
         source.write_bytes(body)
         p = self.start(job)
         p.communicate(timeout=4)

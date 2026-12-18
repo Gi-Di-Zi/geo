@@ -206,7 +206,8 @@ function drop(e: DragEvent) {
     <div class="wrap body">
       <header class="head">
         <h1>내 파일로 해 보기</h1>
-        <p class="lead">파일 형식을 확인하고 사용할 지도에 맞는 변환 방법을 추천합니다. 한 번에 파일 한 개(최대 {{ MAX_UPLOAD_BYTES / 1024 ** 2 }}MB)를 변환할 수 있습니다. <NuxtLink to="/ai">AI 대화에서 사용하기</NuxtLink></p>
+        <p class="lead">표를 확인하려면 <NuxtLink to="/workbench">내 데이터로 지도 만들기</NuxtLink>에서 바로 열어 보세요. 큰 파일은 <NuxtLink to="/qgis">QGIS</NuxtLink>에서 관심 영역이나 필요한 속성만 추출한 뒤 변환하세요.</p>
+        <p class="lead">파일 형식을 확인하고 사용할 지도에 맞는 변환 방법을 추천합니다. 한 번에 파일 한 개(최대 {{ MAX_UPLOAD_BYTES / 1024 ** 2 }}MiB)를 변환할 수 있습니다. ZIP은 압축 해제 후 200MiB까지입니다. <NuxtLink to="/ai">AI 대화에서 사용하기</NuxtLink></p>
         <p class="small muted" role="status">{{ retention }} 결과 링크를 아는 사람도 파일을 열 수 있습니다. 민감한 자료는 올리지 마세요. <NuxtLink to="/privacy#files">파일 보관·삭제 안내</NuxtLink></p>
       </header>
 
