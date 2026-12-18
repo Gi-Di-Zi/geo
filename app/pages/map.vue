@@ -2,7 +2,7 @@
 import WalkPlanner from '../components/WalkPlanner.vue'
 import TripFinder from '../components/TripFinder.vue'
 import { metres, networkFile, networkSchema } from '#shared/directions/network'
-import { seoulTopics } from '#shared/directions/regions'
+import { seoulTopics, type SeoulTopic } from '#shared/directions/regions'
 import { checkSeoul } from '../utils/seoul-areas'
 import type { Place } from '#shared/directions/network'
 import { stationIndex } from '#shared/directions/search'
@@ -10,7 +10,7 @@ import { transitPlanner } from '#shared/directions/transit'
 import type { Filter, Journey } from '#shared/directions/transit'
 import { roadDirections } from '#shared/directions/road'
 
-useHead(pageHead('/map', '서울 분석 지도 · 동네 비교, 장소 추천과 길찾기', '서울 25개 자치구와 425개 행정동의 주거 환경, 사업체 수, 방문 통계를 비교하고 역이나 정류장까지 가는 길을 찾아보세요. 모임 장소와 산책 코스도 고를 수 있습니다.'))
+useHead(pageHead('/map', '서울 분석 지도 · 주거 만족도와 월세, 상권 인기, 도로 혼잡도', '서울 25개 자치구와 425개 행정동의 주거 만족도와 월세, 상권 인기, 사업체와 방문 통계를 비교하세요. 모임 장소와 산책 코스를 찾고 실시간 도로 혼잡도를 보며 경로를 탐색할 수 있습니다.'))
 
 const modes = [
   { id: 'transit', name: '대중교통', icon: 'M5 17V6q0-3 7-3t7 3v11q0 2-2 2H7q-2 0-2-2ZM5 12h14M8 19l-2 3m10-3 2 3M8 15h1m6 0h1M6 6h12' },
@@ -24,12 +24,15 @@ const filters = [
   { id: 'rail', name: '지하철' }, { id: 'mixed', name: '버스 + 지하철' },
 ] as const
 
-const trips = [
-  { id: 'route', title: '길찾기' },
-  { id: 'destination', title: '도착지 정하기' },
-  { id: 'meeting', title: '모임 장소 정하기' },
-  { id: 'walk', title: '산책 코스 정하기' },
-] as const
+const planners = {
+  home: { view: 'destination', label: '동네 추천' },
+  social: { view: 'meeting', label: '모임 장소' },
+  walk: { view: 'walk', label: '산책 코스' },
+} as const
+
+type View = 'analysis' | 'route' | 'destination' | 'meeting' | 'walk'
+
+type MapState = { topic: SeoulTopic; view: View }
 
 type Endpoint = 'start' | 'end' | number
 
@@ -54,31 +57,59 @@ const hasOptions = computed(() => {
 
 const router = useRouter()
 
-// 미리 그린 /map과 맞춘 뒤 기존 ?tab 링크와 새 주제 주소를 모두 읽는다.
 const mounted = ref(false)
-const switchingTo = ref<string>()
+const switchingTo = shallowRef<MapState>()
+const regionMap = ref<HTMLDivElement>()
+const regional = ref<{ destination?: Place }>()
 
-const subject = computed(() => {
+function plannerFor(id: SeoulTopic) {
+  if (id === 'home' || id === 'social' || id === 'walk') return planners[id]
+}
+
+// 미리 그린 /map과 맞춘 뒤 이전 주제·탭 링크도 해당 자료 안의 기능으로 연다.
+const state = computed<MapState>(() => {
+  if (!mounted.value) return { topic: 'home', view: 'analysis' }
+
+  if (switchingTo.value) return switchingTo.value
   const { query } = router.currentRoute.value
+  const id = query.topic ?? query.tab
 
-  return mounted.value ? switchingTo.value ?? query.topic ?? query.tab : undefined
+  if (id === 'destination' || id === 'route') return { topic: 'home', view: id }
+
+  if (id === 'meeting') return { topic: 'social', view: 'meeting' }
+
+  if (!query.topic && id === 'walk') return { topic: 'walk', view: 'walk' }
+  const topic = seoulTopics.find(item => item.id === id)?.id ?? 'home'
+  const planner = plannerFor(topic)
+  const view = planner && query.view === planner.view ? planner.view : query.view === 'route' ? 'route' : 'analysis'
+
+  return { topic, view }
 })
 
-const tab = computed(() => trips.find(item => item.id === subject.value)?.id ?? 'analysis')
+const tab = computed(() => state.value.view)
 const analysing = computed(() => tab.value === 'analysis')
-const topic = computed(() => seoulTopics.find(item => item.id === subject.value) ?? seoulTopics[0])
+const topic = computed(() => seoulTopics.find(item => item.id === state.value.topic)!)
+const planner = computed(() => plannerFor(state.value.topic))
+
+const area = computed(() => {
+  const id = state.value.topic
+
+  if (analysing.value && id !== 'walk' && id !== 'traffic') return id
+})
+
+function navigate(view: View, id = state.value.topic) {
+  const query = { ...router.currentRoute.value.query, tab: undefined, topic: id === 'home' ? undefined : id, view: view === 'analysis' ? undefined : view }
+  const next = { topic: id, view }
+
+  switchingTo.value = next
+  void router.push({ path: mapProject.base, query }).finally(() => {
+    if (switchingTo.value === next) switchingTo.value = undefined
+  })
+}
 
 const selection = computed({
-  get: () => analysing.value ? topic.value.id : tab.value,
-  set: (value: string) => {
-    const query = { ...router.currentRoute.value.query, tab: undefined, topic: value === 'home' ? undefined : value }
-
-    // 주소 전환을 기다리는 동안에도 바로 새 주제의 조작부를 보여 준다.
-    switchingTo.value = value
-    void router.push({ path: mapProject.base, query }).finally(() => {
-      if (switchingTo.value === value) switchingTo.value = undefined
-    })
-  },
+  get: () => state.value.topic,
+  set: (id: SeoulTopic) => navigate('analysis', id),
 })
 
 const finder = ref<InstanceType<typeof TripFinder>>()
@@ -112,7 +143,25 @@ function directions(to: Place, from?: Place) {
 
   if (from) start.value = from
   end.value = to
-  selection.value = 'route'
+  navigate('route')
+}
+
+function samePlace(current: Place | undefined, next: Place) {
+  return current?.name === next.name && metres(current.point, next.point) < 1
+}
+
+function openRoute() {
+  if (routing.value) return
+  const to = analysing.value ? regional.value?.destination : walking.value ? walker.value?.turn : finder.value?.end
+  const from = walking.value ? walker.value?.start : finder.value?.starts.find(item => item.active)?.place
+
+  if (to && (!samePlace(end.value, to) || (from && !samePlace(start.value, from)))) directions(to, from)
+  else navigate('route')
+}
+
+function meetAt(to: Place) {
+  navigate('meeting')
+  void nextTick(() => finder.value?.assign('end', to))
 }
 
 function resetPanel() {
@@ -158,7 +207,13 @@ onMounted(() => {
   ensureNetwork()
 })
 
-watch(tab, () => {
+watch([tab, () => state.value.topic], () => {
+  if (routing.value && state.value.topic === 'traffic') {
+    if (mode.value !== 'car') clearResult()
+    mode.value = 'car'
+    traffic.value = true
+  }
+
   cancelSearch()
   resetPanel()
   ensureNetwork()
@@ -208,6 +263,13 @@ function setPoint(key: Endpoint, value?: Place) {
 }
 
 function pick(value: Place) {
+  if (analysing.value) {
+    navigate(state.value.topic === 'walk' ? 'walk' : 'route')
+    void nextTick(() => { place.value = value })
+
+    return
+  }
+
   place.value = value
   locating.value = undefined
   collapsed.value = false
@@ -339,31 +401,44 @@ async function search() {
 <template>
   <div class="map-page">
     <FlowSteps />
-    <div class="planner" :class="{ collapsed, showingDrawer }" :data-map-motion="motion ? 'on' : 'off'">
+    <div class="planner" role="region" aria-label="서울 분석 지도" :class="{ collapsed, showingDrawer, analysing }" :data-map-motion="motion ? 'on' : 'off'">
       <h1 class="sr-heading">{{ mapProject.name }}</h1>
       <div class="subject" :data-tab="tab">
         <span class="city">서울</span>
         <label for="map-topic">분석 주제</label>
         <select id="map-topic" v-model="selection">
-          <optgroup label="지역 통계">
-            <option v-for="item in seoulTopics" :key="item.id" :value="item.id">{{ item.title }}</option>
-          </optgroup>
-          <optgroup label="장소와 경로">
-            <option v-for="item in trips" :key="item.id" :value="item.id">{{ item.title }}</option>
-          </optgroup>
+          <option v-for="item in seoulTopics" :key="item.id" :value="item.id">{{ item.title }}</option>
         </select>
+        <div class="views" role="group" aria-label="주제별 기능">
+          <button :aria-pressed="analysing" @click="navigate('analysis')">지도 보기</button>
+          <button v-if="planner" :aria-pressed="tab === planner.view" @click="navigate(planner.view)">{{ planner.label }}</button>
+          <button :aria-pressed="routing" @click="openRoute">경로 탐색</button>
+        </div>
       </div>
-      <KeepAlive>
-        <LazyRegionalExamples v-if="mounted && analysing" :topic="topic" @directions="directions" />
-      </KeepAlive>
-      <div v-show="!analysing" id="trip-drawer-host" class="sheet">
-        <button type="button" class="handle" :aria-expanded="!collapsed" :aria-label="collapsed ? '검색 패널 펼치기' : '검색 패널 접기'" @click="collapsed = !collapsed">
+      <div id="trip-drawer-host" class="sheet">
+        <button v-if="!analysing" type="button" class="handle" :aria-expanded="!collapsed" :aria-label="collapsed ? '검색 패널 펼치기' : '검색 패널 접기'" @click="collapsed = !collapsed">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
           <span v-if="collapsed">검색 패널 펼치기</span>
         </button>
         <Transition name="fold">
         <div v-show="!collapsed" ref="panel" class="panel">
           <aside>
+            <h2 v-if="analysing" class="data-title">{{ topic.title }}</h2>
+            <KeepAlive>
+              <LazyRegionalExamples v-if="area && regionMap" ref="regional" :topic="area" :target="regionMap" @directions="directions" @meet="meetAt" />
+            </KeepAlive>
+            <section v-show="analysing && !area" class="road-data">
+              <p>{{ topic.note }}</p>
+              <div id="road-key" />
+              <template v-if="selection === 'walk'">
+                <p>경사는 고도 자료로 추정합니다. 색이 없는 길은 정보가 부족하거나 표시 대상에서 제외된 구간입니다.</p>
+                <button class="primary" @click="navigate('walk')">시간이나 반환점으로 산책 코스 찾기</button>
+              </template>
+              <template v-else>
+                <p>혼잡도는 지도에만 표시합니다. 자동차 경로와 예상 소요 시간에는 반영되지 않습니다.</p>
+                <button class="primary" @click="openRoute">혼잡도를 보며 자동차 경로 찾기</button>
+              </template>
+            </section>
             <section v-if="place" class="place" aria-label="선택한 장소" @keydown.esc="place = undefined">
               <div class="selected-place">
                 <h2>{{ place.name }}</h2>
@@ -422,14 +497,16 @@ async function search() {
               </div>
               <button class="primary" :disabled="busy || (transit && !plan)" @click="search">{{ busy ? '경로 탐색 중…' : '경로 찾기' }}</button>
             </template>
-            <p v-if="error" class="error" role="alert">{{ error }}</p>
-            <p v-if="failed" class="error" role="alert">노선 자료를 불러오지 못했습니다. <button @click="loadNetwork">다시 받기</button></p>
-            <p v-else-if="!plan" class="notice" role="status">정류장과 노선을 불러오는 중…</p>
-            <p class="location-guide">
-              출발지와 도착지는 서울 안에서 선택하세요. 경로는 시 경계를 지날 수 있습니다.
-              검색어와 경로 좌표를 외부 서비스에 보낼 수 있습니다.
-              <NuxtLink to="/privacy#location" target="_blank" rel="noopener" aria-label="위치정보 이용 안내 (새 창)">위치정보 안내</NuxtLink>
-            </p>
+            <template v-if="!analysing">
+              <p v-if="error" class="error" role="alert">{{ error }}</p>
+              <p v-if="failed" class="error" role="alert">노선 자료를 불러오지 못했습니다. <button @click="loadNetwork">다시 받기</button></p>
+              <p v-else-if="!plan" class="notice" role="status">정류장과 노선을 불러오는 중…</p>
+              <p class="location-guide">
+                출발지와 도착지는 서울 안에서 선택하세요. 경로는 시 경계를 지날 수 있습니다.
+                검색어와 경로 좌표를 외부 서비스에 보낼 수 있습니다.
+                <NuxtLink to="/privacy#location" target="_blank" rel="noopener" aria-label="위치정보 이용 안내 (새 창)">위치정보 안내</NuxtLink>
+              </p>
+            </template>
           </aside>
           <div ref="itinerary" v-if="routes.length && routing && !collapsed" class="itinerary">
             <button ref="edit" type="button" class="edit" :aria-label="start?.name + ' → ' + end?.name + ' 경로 수정'" @click="editPoints">
@@ -443,12 +520,13 @@ async function search() {
         </div>
         </Transition>
       </div>
-      <div v-if="!analysing" class="map-box">
-        <DirectionsMap v-model:motion="motion" @spots="walkSpots = $event" @expand-map="collapsed = true" :drawer="showingDrawer" :stations="lookup?.visible" :collapsed="collapsed" :loop="walking"
+      <div v-show="area" ref="regionMap" class="region-map" tabindex="0" aria-label="지역별 통계 지도. 지역 선택 목록에서도 수치를 볼 수 있습니다." />
+      <div v-if="!area" class="map-box">
+        <DirectionsMap v-model:motion="motion" @spots="walkSpots = $event" @expand-map="collapsed = true" :drawer="showingDrawer" :stations="analysing ? undefined : lookup?.visible" :overview="analysing" :collapsed="collapsed" :loop="walking || (analysing && selection === 'walk')"
           :comparison="routing || walking ? undefined : finder?.comparison" :budget="finder?.budget"
           :start="routing ? start : walking ? walker?.start : undefined" :end="routing ? end : walking ? walker?.turn : finder?.end"
           :starts="routing || walking ? undefined : finder?.starts" :place="place" :journey="place ? undefined : currentJourney"
-          :focus="walking ? -1 : routing ? focus : finder?.focus ?? -1" :transit="!walking && (!routing || transit)" :traffic="routing && mode === 'car' && traffic && !place"
+          :focus="walking ? -1 : routing ? focus : finder?.focus ?? -1" :transit="!walking && (!routing || transit)" :traffic="analysing ? selection === 'traffic' : routing && mode === 'car' && traffic && !place"
           @pick="pick" @reset-focus="resetFocus" />
       </div>
     </div>
@@ -456,22 +534,22 @@ async function search() {
 </template>
 
 <style scoped>
-.location-guide { font-size: .8125rem; line-height: 1.55; color: var(--ink-2); }
+.location-guide { margin-top: 10px; font-size: .8125rem; line-height: 1.55; color: var(--ink-2); }
 .location-guide a { display: inline-block; white-space: nowrap; }
 
 .map-page { height: 100dvh; min-height: 420px; display: flex; flex-direction: column; --blue: #1659ca; }
-.planner { position: relative; flex: 1; min-height: 0; --left-gap: 426px; }
+.planner { position: relative; flex: 1; min-height: 0; --left-gap: 436px; --sidebar: 424px; --toolbar: 106px; }
 .planner.collapsed { --left-gap: 0px; }
 @media (min-width: 1100px) {
-  .planner.showingDrawer { --left-gap: 796px; }
+  .planner.showingDrawer { --left-gap: 806px; }
   .showingDrawer .handle { left: calc(100% + 370px); }
 }
 @media (max-width: 1099px) {
   .showingDrawer .panel { visibility: hidden; }
 }
-.sheet { position: absolute; z-index: 4; top: 74px; bottom: 18px; left: 18px; width: 388px; pointer-events: none; }
-.panel { position: relative; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #b4c1d0 transparent; max-height: 100%; background: white; border-radius: 18px; box-shadow: 0 5px 24px #1228462e, 0 1px 4px #162e4626; pointer-events: auto; }
-aside, .itinerary { padding-inline: 18px; }
+.sheet { position: absolute; z-index: 4; inset: var(--toolbar) auto 0 0; width: var(--sidebar); pointer-events: none; }
+.panel { position: relative; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #b4c1d0 transparent; height: 100%; background: white; border-right: 1px solid var(--rule); pointer-events: auto; }
+aside, .itinerary { padding-inline: 22px; }
 .sr-heading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 aside { padding-block: 16px; }
 .subject, button, .modes, .filters, .assign, .selected-place { display: flex; align-items: center; }
@@ -481,9 +559,18 @@ button:hover:enabled { color: var(--blue); }
 button:disabled { opacity: .6; cursor: default; }
 svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; fill: none; }
 .handle { left: 100%; top: 72px; display: flex; position: absolute; background: white; min-height: 50px; width: 27px; border-radius: 0 10px 10px 0; box-shadow: 3px 2px 10px #12304f24; pointer-events: auto; }
-.collapsed .handle { left: -18px; top: 0; width: auto; padding: 0 12px; color: var(--blue); }
+.collapsed .handle { left: 0; top: 0; width: auto; padding: 0 12px; color: var(--blue); }
 .collapsed .handle svg { rotate: 180deg; }
-.subject { position: absolute; z-index: 5; top: 16px; left: 18px; width: 388px; gap: 10px; padding: 5px 6px 5px 14px; border-radius: 12px; background: white; box-shadow: 0 3px 16px #12284626, 0 1px 3px #162e4626; font-size: .9375rem; font-weight: 600; }
+.subject { position: absolute; z-index: 5; inset: 0 auto auto 0; display: grid; grid-template-columns: auto auto minmax(0, 1fr); width: var(--sidebar); height: var(--toolbar); gap: 6px 10px; padding: 14px 22px 0; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); background: white; font-size: .9375rem; font-weight: 600; }
+.views { grid-column: 1 / -1; display: flex; align-self: stretch; }
+.views button { flex: 1; border-bottom: 3px solid transparent; padding-top: 3px; }
+.views button[aria-pressed=true] { color: #124eaf; border-color: var(--blue); }
+.views button:hover { background: var(--paper); }
+.data-title { margin-bottom: 12px; font-size: 1.25rem; }
+.road-data { display: grid; gap: 16px; color: var(--ink-2); font-size: .875rem; line-height: 1.6; word-break: keep-all; }
+.region-map { position: absolute; inset: 0 0 0 var(--sidebar); background: #e3eef5; }
+.region-map:focus-visible { outline-offset: -3px; }
+.region-map :deep(.ol-attribution) { font-size: .75rem; max-width: 100%; }
 .city { color: var(--blue); padding-right: 10px; border-right: 1px solid var(--rule); }
 .subject select { min-width: 0; flex: 1; cursor: pointer; font: inherit; color: var(--ink); background: #edf3fb; border: 1px solid #b3c6de; border-radius: 7px; height: 38px; padding: 0 8px; }
 .points { position: relative; display: grid; gap: 6px; padding-right: 41px; }
@@ -528,16 +615,19 @@ svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke
 .edit:focus-visible { outline-offset: -3px; }
 .itinerary :deep(.segment) { scroll-margin-top: 56px; }
 @media (max-width: 800px) {
-  .planner { --left-gap: 0px; --sheet-height: min(53%, 432px); }
+  .planner { --left-gap: 0px; --toolbar: 87px; --sidebar: 100%; --sheet-height: min(53%, 432px); }
+  .planner.analysing { --sheet-height: min(46%, 410px); }
+  .planner.analysing .panel { height: 100%; padding-top: 14px; border-radius: 16px 16px 0 0; }
+  .data-title { margin-bottom: 8px; font-size: 1.0625rem; }
   .planner:has(.strolling) { --sheet-height: min(58%, 422px); }
-  .planner:has(.discovering) { --sheet-height: min(63%, 464px); }
-  .planner:has(.gathering) { --sheet-height: min(68%, 500px); }
+  .planner:has(.discovering) { --sheet-height: min(58%, 464px); }
+  .planner:has(.gathering) { --sheet-height: min(59%, 500px); }
   .planner.collapsed { --sheet-height: 48px; }
   .sheet { inset: auto 0 0; width: 100%; height: var(--sheet-height); background: white; border-radius: 20px 20px 0 0; box-shadow: 0 -4px 20px #16334d26; pointer-events: auto; }
-  .panel { height: calc(100% - 25px); border-radius: 0; box-shadow: none; padding-bottom: env(safe-area-inset-bottom); }
-  .subject { top: 0; left: 0; width: 100%; padding: 5px 10px; border-radius: 0; border-top: 1px solid var(--rule); box-shadow: 0 2px 8px #152a441a; }
+  .panel { height: calc(100% - 25px); border-radius: 0; border-right: 0; box-shadow: none; padding-bottom: env(safe-area-inset-bottom); }
+  .subject { padding: 6px 12px 0; gap: 2px 8px; border-right: 0; border-top: 1px solid var(--rule); }
   .subject select { height: 36px; }
-  .map-box { top: 47px; bottom: calc(var(--sheet-height) - 1px); }
+  .region-map, .map-box { left: 0; top: var(--toolbar); bottom: calc(var(--sheet-height) - 1px); }
   .handle, .collapsed .handle { position: static; top: auto; left: auto; min-height: 25px; width: 100%; border-radius: 20px 20px 0 0; box-shadow: none; }
   .handle svg { rotate: -90deg; width: 18px; }
   .handle::before { content: ''; width: 36px; height: 4px; background: #bcc7d3; border-radius: 4px; }
@@ -545,12 +635,12 @@ svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke
   .collapsed .handle::before { display: none; }
   .collapsed .handle svg { rotate: 90deg; }
   aside { padding-top: 0; }
-  .sheet:has(.choices) { height: min(calc(100% - 48px), 520px); }
+  .sheet:has(.choices) { height: min(calc(100% - var(--toolbar)), 520px); }
 }
 @media (max-width: 380px) {
   aside, .itinerary { padding-inline: 12px; }
   .modes svg { display: none; }
-  .subject { gap: 7px; font-size: .875rem; }
+  .subject { gap: 1px 6px; font-size: .875rem; }
 }
 .planner { --ease: cubic-bezier(.16, 1, .3, 1); }
 .planner[data-map-motion=off] :deep(*), .planner[data-map-motion=off] :deep(*::before), .planner[data-map-motion=off] :deep(*::after) {

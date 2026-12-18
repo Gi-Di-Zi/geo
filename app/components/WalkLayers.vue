@@ -9,11 +9,11 @@ import { walkColors, type WalkSection } from '../utils/walk-style'
 import { conditionDistances, ink, routePaint, type Paint, type WalkMode } from '../utils/walk-conditions'
 import { walkingTiles } from '../utils/walk-tiles'
 
-const props = defineProps<{ map: OlMap; leg?: Leg }>()
+const props = defineProps<{ map: OlMap; leg?: Leg; overview: boolean }>()
 const section = defineModel<WalkSection>('section', { required: true })
 const emit = defineEmits<{ paint: [values: Paint]; zoomIn: [] }>()
 const sections = [{ id: 'all', name: '전체' }, { id: 'out', name: '가는 길' }, { id: 'back', name: '오는 길' }] as const
-const mode = ref<WalkMode>('normal')
+const mode = ref<WalkMode>(props.overview ? 'surface' : 'normal')
 const paint = shallowRef<Paint>([])
 const expanded = ref(false)
 
@@ -104,13 +104,17 @@ async function update() {
   }
 }
 
+watch(() => props.overview, active => {
+  if (active && mode.value === 'normal') mode.value = 'surface'
+})
+
 watch([mode, () => props.leg], () => {
   expanded.value = false
   source.clear()
   colorRoute(props.leg ? routePaint(props.leg, mode.value) : [])
   label.value = mode.value === 'grade' ? '추정 3% · 급경사 8%' : '지도에 기록된 노면 기준'
   void update()
-})
+}, { immediate: true })
 
 const moved = props.map.on('moveend', () => {
   if (mode.value !== 'normal') void update()
@@ -122,12 +126,15 @@ onBeforeUnmount(() => {
   request?.abort()
   unByKey(moved)
   props.map.removeLayer(layer)
-  layer.dispose()
+
+  // OpenLayers는 다음 프레임까지 이전 레이어를 글꼴 갱신과 위치 판별에 참조한다.
+  if (props.map.isRendered()) props.map.once('postrender', () => layer.dispose())
+  else layer.dispose()
 })
 </script>
 
 <template>
-  <div class="guide" :class="{ colored: mode !== 'normal', expanded }">
+  <div class="guide" :class="{ colored: mode !== 'normal', expanded, inline: overview }">
     <div class="tools-row">
       <div v-if="leg" class="direction" role="group" aria-label="산책 방향">
         <button v-for="item in sections" :key="item.id" :class="item.id" :aria-pressed="section === item.id" @click="section = item.id">
@@ -136,8 +143,9 @@ onBeforeUnmount(() => {
           </svg>{{ item.name }}
         </button>
       </div>
+      <span v-if="overview">산책로 표시 기준</span>
       <select v-model="mode" aria-label="산책 지도 표시">
-        <option value="normal">{{ leg ? '방향' : '기본 지도' }}</option>
+        <option v-if="!overview" value="normal">{{ leg ? '방향' : '기본 지도' }}</option>
         <option value="surface">노면</option>
         <option value="grade">경사</option>
       </select>
@@ -204,9 +212,15 @@ i { width: 10px; height: 10px; border-radius: 3px; }
 }
 @container (height < 258px) {
   .guide { top: 6px; max-width: calc(100% - 186px); }
-  .tools-row, .direction, .key { flex-wrap: wrap; }
+  .tools-row, .direction { flex-wrap: wrap; }
+  .key { display: flex; flex-wrap: wrap; gap: 3px 7px; margin-inline: 1px; }
+  .key > div { flex: none; }
   button, select { min-height: 26px; padding-inline: 4px; }
   svg { display: none; }
   .footer { flex-wrap: wrap; gap: 3px; }
 }
+.guide.inline { position: static; max-width: none; padding: 12px; background: var(--paper); box-shadow: none; border-radius: 6px; }
+.inline select { width: 46%; background: white; border: 1px solid #acb9c7; }
+.inline .key { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 12px 0; }
+.inline .footer { margin: 0; }
 </style>

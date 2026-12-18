@@ -23,6 +23,18 @@ async function selectTopic(page: Page, label: string) {
   await expect(select.locator('option:checked')).toHaveText(label)
 }
 
+async function openView(page: Page, label: '동네 추천' | '모임 장소' | '산책 코스' | '경로 탐색') {
+  const views = { '동네 추천': 'destination', '모임 장소': 'meeting', '산책 코스': 'walk', '경로 탐색': 'route' }
+  const topic = page.getByRole('combobox', { name: '분석 주제', exact: true })
+  const id = await topic.inputValue()
+  const button = page.getByRole('group', { name: '주제별 기능' }).getByRole('button', { name: label, exact: true })
+
+  await button.click()
+  await expect(page).toHaveURL(base + '/map?' + (id === 'home' ? '' : 'topic=' + id + '&') + 'view=' + views[label])
+  await expect(button).toHaveAttribute('aria-pressed', 'true')
+  await expect(topic).toHaveValue(id)
+}
+
 test('홈·시각화 탐색은 데스크톱과 모바일에서 대표 예시와 두 도구 펼침·외부 도구 연결을 보여 준다', { timeout: 60_000 }, async t => {
   const browser = await launch(); t.after(() => browser.close())
   const page = await browser.newPage()
@@ -77,7 +89,7 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 대표 예시와 
       await menu.focus()
       await menu.press('Enter')
       await expect(nav.locator('a[href^="/map"]')).toHaveCount(1)
-      await expect(nav.getByRole('link', { name: /분석 지도.*서울 지역 통계/ })).toHaveAttribute('href', '/map')
+      await expect(nav.getByRole('link', { name: /분석 지도.*서울 주거/ })).toHaveAttribute('href', '/map')
       await expect(nav.getByRole('link', { name: '개념 정리노트' })).toHaveAttribute('href', '/notes')
       await page.keyboard.press('Escape')
       await expect(nav.getByRole('link', { name: /분석 지도/ })).toHaveCount(0)
@@ -278,8 +290,8 @@ test('분석 지도는 역 이름으로 대중교통을 찾고 후보 전환과 
   await page.getByRole('link', { name: '분석 지도 열기' }).click()
   await expect(page).toHaveURL(base + '/map')
   await expect(page.locator('.ol-viewport')).toBeVisible()
-  await selectTopic(page, '길찾기')
-  await expect(page).toHaveURL(base + '/map?topic=route')
+  await openView(page, '경로 탐색')
+  await expect(page).toHaveURL(base + '/map?view=route')
   await page.reload()
   await expect(page.locator('.ol-viewport')).toBeVisible()
   const button = (name: string) => page.getByRole('button', { name, exact: true })
@@ -405,8 +417,8 @@ test('다른 주제로 이동하면 진행 중인 길찾기만 중단하고 입�
 
   await button('경로 찾기').click()
   await request
-  await selectTopic(page, '도착지 정하기')
-  await selectTopic(page, '길찾기')
+  await openView(page, '동네 추천')
+  await openView(page, '경로 탐색')
   await expect(button('경로 찾기')).toBeEnabled()
   await expect(field('출발')).toHaveValue('서울역')
   await expect(field('도착')).toHaveValue('강남역')
@@ -416,8 +428,9 @@ test('다른 주제로 이동하면 진행 중인 길찾기만 중단하고 입�
   const result = page.getByRole('region', { name: '탐색 결과' })
 
   await expect(result).toBeVisible()
-  await selectTopic(page, '산책 코스 정하기')
-  await selectTopic(page, '길찾기')
+  await selectTopic(page, '산책로 노면과 경사')
+  await openView(page, '산책 코스')
+  await openView(page, '경로 탐색')
   await expect(result).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
@@ -495,7 +508,8 @@ test('도로명 출발지와 지번 도착지를 검색하고 건물 위치가 �
   await page.locator('.edit').click()
   await page.getByRole('button', { name: '출발지와 도착지 바꾸기' }).click()
   await expect(page.locator('.picked small')).toHaveText(['도로명 중앙길 25', '지번 가동 7-1'])
-  await selectTopic(page, '모임 장소 정하기')
+  await selectTopic(page, '상권 인기')
+  await openView(page, '모임 장소')
   const place = page.getByRole('textbox', { name: '도착', exact: true })
 
   await place.fill('나동 19')
@@ -505,7 +519,7 @@ test('도로명 출발지와 지번 도착지를 검색하고 건물 위치가 �
   await expect(page.locator('.picked small')).toHaveText('도로명 중앙길 25')
   await expect(page.locator('.panel')).not.toContainText(/\d+\.\d+,\s*\d+\.\d+/)
   await expect(end).toHaveAccessibleDescription('도로명 중앙길 25')
-  await selectTopic(page, '길찾기')
+  await openView(page, '경로 탐색')
   await expect(start).toHaveAccessibleDescription('도로명 중앙길 25')
 })
 
@@ -667,7 +681,8 @@ test('빈 지도와 드래그는 길찾기 입력을 유지하고 표시된 장�
   await page.waitForTimeout(180)
   await page.mouse.up()
   await page.waitForTimeout(400)
-  await expect(page.getByRole('combobox', { name: '분석 주제' })).toHaveValue('route')
+  await expect(page.getByRole('combobox', { name: '분석 주제' })).toHaveValue('home')
+  await expect(button('경로 탐색')).toHaveAttribute('aria-pressed', 'true')
   await expect(field('출발')).toHaveValue('')
   await page.mouse.move(x, y)
   await expect(map).toHaveCSS('cursor', 'grab')
@@ -676,7 +691,8 @@ test('빈 지도와 드래그는 길찾기 입력을 유지하고 표시된 장�
   await page.mouse.click(x + 75, y)
   await expect(page.getByRole('heading', { name: '중앙역' })).toBeVisible()
   await expect(button('도착지로')).toBeVisible()
-  await expect(page.getByRole('combobox', { name: '분석 주제' })).toHaveValue('route')
+  await expect(page.getByRole('combobox', { name: '분석 주제' })).toHaveValue('home')
+  await expect(button('경로 탐색')).toHaveAttribute('aria-pressed', 'true')
   await expect(field('출발')).toHaveValue('')
   await expect(field('도착')).toHaveValue('')
   // 장소 창을 닫으면 진행 중인 이동도 취소된다. 아래는 280ms 이동을 마친 역의 위치를 검사한다.
@@ -731,7 +747,7 @@ test('분석 주제는 패널 밖에서 전환하며 도착지 후보와 모임�
   await expect(button('장소 찾기')).toHaveCount(0)
   await expect(page.locator('.panel .subject')).toHaveCount(0)
   await button('검색 패널 접기').click()
-  await selectTopic(page, '도착지 정하기')
+  await openView(page, '동네 추천')
   const regional = page.getByRole('region', { name: '지역 비교 지도' })
 
   await expect(button('지역 비교 켜기')).toBeVisible()
@@ -835,7 +851,8 @@ test('분석 주제는 패널 밖에서 전환하며 도착지 후보와 모임�
   await expect(candidates.nth(1)).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('.results h2')).toContainText(await candidates.nth(1).locator('span').first().evaluate(node => node.firstChild!.textContent!))
   await button('상세 닫기').click()
-  await selectTopic(page, '모임 장소 정하기')
+  await selectTopic(page, '상권 인기')
+  await openView(page, '모임 장소')
   await expect(regional).toHaveCount(0)
   await button('지역 비교 켜기').click()
   await expect(regional).toContainText('상권 인기')
@@ -873,13 +890,14 @@ test('분석 주제는 패널 밖에서 전환하며 도착지 후보와 모임�
   await button('시청역까지 길찾기').click()
   await expect(field('출발')).toHaveValue('서울역')
   await expect(field('도착')).toHaveValue('시청역')
-  await selectTopic(page, '주거 환경')
+  await selectTopic(page, '주거 만족도와 월세')
   await expect(page.getByRole('region', { name: '서울 분석 지도' })).toBeVisible()
   await expect(drawer).toBeHidden()
-  await selectTopic(page, '도착지 정하기')
+  await openView(page, '동네 추천')
   await expect(field('출발')).toHaveValue('서울역')
   await expect(candidates.nth(1)).toHaveAttribute('aria-pressed', 'true')
-  await selectTopic(page, '모임 장소 정하기')
+  await selectTopic(page, '상권 인기')
+  await openView(page, '모임 장소')
   await expect(drawer).toBeVisible()
   await expect(button('추천 근거')).toHaveCount(0)
   await button('상세 닫기').click()
@@ -924,7 +942,8 @@ test('산책 코스는 시간 또는 반환점을 선택하고 도보로 출발�
 
   await page.goto(base + '/map?topic=route', { waitUntil: 'domcontentloaded' })
   await expect(page.locator('.ol-viewport')).toBeVisible()
-  await selectTopic(page, '산책 코스 정하기')
+  await selectTopic(page, '산책로 노면과 경사')
+  await openView(page, '산책 코스')
   await expect(page.getByRole('group', { name: '이동 수단' })).toHaveCount(0)
   await button('출발지에 내 위치 사용').click()
   await expect(page.getByRole('textbox', { name: '출발' })).toHaveValue('내 위치')
@@ -996,9 +1015,10 @@ test('산책 코스는 시간 또는 반환점을 선택하고 도보로 출발�
   await button('반환점까지 길찾기').click()
   await expect(page.getByRole('textbox', { name: '도착', exact: true })).toHaveValue('서울역')
   await expect(button('도보')).toHaveAttribute('aria-pressed', 'true')
-  await selectTopic(page, '주거 환경')
+  await selectTopic(page, '주거 만족도와 월세')
   await expect(page.getByRole('region', { name: '서울 분석 지도' })).toBeVisible()
-  await selectTopic(page, '산책 코스 정하기')
+  await selectTopic(page, '산책로 노면과 경사')
+  await openView(page, '산책 코스')
   await expect(turn).toHaveValue('서울역')
   await expect(directions).toBeVisible()
 
@@ -1012,8 +1032,9 @@ test('산책 코스는 시간 또는 반환점을 선택하고 도보로 출발�
   await button('포장 보행로').click()
   await expect(result).toHaveCount(0)
   await button('산책 코스 찾기').click()
-  await selectTopic(page, '길찾기')
-  await selectTopic(page, '산책 코스 정하기')
+  await openView(page, '경로 탐색')
+  await selectTopic(page, '산책로 노면과 경사')
+  await openView(page, '산책 코스')
   await expect(turn).toHaveValue('서울역')
   await expect(result).toHaveCount(0)
   await expect(button('산책 코스 찾기')).toBeEnabled()
@@ -1050,7 +1071,7 @@ test('서울 경계와 교통망을 독립적으로 다시 받고 서울 밖의 
   await expect(regional).toContainText('서울 25개 구 중앙값')
   assert.equal(boundaries, 2)
   assert.equal(transit, 0)
-  await selectTopic(page, '도착지 정하기')
+  await openView(page, '동네 추천')
   await expect(button('다시 받기')).toBeVisible()
   await button('직장 찾기').click()
   await button('지역 비교 켜기').click()
@@ -1063,12 +1084,13 @@ test('서울 경계와 교통망을 독립적으로 다시 받고 서울 밖의 
   await expect(field('출발')).toHaveValue('내 위치')
   await button('도착지 추천').click()
   await expect(page.getByRole('alert')).toContainText('서울 밖')
-  await selectTopic(page, '산책 코스 정하기')
+  await selectTopic(page, '산책로 노면과 경사')
+  await openView(page, '산책 코스')
   await button('출발지에 내 위치 사용').click()
   await expect(field('출발')).toHaveValue('내 위치')
   await button('산책 코스 찾기').click()
   await expect(page.getByRole('alert')).toContainText('서울 밖')
-  await selectTopic(page, '길찾기')
+  await openView(page, '경로 탐색')
   await button('출발지에 내 위치 사용').click()
   await expect(field('출발')).toHaveValue('내 위치')
   await field('도착').fill('서울역')
@@ -1115,7 +1137,8 @@ test('데이터 활용 예시의 분석 주제 하나로 서울 통계와 추천
   const result = analysis.locator('.readout')
 
   await expect(topic).toHaveCount(1)
-  await expect(topic.locator('option')).toHaveText(['주거 환경', '10인 이상 사업체', '숙박·음식점업', '외지인 방문', '길찾기', '도착지 정하기', '모임 장소 정하기', '산책 코스 정하기'])
+  await expect(topic.locator('optgroup')).toHaveCount(0)
+  await expect(topic.locator('option')).toHaveText(['주거 만족도와 월세', '상권 인기', '10인 이상 사업체', '숙박·음식점업', '외지인 방문', '산책로 노면과 경사', '실시간 도로 혼잡도'])
   await expect(analysis.locator('canvas').first()).toBeVisible()
   await expect(analysis).toContainText('2025 서울서베이')
   await expect(analysis.locator('.leaders button')).toHaveCount(5)
@@ -1126,7 +1149,7 @@ test('데이터 활용 예시의 분석 주제 하나로 서울 통계와 추천
   await expect(result).toContainText('62.5만 원')
   await expect(result).toContainText('410개 동')
 
-  for (const [label, location, value, count] of [['10인 이상 사업체', '종로구 청운효자동', '76곳', 425], ['숙박·음식점업', '강남구', '7,271곳', 25], ['외지인 방문', '강남구', '18,490,304명', 25]] as const) {
+  for (const [label, location, value, count] of [['상권 인기', '종로구 청운효자동', '57점', 425], ['10인 이상 사업체', '종로구 청운효자동', '76곳', 425], ['숙박·음식점업', '강남구', '7,271곳', 25], ['외지인 방문', '강남구', '18,490,304명', 25]] as const) {
     await selectTopic(page, label)
     await expect(region.locator('option')).toHaveCount(count + 1)
     await region.selectOption({ label: location })
@@ -1159,7 +1182,8 @@ test('데이터 활용 예시의 분석 주제 하나로 서울 통계와 추천
   await target.selectOption({ label: '학동역 · 7호선' })
   assert.deepEqual(requests, [])
   await button('선택한 곳까지 길찾기').click()
-  await expect(topic).toHaveValue('route')
+  await expect(topic).toHaveValue('popularity')
+  await expect(page).toHaveURL(base + '/map?topic=popularity&view=route')
   await expect(field('도착')).toHaveValue('학동역')
   await expect(button('경로 찾기')).toBeEnabled()
   assert.equal(requests.length, 1)
@@ -1173,7 +1197,90 @@ test('데이터 활용 예시의 분석 주제 하나로 서울 통계와 추천
   await expect(topic).toHaveValue('popularity')
   await expect(result).toContainText('강남구')
   await expect(target.locator('option:checked')).toContainText('학동역')
-  await selectTopic(page, '길찾기')
+  await openView(page, '경로 탐색')
   await expect(field('도착')).toHaveValue('학동역')
+  assert.deepEqual(errors, [])
+})
+
+test('상권 점수에서 모임 장소로, 산책로와 실시간 혼잡도에서 경로 탐색으로 이어진다', { timeout: 50_000 }, async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 840 } })
+  const topic = page.getByLabel('분석 주제', { exact: true })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const errors: string[] = []
+  const traffic: URL[] = []
+
+  page.on('pageerror', error => errors.push(error.message))
+  await page.route('https://vector.openstreetmap.org/**', route => route.fulfill({
+    body: Buffer.alloc(0), contentType: 'application/vnd.mapbox-vector-tile', headers: { 'Access-Control-Allow-Origin': '*' },
+  }))
+  await page.route('https://tiles.openfreemap.org/**', route => route.abort())
+  await page.route('https://s3.amazonaws.com/elevation-tiles-prod/**', route => route.abort())
+  await page.route('https://topisgeo.eseoul.go.kr:8443/**', route => {
+    traffic.push(new URL(route.request().url()))
+
+    return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"/>' })
+  })
+  await page.goto(base + '/map?topic=social')
+  const region = page.getByLabel('지역 선택', { exact: true })
+
+  await expect(topic).toHaveValue('social')
+  await region.selectOption({ label: '종로구 청운효자동' })
+  await expect(page.locator('.readout')).toContainText('외식업 345곳 · 주말 추정 결제 190,457건 · 전 분기 대비 +8.7%')
+  await expect(page.locator('.readout')).toContainText('164위 / 425개 동')
+  await button('신교동에서 모이기').click()
+  await expect(topic).toHaveValue('social')
+  await expect(page.getByRole('textbox', { name: '도착', exact: true })).toHaveValue('신교동')
+  await button('지도 보기').click()
+  await expect(region).toHaveValue('11110515')
+  await openView(page, '경로 탐색')
+  await expect(page.getByRole('textbox', { name: '도착', exact: true })).toHaveValue('신교동')
+
+  for (const label of ['외지인 방문', '10인 이상 사업체', '주거 만족도와 월세']) {
+    await openView(page, '모임 장소')
+    await expect(page.getByRole('textbox', { name: '도착', exact: true })).toHaveValue('신교동')
+    await selectTopic(page, label)
+    await expect(page.locator('.leaders button')).toHaveCount(5)
+    await selectTopic(page, '상권 인기')
+    await expect(page.locator('.leaders button')).toHaveCount(5)
+  }
+
+  await selectTopic(page, '산책로 노면과 경사')
+  const display = page.getByLabel('산책 지도 표시')
+
+  await expect(display).toHaveValue('surface')
+  await expect(page.locator('#road-key')).toContainText('비포장')
+  await display.selectOption('grade')
+  await expect(page.locator('#road-key')).toContainText('급경사')
+  await openView(page, '산책 코스')
+  await expect(display).toHaveValue('grade')
+  await expect(page.getByLabel('산책 시간')).toBeVisible()
+  await page.setViewportSize({ width: 320, height: 820 })
+  await display.selectOption('surface')
+  await expect.poll(() => page.locator('.guide .key').evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0)
+  await expect.poll(() => page.locator('.canvas').evaluate(node =>
+    node.querySelector('.layers')!.getBoundingClientRect().bottom <= node.querySelector('.ol-attribution')!.getBoundingClientRect().top)).toBe(true)
+  assert.equal(traffic.length, 0)
+  await selectTopic(page, '실시간 도로 혼잡도')
+  await expect(page.locator('#road-key')).toContainText('정체')
+  await expect(page.locator('.road-data')).toContainText('예상 소요 시간에는 반영되지 않습니다')
+  assert.equal(traffic[0]?.searchParams.get('LAYERS'), 'utopis:VW_MAP_TRAFFIC4')
+  await openView(page, '경로 탐색')
+  await expect(button('자동차')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.canvas .traffic')).toBeVisible()
+  await button('경로 옵션').click()
+  await expect(page.getByRole('checkbox', { name: '실시간 교통 상황' })).toBeChecked()
+  await page.reload()
+  await expect(topic).toHaveValue('traffic')
+  await expect(button('자동차')).toHaveAttribute('aria-pressed', 'true')
+
+  for (const [id, label, view] of [['meeting', 'social', '모임 장소'], ['destination', 'home', '동네 추천'], ['route', 'home', '경로 탐색']] as const) {
+    await page.goto(base + '/map?topic=' + id)
+    await expect(button(view)).toHaveAttribute('aria-pressed', 'true')
+    await expect(topic).toHaveValue(label)
+  }
+
   assert.deepEqual(errors, [])
 })

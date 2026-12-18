@@ -63,7 +63,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', closeMenus))
       <div id="examples-menu" ref="examples" popover class="menu examples" @beforetoggle="placeMenu($event, examplesButton)">
         <NuxtLink :to="mapProject.base" :aria-current="route.path === mapProject.base ? 'page' : undefined" @click="closeMenus">
           <b>{{ mapProject.name }}</b>
-          <small>서울 지역 통계 · 장소 추천 · 산책 코스 · 길찾기</small>
+          <small>서울 주거 · 상권 · 산책로 · 도로 혼잡도</small>
         </NuxtLink>
         <NuxtLink to="/viz" @click="closeMenus">공간 데이터 시각화 예시</NuxtLink>
         <NuxtLink :to="notesProject.base" @click="closeMenus">{{ notesProject.name }}</NuxtLink>

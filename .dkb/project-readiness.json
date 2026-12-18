@@ -77,7 +77,7 @@
       "title": "분석 지도",
       "platform": "web",
       "documentId": "legacy:wiki/qa-standards.md",
-      "criterion": "서울 지역 통계 네 가지와 길찾기, 도착지·모임 장소·산책 코스 정하기를 분석 주제 한 곳에서 고른다. 통계만 볼 때는 교통망을 받지 않는다. 지역별 수치와 순위를 확인하고 선택한 역·정류장이나 추천 결과를 길찾기에 넘긴다. 서울 밖의 출발지·도착지·반환점은 안내 후 탐색하지 않는다. 주제 변경 시 진행 중인 탐색은 중단하고 입력과 완료된 결과는 유지한다. 지역 비교와 노면·경사 표시는 처음에 꺼져 있고 자료 요청을 재시도할 수 있다.",
+      "criterion": "서울의 일곱 자료를 분석 주제 한 목록에서 고른다. 주거 만족도와 월세, 상권 인기, 산책로 노면과 경사에서 각각 동네·모임 장소·산책 코스 추천으로 이어진다. 경로 탐색에서도 주제를 유지한다. 통계만 볼 때는 교통망을 받지 않는다. 지역별 수치와 순위를 확인하고 선택한 역·정류장이나 추천 결과를 길찾기에 넘긴다. 서울 밖의 출발지·도착지·반환점은 안내 후 탐색하지 않는다. 주제 변경 시 진행 중인 탐색은 중단하고 입력과 완료된 결과는 유지한다. 추천 화면의 지역 비교는 처음에 꺼져 있고 자료 요청을 재시도할 수 있다. 산책로의 노면·경사 표시와 실시간 도로 혼잡도의 자동차 경로를 확인한다.",
       "files": [
         "app/pages/map.vue",
         "app/components/RegionalExamples.client.vue",
@@ -86,6 +86,9 @@
         "shared/directions/regions.ts",
         "app/components/TripFinder.vue",
         "app/components/WalkPlanner.vue",
+        "app/components/WalkLayers.vue",
+        "app/components/DirectionsMap.client.vue",
+        "app/utils/traffic-layer.ts",
         "tests/directions/transit.test.ts",
         "tests/viz/portfolio.test.ts"
       ]

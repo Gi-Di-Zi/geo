@@ -9,31 +9,39 @@ import VectorSource from 'ol/source/Vector'
 import { Circle, Fill, Stroke, Style, Text } from 'ol/style'
 import { unByKey } from 'ol/Observable'
 import type { Place } from '#shared/directions/network'
-import { seoulTopics, type SeoulTopic } from '#shared/directions/regions'
+import { seoulTopics, type AreaTopic } from '#shared/directions/regions'
 import { seoulAreas, type SeoulAreas } from '../utils/seoul-areas'
 import { areaScale, boroughScale, metrics, type Metric } from '../utils/area-comparison'
 
 const props = defineProps<{
   map: OlMap
-  purpose: SeoulTopic
+  purpose: AreaTopic
   budget?: number
   example?: boolean
   motion: boolean
   inset: () => number
 }>()
 
-const emit = defineEmits<{ expand: []; overview: []; close: []; directions: [target: Place] }>()
+const emit = defineEmits<{ expand: []; overview: []; close: []; meet: [target: Place]; directions: [target: Place] }>()
 const home = props.purpose === 'home'
-const metric = ref<Metric>(props.purpose === 'home' ? 'satisfaction' : props.purpose)
+const metric = ref<Metric>(home ? 'satisfaction' : props.purpose === 'social' ? 'popularity' : props.purpose)
 const data = shallowRef<SeoulAreas>()
 const failed = ref(false)
-const byBorough = computed(() => props.example && metric.value !== 'rent' && metric.value !== 'employers')
+
+// 외지인 방문은 구별 연인원, 상권 인기는 추천에도 쓰는 행정동별 상대 점수다.
+const boroughMetric = computed(() => {
+  const id = metric.value
+
+  if (props.example && props.purpose !== 'social' && id !== 'rent' && id !== 'employers') return id
+})
+
+const byBorough = computed(() => Boolean(boroughMetric.value))
 
 const scale = computed(() => {
   const area = data.value
   const id = metric.value
 
-  if (area && props.example && id !== 'rent' && id !== 'employers') return boroughScale(area.districts, area.boroughs, id)
+  if (area && boroughMetric.value) return boroughScale(area.districts, area.boroughs, boroughMetric.value)
 
   return areaScale(area?.districts ?? {}, id, props.budget)
 })
@@ -95,7 +103,10 @@ const context = computed(() => {
   if (!area.social) return ''
   const prefix = metric.value === 'popularity' ? '외식업 ' + area.social.shops + '곳 · ' : ''
 
+  const change = (area.social.weekends / area.social.previous - 1) * 100
+
   return prefix + '주말 추정 결제 ' + area.social.weekends.toLocaleString('ko-KR') + '건'
+    + (props.purpose === 'social' ? ' · 전 분기 대비 ' + (change > 0 ? '+' : '') + change.toFixed(1) + '%' : '')
 })
 
 const styles = new Map<string, Style[]>()
@@ -188,7 +199,7 @@ function center() {
 }
 
 async function overview() {
-  if (!data.value) return
+  if (!data.value || !props.map.getSize()?.[0]) return
 
   if (props.example) {
     const extent = source.getExtent()
@@ -251,7 +262,7 @@ watch(scale, () => {
 const events = [
   props.map.on('moveend', center),
   props.map.on('change:size', () => {
-    if (props.example) void overview()
+    if (props.example && props.map.getSize()?.[0]) focusRegion(code.value)
   }),
   props.map.on('pointermove', e => {
     const view = props.map.getView()
@@ -260,6 +271,8 @@ const events = [
   }),
   props.map.on('singleclick', e => inspect(e.coordinate)),
 ]
+
+defineExpose({ target })
 
 onMounted(() => {
   const position = props.example ? 0 : 1
@@ -273,7 +286,10 @@ onBeforeUnmount(() => {
   unByKey(events)
   props.map.removeLayer(layer)
   source.clear(true)
-  layer.dispose()
+
+  // OpenLayers는 다음 프레임까지 이전 레이어를 글꼴 갱신과 위치 판별에 참조한다.
+  if (props.map.isRendered()) props.map.once('postrender', () => layer.dispose())
+  else layer.dispose()
 })
 </script>
 
@@ -323,6 +339,7 @@ onBeforeUnmount(() => {
           </select>
           <button class="go" aria-label="선택한 곳까지 길찾기" @click="emit('directions', target)">길찾기</button>
         </div>
+        <button v-if="purpose === 'social'" class="meet" @click="emit('meet', target)">{{ target.name }}에서 모이기</button>
         <span class="reference">파란 점은 선택한 역이나 정류장입니다.</span>
       </template>
       <div v-if="example" class="leaders">
@@ -374,13 +391,14 @@ i.empty { background: #64748b; width: 10px; flex: none; }
 @container (height < 258px) and (width < 365px) {
   .scale span:last-child:has(i.empty) { width: 100%; }
 }
-.area-key.example { position: static; grid-template-columns: minmax(0, 1fr); width: auto; max-width: none; padding: 0; margin-top: 14px; box-shadow: none; gap: 10px; font-size: .9rem; }
+.area-key.example { position: static; grid-template-columns: minmax(0, 1fr); width: auto; max-width: none; padding: 0; margin-top: 0; box-shadow: none; gap: 10px; font-size: .9rem; }
 .example .choose select { width: 0; }
 .example .reference, .example .scale { margin: 0; font-size: .8125rem; flex-wrap: wrap; }
 .example .ramp { min-width: 90px; }
 .example .readout { background: var(--paper); padding: 10px 12px; border: 0; border-radius: 6px; }
 .example .row { gap: 6px; }
 .example .row button, .choose button, .choose select { min-height: 36px; padding-inline: 9px; border: 1px solid #acb9c7; border-radius: 6px; }
+.meet { color: #11499b; background: #e9f1ff; min-height: 38px; }
 .choose .go { background: var(--blue); color: white; border: 0; }
 .choose { display: flex; gap: 8px; }
 .choose select { flex: 1; min-width: 0; color: var(--ink); background: white; font: inherit; }

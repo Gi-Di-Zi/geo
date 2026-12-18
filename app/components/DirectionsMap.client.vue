@@ -30,7 +30,7 @@ import { walkStyle, type WalkSection } from '../utils/walk-style'
 type Origin = { place: Place; label: string; route?: Journey; active: boolean }
 
 const props = defineProps<{
-  starts?: Origin[]; stations?: Place[]; collapsed: boolean; drawer: boolean; loop?: boolean
+  starts?: Origin[]; stations?: Place[]; collapsed: boolean; drawer: boolean; loop?: boolean; overview: boolean
   start?: Place; end?: Place; place?: Place; journey?: Journey; transit: boolean; traffic: boolean; focus: number
   comparison?: 'home' | 'employers' | 'shops' | 'popularity'; budget?: number
 }>()
@@ -67,7 +67,7 @@ const layers = [
 ] as const
 
 const leftGap = () => target.value ? Number.parseInt(getComputedStyle(target.value).getPropertyValue('--left-gap')) || 0 : 0
-const view = new View({ center: fromLonLat([126.992, 37.553]), zoom: 13, minZoom: 5, maxZoom: 19, enableRotation: false })
+const view = new View({ center: fromLonLat([126.992, 37.553]), zoom: props.loop && props.overview ? 15 : 13, minZoom: 5, maxZoom: 19, enableRotation: false })
 const { zoom, cancel, stop } = mapZoom(view, () => motion.value)
 
 function navigation() {
@@ -361,6 +361,10 @@ watch(target, element => {
 
 watch(() => [props.loop, props.starts, props.start, props.end, props.place, props.journey, props.focus, props.collapsed, props.drawer], draw, { flush: 'post' })
 
+watch(() => props.loop, loop => {
+  if (loop && props.overview && (view.getZoom() ?? 0) < 15) view.setZoom(15)
+})
+
 watch(() => props.comparison, () => { comparing.value = false })
 
 watch(() => props.journey, () => {
@@ -398,7 +402,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="canvas" aria-label="경로 지도">
+  <section class="canvas" :class="{ walking: loop }" :aria-label="overview ? (loop ? '산책로 지도' : '도로 혼잡도 지도') : '경로 지도'">
     <div ref="target" class="map" tabindex="0" aria-label="지도를 드래그해 이동하세요. 표시된 장소를 누르면 출발지나 도착지로 지정할 수 있습니다." />
     <template v-if="readyMap && comparison">
       <AreaComparison v-if="comparing" :key="comparison" :map="readyMap"
@@ -430,13 +434,15 @@ onBeforeUnmount(() => {
         <img :src="item.src" width="26" height="26" alt="" draggable="false">
       </button>
     </div>
-    <WalkLayers v-if="readyMap && loop" v-model:section="section" :map="readyMap" :leg="journey?.legs[0]"
-      @zoom-in="zoom(15 - (view.getZoom() ?? 15))" @paint="routePaint = $event" />
-    <div v-if="props.traffic" class="legend traffic" role="status">
-      <template v-if="!inSeoul">서울 지역만 교통 정보 제공</template>
-      <template v-else-if="trafficStatus">{{ trafficStatus }}</template>
-      <template v-else><span>실시간</span><span>원활</span><span>서행</span><span>정체</span></template>
-    </div>
+    <Teleport to="#road-key" :disabled="!overview">
+      <WalkLayers v-if="readyMap && loop" :overview="overview" v-model:section="section" :map="readyMap" :leg="journey?.legs[0]"
+        @zoom-in="zoom(15 - (view.getZoom() ?? 15))" @paint="routePaint = $event" />
+      <div v-if="props.traffic" class="legend traffic" :class="{ inline: overview }" role="status">
+        <template v-if="!inSeoul">서울 지역만 교통 정보 제공</template>
+        <template v-else-if="trafficStatus">{{ trafficStatus }}</template>
+        <template v-else><span>실시간</span><span>원활</span><span>서행</span><span>정체</span></template>
+      </div>
+    </Teleport>
     <div v-if="journey && transit" class="legend" :class="{ regional: comparison }" role="group" aria-label="경로 기호">
       <span v-if="modes.has('rail')" class="rail"><i aria-hidden="true" />지하철</span>
       <span v-if="modes.has('bus')" class="bus"><svg aria-hidden="true" viewBox="0 0 30 12"><path d="M0 6h6m18 0h6" /><rect x="11" y="2" width="8" height="8" rx="1" /></svg>버스</span>
@@ -473,7 +479,7 @@ onBeforeUnmount(() => {
 .tools button:active { transform: scale(.9); }
 .tools .motion[aria-pressed=true] { color: var(--blue); background: #edf4ff; }
 .layers { top: auto; bottom: 32px; }
-.layers img { transition: filter .16s, opacity .16s, transform .22s cubic-bezier(.2,.9,.25,1.4); }
+.layers img { transition: filter .16s, opacity .16s, transform .22s var(--ease); }
 .layers [aria-pressed=false] img { filter: grayscale(1); opacity: .65; transform: scale(.88); }
 .layers button:hover img { transform: scale(1.09); }
 .layers [aria-pressed=true] { background: #edf4ff; }
@@ -481,6 +487,7 @@ onBeforeUnmount(() => {
 @keyframes appear { from { opacity: .35; transform: translateY(5px); } }
 .tools hr { margin: 2px 4px; border: 0; border-top: 1px solid var(--rule); }
 svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.traffic.inline { position: static; max-width: none; padding: 12px; color: var(--ink); box-shadow: none; background: var(--paper); }
 .traffic span + span::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #19923c; }
 .traffic span:nth-child(3)::before { background: #eda800; }
 .traffic span:last-child::before { background: #da352b; }
@@ -492,7 +499,7 @@ svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.8; fill: 
 :deep(.ol-attribution) { background: #fffffff2; }
 :deep(.ol-attribution ul) { line-height: 16px; }
 @container (width < 520px) {
-  .canvas:has(.guide.colored) .layers { bottom: 40px; }
+  .canvas.walking .layers { bottom: 40px; }
   .canvas:has(.guide.colored) .tools { --tool-size: 30px; }
 }
 @media (min-width: 801px) {
