@@ -24,13 +24,7 @@ const filters = [
   { id: 'rail', name: '지하철' }, { id: 'mixed', name: '버스 + 지하철' },
 ] as const
 
-const planners = {
-  home: { view: 'destination', label: '동네 추천' },
-  social: { view: 'meeting', label: '모임 장소' },
-  walk: { view: 'walk', label: '산책 코스' },
-} as const
-
-type View = 'analysis' | 'route' | 'destination' | 'meeting' | 'walk'
+type View = 'analysis' | 'destination' | 'meeting' | 'walk' | 'route'
 
 type MapState = { topic: SeoulTopic; view: View }
 
@@ -59,11 +53,15 @@ const router = useRouter()
 
 const mounted = ref(false)
 const switchingTo = shallowRef<MapState>()
-const regionMap = ref<HTMLDivElement>()
-const regional = ref<{ destination?: Place }>()
+const canvas = ref<{ destination?: Place }>()
 
 function plannerFor(id: SeoulTopic) {
-  if (id === 'home' || id === 'social' || id === 'walk') return planners[id]
+  switch (id) {
+    case 'home': return 'destination'
+    case 'social': return 'meeting'
+    case 'walk': return 'walk'
+    default: return 'route'
+  }
 }
 
 // 미리 그린 /map과 맞춘 뒤 이전 주제·탭 링크도 해당 자료 안의 기능으로 연다.
@@ -74,14 +72,16 @@ const state = computed<MapState>(() => {
   const { query } = router.currentRoute.value
   const id = query.topic ?? query.tab
 
-  if (id === 'destination' || id === 'route') return { topic: 'home', view: id }
+  if (id === 'destination') return { topic: 'home', view: 'destination' }
+
+  if (id === 'route') return { topic: 'traffic', view: 'route' }
 
   if (id === 'meeting') return { topic: 'social', view: 'meeting' }
 
   if (!query.topic && id === 'walk') return { topic: 'walk', view: 'walk' }
   const topic = seoulTopics.find(item => item.id === id)?.id ?? 'home'
   const planner = plannerFor(topic)
-  const view = planner && query.view === planner.view ? planner.view : query.view === 'route' ? 'route' : 'analysis'
+  const view = query.view === planner || query.view === 'route' ? planner : 'analysis'
 
   return { topic, view }
 })
@@ -89,7 +89,6 @@ const state = computed<MapState>(() => {
 const tab = computed(() => state.value.view)
 const analysing = computed(() => tab.value === 'analysis')
 const topic = computed(() => seoulTopics.find(item => item.id === state.value.topic)!)
-const planner = computed(() => plannerFor(state.value.topic))
 
 const area = computed(() => {
   const id = state.value.topic
@@ -98,6 +97,12 @@ const area = computed(() => {
 })
 
 function navigate(view: View, id = state.value.topic) {
+  if (view === tab.value && id === state.value.topic) {
+    collapsed.value = false
+
+    return
+  }
+
   const query = { ...router.currentRoute.value.query, tab: undefined, topic: id === 'home' ? undefined : id, view: view === 'analysis' ? undefined : view }
   const next = { topic: id, view }
 
@@ -112,7 +117,9 @@ const selection = computed({
   set: (id: SeoulTopic) => navigate('analysis', id),
 })
 
-const finder = ref<InstanceType<typeof TripFinder>>()
+const finding = computed(() => tab.value === 'destination' || tab.value === 'meeting')
+const tripFinder = ref<InstanceType<typeof TripFinder>>()
+const finder = computed(() => finding.value ? tripFinder.value : undefined)
 const walker = ref<InstanceType<typeof WalkPlanner>>()
 const walkSpots = shallowRef<Place[]>([])
 const walking = computed(() => tab.value === 'walk')
@@ -128,40 +135,33 @@ const busy = ref(false), failed = ref(false)
 const locating = ref<Endpoint>()
 const error = ref('')
 const collapsed = ref(false)
-const showingDrawer = computed(() => !routing.value && !walking.value && finder.value?.drawer === true)
+const panelLabel = computed(() => (analysing.value ? '정보 패널' : '검색 패널') + (collapsed.value ? ' 펼치기' : ' 접기'))
+const showingDrawer = computed(() => finder.value?.drawer === true)
 const panel = ref<HTMLElement>()
 const itinerary = ref<HTMLElement>()
 const edit = ref<HTMLButtonElement>()
 const swapping = ref(false)
 const motion = ref(true)
 
-function directions(to: Place, from?: Place) {
-  clearResult()
+function openPlanner(target?: Place) {
+  const view = plannerFor(state.value.topic)
 
-  if (walking.value) mode.value = 'foot'
-  else if (from) mode.value = 'transit'
+  if (analysing.value && view === 'route') {
+    const to = target ?? canvas.value?.destination
 
-  if (from) start.value = from
-  end.value = to
-  navigate('route')
-}
+    if (to && (end.value?.name !== to.name || metres(end.value.point, to.point) >= 1)) {
+      clearResult()
+      end.value = to
+    }
+  }
 
-function samePlace(current: Place | undefined, next: Place) {
-  return current?.name === next.name && metres(current.point, next.point) < 1
-}
+  navigate(view)
 
-function openRoute() {
-  if (routing.value) return
-  const to = analysing.value ? regional.value?.destination : walking.value ? walker.value?.turn : finder.value?.end
-  const from = walking.value ? walker.value?.start : finder.value?.starts.find(item => item.active)?.place
-
-  if (to && (!samePlace(end.value, to) || (from && !samePlace(start.value, from)))) directions(to, from)
-  else navigate('route')
-}
-
-function meetAt(to: Place) {
-  navigate('meeting')
-  void nextTick(() => finder.value?.assign('end', to))
+  if (target && (view === 'meeting' || view === 'destination')) {
+    void nextTick(() => {
+      if (tab.value === view) finder.value?.assign('end', target)
+    })
+  }
 }
 
 function resetPanel() {
@@ -178,6 +178,7 @@ const network = new AbortController()
 
 async function loadNetwork() {
   failed.value = false
+  loadingNetwork.value = true
 
   try {
     const signal = AbortSignal.any([network.signal, AbortSignal.timeout(20000)])
@@ -190,21 +191,21 @@ async function loadNetwork() {
     plan.value = transitPlanner(data)
   } catch {
     if (!network.signal.aborted) failed.value = true
+  } finally {
+    loadingNetwork.value = false
   }
 }
 
 // 지역 통계만 살펴볼 때는 전체 교통망을 내려받지 않는다.
 function ensureNetwork() {
-  if (analysing.value || networkRequested) return
-  networkRequested = true
+  if (lookup.value || loadingNetwork.value || failed.value) return
   void loadNetwork()
 }
 
-let networkRequested = false
+const loadingNetwork = ref(false)
 
 onMounted(() => {
   mounted.value = true
-  ensureNetwork()
 })
 
 watch([tab, () => state.value.topic], () => {
@@ -216,7 +217,8 @@ watch([tab, () => state.value.topic], () => {
 
   cancelSearch()
   resetPanel()
-  ensureNetwork()
+
+  if (!analysing.value) ensureNetwork()
 })
 
 onBeforeUnmount(() => {
@@ -264,7 +266,7 @@ function setPoint(key: Endpoint, value?: Place) {
 
 function pick(value: Place) {
   if (analysing.value) {
-    navigate(state.value.topic === 'walk' ? 'walk' : 'route')
+    openPlanner()
     void nextTick(() => { place.value = value })
 
     return
@@ -411,32 +413,27 @@ async function search() {
         </select>
         <div class="views" role="group" aria-label="주제별 기능">
           <button :aria-pressed="analysing" @click="navigate('analysis')">지도 보기</button>
-          <button v-if="planner" :aria-pressed="tab === planner.view" @click="navigate(planner.view)">{{ planner.label }}</button>
-          <button :aria-pressed="routing" @click="openRoute">경로 탐색</button>
+          <button :aria-pressed="!analysing" @click="openPlanner()">경로 탐색</button>
         </div>
       </div>
       <div id="trip-drawer-host" class="sheet">
-        <button v-if="!analysing" type="button" class="handle" :aria-expanded="!collapsed" :aria-label="collapsed ? '검색 패널 펼치기' : '검색 패널 접기'" @click="collapsed = !collapsed">
+        <button type="button" class="handle" :aria-expanded="!collapsed" :aria-label="panelLabel" @click="collapsed = !collapsed">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
-          <span v-if="collapsed">검색 패널 펼치기</span>
+          <span v-if="collapsed">{{ panelLabel }}</span>
         </button>
         <Transition name="fold">
         <div v-show="!collapsed" ref="panel" class="panel">
           <aside>
             <h2 v-if="analysing" class="data-title">{{ topic.title }}</h2>
-            <KeepAlive>
-              <LazyRegionalExamples v-if="area && regionMap" ref="regional" :topic="area" :target="regionMap" @directions="directions" @meet="meetAt" />
-            </KeepAlive>
+            <div id="region-key" v-show="area" />
             <section v-show="analysing && !area" class="road-data">
               <p>{{ topic.note }}</p>
               <div id="road-key" />
               <template v-if="selection === 'walk'">
                 <p>경사는 고도 자료로 추정합니다. 색이 없는 길은 정보가 부족하거나 표시 대상에서 제외된 구간입니다.</p>
-                <button class="primary" @click="navigate('walk')">시간이나 반환점으로 산책 코스 찾기</button>
               </template>
               <template v-else>
                 <p>혼잡도는 지도에만 표시합니다. 자동차 경로와 예상 소요 시간에는 반영되지 않습니다.</p>
-                <button class="primary" @click="openRoute">혼잡도를 보며 자동차 경로 찾기</button>
               </template>
             </section>
             <section v-if="place" class="place" aria-label="선택한 장소" @keydown.esc="place = undefined">
@@ -455,9 +452,9 @@ async function search() {
               <ArrivalBoard v-if="place.board && !collapsed" :board="place.board" />
             </section>
             <KeepAlive>
-              <WalkPlanner v-if="walking" @directions="directions" :spots="walkSpots" ref="walker" :lookup="lookup" :locating="locating" :motion="motion"
+              <WalkPlanner v-if="walking" :spots="walkSpots" ref="walker" :lookup="lookup" :locating="locating" :motion="motion"
                 @locate="locate" @reset="locating = undefined; error = ''; place = undefined" />
-              <TripFinder v-else-if="!routing && !analysing" @directions="directions" :motion="motion" ref="finder" :key="tab" :picking="Boolean(place)" :collapsed="collapsed" :meeting="tab === 'meeting'" :lookup="lookup" :plan="plan"
+              <TripFinder v-else-if="finding" :motion="motion" ref="tripFinder" :key="tab" :picking="Boolean(place)" :collapsed="collapsed" :meeting="tab === 'meeting'" :lookup="lookup" :plan="plan"
                 :locating="locating" @locate="locate" @reset="locating = undefined; error = ''; place = undefined" />
             </KeepAlive>
             <template v-if="routing">
@@ -497,10 +494,10 @@ async function search() {
               </div>
               <button class="primary" :disabled="busy || (transit && !plan)" @click="search">{{ busy ? '경로 탐색 중…' : '경로 찾기' }}</button>
             </template>
+            <p v-if="failed" class="error" role="alert">노선 자료를 불러오지 못했습니다. <button @click="loadNetwork">다시 받기</button></p>
+            <p v-else-if="loadingNetwork" class="notice" role="status">정류장과 노선을 불러오는 중…</p>
             <template v-if="!analysing">
               <p v-if="error" class="error" role="alert">{{ error }}</p>
-              <p v-if="failed" class="error" role="alert">노선 자료를 불러오지 못했습니다. <button @click="loadNetwork">다시 받기</button></p>
-              <p v-else-if="!plan" class="notice" role="status">정류장과 노선을 불러오는 중…</p>
               <p class="location-guide">
                 출발지와 도착지는 서울 안에서 선택하세요. 경로는 시 경계를 지날 수 있습니다.
                 검색어와 경로 좌표를 외부 서비스에 보낼 수 있습니다.
@@ -520,13 +517,13 @@ async function search() {
         </div>
         </Transition>
       </div>
-      <div v-show="area" ref="regionMap" class="region-map" tabindex="0" aria-label="지역별 통계 지도. 지역 선택 목록에서도 수치를 볼 수 있습니다." />
-      <div v-if="!area" class="map-box">
-        <DirectionsMap v-model:motion="motion" @spots="walkSpots = $event" @expand-map="collapsed = true" :drawer="showingDrawer" :stations="analysing ? undefined : lookup?.visible" :overview="analysing" :collapsed="collapsed" :loop="walking || (analysing && selection === 'walk')"
-          :comparison="routing || walking ? undefined : finder?.comparison" :budget="finder?.budget"
+      <div class="map-box">
+        <DirectionsMap ref="canvas" v-model:motion="motion" :area="area" @directions="openPlanner" @request-stations="ensureNetwork"
+          @spots="walkSpots = $event" @expand-map="collapsed = true" :drawer="showingDrawer" :stations="lookup?.visible" :overview="analysing" :collapsed="collapsed" :loop="walking || (analysing && selection === 'walk')"
+          :comparison="finder?.comparison" :budget="finder?.budget"
           :start="routing ? start : walking ? walker?.start : undefined" :end="routing ? end : walking ? walker?.turn : finder?.end"
-          :starts="routing || walking ? undefined : finder?.starts" :place="place" :journey="place ? undefined : currentJourney"
-          :focus="walking ? -1 : routing ? focus : finder?.focus ?? -1" :transit="!walking && (!routing || transit)" :traffic="analysing ? selection === 'traffic' : routing && mode === 'car' && traffic && !place"
+          :starts="finder?.starts" :place="place" :journey="place ? undefined : currentJourney"
+          :focus="routing ? focus : finder?.focus ?? -1" :transit="!walking && (!routing || transit)" :traffic="analysing ? selection === 'traffic' : routing && mode === 'car' && traffic && !place"
           @pick="pick" @reset-focus="resetFocus" />
       </div>
     </div>
@@ -568,9 +565,6 @@ svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke
 .views button:hover { background: var(--paper); }
 .data-title { margin-bottom: 12px; font-size: 1.25rem; }
 .road-data { display: grid; gap: 16px; color: var(--ink-2); font-size: .875rem; line-height: 1.6; word-break: keep-all; }
-.region-map { position: absolute; inset: 0 0 0 var(--sidebar); background: #e3eef5; }
-.region-map:focus-visible { outline-offset: -3px; }
-.region-map :deep(.ol-attribution) { font-size: .75rem; max-width: 100%; }
 .city { color: var(--blue); padding-right: 10px; border-right: 1px solid var(--rule); }
 .subject select { min-width: 0; flex: 1; cursor: pointer; font: inherit; color: var(--ink); background: #edf3fb; border: 1px solid #b3c6de; border-radius: 7px; height: 38px; padding: 0 8px; }
 .points { position: relative; display: grid; gap: 6px; padding-right: 41px; }
@@ -617,7 +611,6 @@ svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke
 @media (max-width: 800px) {
   .planner { --left-gap: 0px; --toolbar: 87px; --sidebar: 100%; --sheet-height: min(53%, 432px); }
   .planner.analysing { --sheet-height: min(46%, 410px); }
-  .planner.analysing .panel { height: 100%; padding-top: 14px; border-radius: 16px 16px 0 0; }
   .data-title { margin-bottom: 8px; font-size: 1.0625rem; }
   .planner:has(.strolling) { --sheet-height: min(58%, 422px); }
   .planner:has(.discovering) { --sheet-height: min(58%, 464px); }
@@ -627,7 +620,7 @@ svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke
   .panel { height: calc(100% - 25px); border-radius: 0; border-right: 0; box-shadow: none; padding-bottom: env(safe-area-inset-bottom); }
   .subject { padding: 6px 12px 0; gap: 2px 8px; border-right: 0; border-top: 1px solid var(--rule); }
   .subject select { height: 36px; }
-  .region-map, .map-box { left: 0; top: var(--toolbar); bottom: calc(var(--sheet-height) - 1px); }
+  .map-box { left: 0; top: var(--toolbar); bottom: calc(var(--sheet-height) - 1px); }
   .handle, .collapsed .handle { position: static; top: auto; left: auto; min-height: 25px; width: 100%; border-radius: 20px 20px 0 0; box-shadow: none; }
   .handle svg { rotate: -90deg; width: 18px; }
   .handle::before { content: ''; width: 36px; height: 4px; background: #bcc7d3; border-radius: 4px; }

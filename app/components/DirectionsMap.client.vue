@@ -18,6 +18,7 @@ import VectorSource from 'ol/source/Vector'
 import { Circle, Fill, Stroke, Style, Text } from 'ol/style'
 import { fromLonLat, toLonLat, transformExtent } from 'ol/proj'
 import { boundingExtent, getCenter, intersects } from 'ol/extent'
+import type { AreaTopic } from '#shared/directions/regions'
 import { coordinates } from '#shared/directions/network'
 import type { Coordinates, Place } from '#shared/directions/network'
 import { busColor, railColors } from '#shared/directions/transit'
@@ -32,13 +33,18 @@ type Origin = { place: Place; label: string; route?: Journey; active: boolean }
 const props = defineProps<{
   starts?: Origin[]; stations?: Place[]; collapsed: boolean; drawer: boolean; loop?: boolean; overview: boolean
   start?: Place; end?: Place; place?: Place; journey?: Journey; transit: boolean; traffic: boolean; focus: number
+  area?: AreaTopic
   comparison?: 'home' | 'employers' | 'shops' | 'popularity'; budget?: number
 }>()
 
 const AreaComparison = defineAsyncComponent(() => import('./AreaComparison.vue'))
 const comparing = ref(false)
+const regional = ref<{ target?: Place }>()
+
+defineExpose({ destination: computed(() => regional.value?.target) })
+
 const readyMap = shallowRef<Map>()
-const emit = defineEmits<{ pick: [value: Place]; resetFocus: []; spots: [places: Place[]]; expandMap: [] }>()
+const emit = defineEmits<{ pick: [value: Place]; resetFocus: []; spots: [places: Place[]]; expandMap: []; directions: [target: Place]; requestStations: [] }>()
 const motion = defineModel<boolean>('motion', { required: true })
 const target = ref<HTMLDivElement>()
 const unavailable = ref(false)
@@ -48,7 +54,7 @@ const section = ref<WalkSection>('all')
 const routePaint = shallowRef<Paint>([])
 const nearby = new VectorSource<Feature<Point>>()
 const markers = new VectorLayer({ source: nearby, declutter: 'labels' })
-const showPlaces = ref(true), showRail = ref(true), showBus = ref(false)
+const showPlaces = ref(true), showRail = ref(!props.overview), showBus = ref(false)
 const base = directionsBase(() => showPlaces.value)
 const locating = ref(false)
 const message = ref('')
@@ -143,8 +149,10 @@ function notify(text: string) {
   dismiss = setTimeout(() => { message.value = '' }, 3000)
 }
 
-function toggle({ visible, name, level }: typeof layers[number]) {
+function toggle({ key, visible, name, level }: typeof layers[number]) {
   visible.value = !visible.value
+
+  if (visible.value && key !== 'places' && !props.stations) emit('requestStations')
 
   if (visible.value && (view.getZoom() ?? 0) < level) notify('지도를 확대하면 ' + name + ' 표시')
   else notify(name + (visible.value ? ' 표시' : ' 숨김'))
@@ -349,17 +357,21 @@ watch(target, element => {
   readyMap.value = map
   map.on('moveend', drawStops)
   map.on('pointermove', event => {
-    target.value?.classList.toggle('over-place', !event.dragging && !view.getAnimating() && !view.getInteracting() && Boolean(placeAt(event.pixel)))
+    target.value?.classList.toggle('over-place', !event.dragging && !view.getAnimating() && !view.getInteracting() && Boolean(props.area || placeAt(event.pixel)))
   })
   map.on('singleclick', event => {
     const place = placeAt(event.pixel)
 
-    if (place) emit('pick', place)
+    if (place && !props.area) emit('pick', place)
   })
   draw()
 }, { flush: 'post' })
 
 watch(() => [props.loop, props.starts, props.start, props.end, props.place, props.journey, props.focus, props.collapsed, props.drawer], draw, { flush: 'post' })
+
+watch(() => props.overview, overview => {
+  if (!overview && !props.stations) showRail.value = true
+})
 
 watch(() => props.loop, loop => {
   if (loop && props.overview && (view.getZoom() ?? 0) < 15) view.setZoom(15)
@@ -402,8 +414,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="canvas" :class="{ walking: loop }" :aria-label="overview ? (loop ? '산책로 지도' : '도로 혼잡도 지도') : '경로 지도'">
-    <div ref="target" class="map" tabindex="0" aria-label="지도를 드래그해 이동하세요. 표시된 장소를 누르면 출발지나 도착지로 지정할 수 있습니다." />
+  <section class="canvas" :class="{ walking: loop }" :aria-label="area ? '지역별 통계 지도' : overview ? (loop ? '산책로 지도' : '도로 혼잡도 지도') : '경로 지도'">
+    <div ref="target" class="map" tabindex="0" :aria-label="area ? '지역을 누르거나 지역 선택 목록에서 수치를 확인하세요.' : '지도를 드래그해 이동하세요. 표시된 장소를 누르면 출발지나 도착지로 지정할 수 있습니다.'" />
+    <Teleport v-if="readyMap" to="#region-key">
+      <KeepAlive :max="1">
+        <AreaComparison v-if="area" :key="area" ref="regional" :map="readyMap" :purpose="area" :motion="motion"
+          :inset="leftGap" example @overview="stop" @directions="emit('directions', $event)" />
+      </KeepAlive>
+    </Teleport>
     <template v-if="readyMap && comparison">
       <AreaComparison v-if="comparing" :key="comparison" :map="readyMap"
         :purpose="comparison" :budget="budget" :motion="motion" :inset="leftGap"

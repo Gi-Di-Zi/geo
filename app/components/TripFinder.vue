@@ -14,7 +14,7 @@ const props = defineProps<{
   locating?: number | 'start' | 'end'
 }>()
 
-const emit = defineEmits<{ locate: [target: number | 'end']; reset: []; directions: [to: Place, from?: Place] }>()
+const emit = defineEmits<{ locate: [target: number | 'end']; reset: [] }>()
 const rows = ref<{ id: number; place?: Place }[]>([{ id: 1 }])
 let lastId = 1
 const destination = ref<Place>()
@@ -60,6 +60,7 @@ const listing = computed(() => {
 
 const choice = computed(() => candidates.value[chosen.value])
 const routes = computed(() => choice.value?.routes ?? fixed.value)
+const fixedTitle = computed(() => props.meeting ? '출발지별 경로' : '대중교통 경로')
 const active = computed(() => routes.value[person.value])
 const end = computed(() => choice.value?.place ?? destination.value)
 const label = (i: number) => props.meeting ? '출발지 ' + (i + 1) : '출발'
@@ -158,7 +159,7 @@ async function search() {
   else if (props.meeting && !target && rows.value.length < 2) error.value = '모임 장소를 추천받으려면 출발지를 한 곳 더 추가해 주세요.'
   else if (!target && (!Number.isInteger(options.minutes) || options.minutes < 1 || options.minutes > 180)) error.value = '이동 시간은 1분부터 180분까지 숫자로 입력해 주세요.'
 
-  else if (housing.value && options.maxRent !== '' && options.maxRent !== undefined && (!Number.isInteger(options.maxRent) || options.maxRent < 1)) error.value = '월세 상한을 만 원 단위의 양의 정수로 입력해 주세요.'
+  else if (!target && housing.value && options.maxRent !== '' && options.maxRent !== undefined && (!Number.isInteger(options.maxRent) || options.maxRent < 1)) error.value = '월세 상한을 만 원 단위의 양의 정수로 입력해 주세요.'
 
   if (error.value) return
   const id = searchId
@@ -176,7 +177,7 @@ async function search() {
     if (id !== searchId) return
 
     if (target) {
-      fixed.value = origins.map(from => planner.fixed(from, target, options))
+      fixed.value = origins.map(from => planner.fixed(from, target, { ...options, peak: 'off' }))
       person.value = Math.max(0, fixed.value.findIndex(route => route !== undefined))
     } else {
       candidates.value = planner.suggest(lookup.stations, origins, options)
@@ -220,8 +221,9 @@ defineExpose({ comparison, budget, drawer, starts, end, active, focus, assign, c
 
 <template>
   <div class="finder" :class="{ gathering: meeting && !routes.length, discovering: !meeting && !routes.length }">
-    <h2>{{ meeting ? '어디서 만날까요?' : '어떤 동네를 찾으세요?' }}</h2>
-    <p v-if="meeting" class="intro">도착지를 비우면 모두가 갈 수 있는 곳을 추천해요.</p>
+    <h2>{{ meeting ? '모임 장소' : destination ? destination.name + '까지 대중교통 경로' : '동네 추천' }}</h2>
+    <p v-if="meeting" class="intro">도착지를 비우면 모임 장소와 각자의 경로를 추천해요.</p>
+    <button v-else-if="destination" class="back" @click="assign('end')">도착지 지우고 동네 추천받기</button>
     <template v-else>
       <div role="group" aria-label="목적" class="transport purpose">
         <button v-for="item in purposes" :key="item.id" :aria-pressed="options.order === item.id" @click="options.order = item.id">
@@ -232,7 +234,7 @@ defineExpose({ comparison, budget, drawer, starts, end, active, focus, assign, c
           </svg>{{ item.name }}
         </button>
       </div>
-      <p v-if="housing" class="intro">구별 주거 만족도와 비아파트 월세를 비교해요.</p>
+      <p v-if="housing" class="intro">주거 만족도와 월세를 비교하고 동네별 경로를 확인해요.</p>
       <p v-else-if="popular" class="intro">식당과 카페가 많고 주말에 많이 찾는 동네를 골라요.</p>
       <p v-else class="intro">직장인구와 10인 이상 사업체가 많은 동네를 찾아요.</p>
     </template>
@@ -289,13 +291,13 @@ defineExpose({ comparison, budget, drawer, starts, end, active, focus, assign, c
       </template>
     </div>
     <button class="submit" :disabled="!plan || busy" @click="search">
-      {{ busy ? '경로 탐색 중…' : destination ? '출발지별 경로 찾기' : meeting ? '모임 장소 추천' : '도착지 추천' }}
+      {{ busy ? '경로 탐색 중…' : destination ? (meeting ? '출발지별 경로 찾기' : '경로 찾기') : meeting ? '모임 장소 추천' : '동네 추천받기' }}
     </button>
     <p v-if="error" role="alert">{{ error }}</p>
 
     <section v-if="routes.length" ref="results" class="trips" aria-label="추천 결과" tabindex="-1">
       <header>
-        <h2>{{ destination ? '출발지별 경로' : (meeting ? '모임 장소' : '도착지') + ' 후보 ' + candidates.length + '곳' }}</h2>
+        <h2>{{ destination ? fixedTitle : (meeting ? '모임 장소' : '동네') + ' 후보 ' + candidates.length + '곳' }}</h2>
         <button @click="edit">조건 수정</button>
       </header>
       <button v-if="destination" class="reopen" @click="reopen">{{ end?.name }}까지 경로 보기</button>
@@ -325,12 +327,11 @@ defineExpose({ comparison, budget, drawer, starts, end, active, focus, assign, c
             <button :aria-pressed="!evidence" @click="evidence = false">경로</button>
             <button :aria-pressed="evidence" @click="evidence = true">추천 근거</button>
           </div>
-          <strong v-else>출발지별 경로</strong>
+          <strong v-else>{{ fixedTitle }}</strong>
           <button class="dismiss" aria-label="상세 닫기" @click="dismiss">
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M5 15 15 5" /></svg>
           </button>
         </header>
-        <button v-if="end" class="route-to" @click="emit('directions', end, rows[person]?.place)">{{ end.shortName ?? end.name }}까지 길찾기</button>
         <a v-if="listing" class="listing" :href="listing.url" target="_blank" rel="noopener noreferrer">
           {{ listing.title }}<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 14 15 5M7 5h8v8"/></svg>
         </a>
@@ -346,6 +347,7 @@ defineExpose({ comparison, budget, drawer, starts, end, active, focus, assign, c
           </div>
           <JourneyList v-if="visible && !collapsed && active?.seconds" :key="chosen + '-' + person" :routes="[active]" :selected="0" :focus="focus" transit
             :title="meeting ? label(person) + ' 경로' : end?.name + '까지'" @choose="focus = -1" @zoom="focus = $event" />
+          <p v-else-if="active && !meeting" role="status">출발지와 도착지가 같아요.</p>
           <p v-else-if="!active" role="status">이 출발지에서 연결되는 경로가 없어요. 위치나 교통수단을 바꿔 보세요.</p>
         </template>
       </section>
@@ -361,6 +363,7 @@ h2, h3 { font-size: 1rem; line-height: 1.45; letter-spacing: -.025em; word-break
 button { display: flex; justify-content: center; align-items: center; gap: 6px; padding: 0; font: inherit; font-weight: 600; color: var(--blue); background: none; border: 0; cursor: pointer; min-height: 32px; }
 button:hover:enabled { background: #eef4fc; }
 button:disabled { opacity: .6; cursor: wait; }
+.back { margin: 4px 0 10px; }
 .inputs { display: grid; gap: 6px; }
 .origin, .transit, .setting, header { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .origin :deep(.field) { flex: 1; margin: 0; }
@@ -371,7 +374,6 @@ button:disabled { opacity: .6; cursor: wait; }
 .views button[aria-pressed=true] { color: var(--blue); box-shadow: 0 2px var(--blue); }
 .dismiss { min-width: 34px; color: var(--ink); }
 .dismiss svg { width: 20px; height: 20px; }
-.details .route-to { color: white; background: var(--blue); width: 100%; margin-bottom: 10px; }
 .listing { display: flex; width: fit-content; gap: 4px; align-items: center; padding-block: 5px; margin-bottom: 8px; color: var(--blue); font-weight: 600; text-underline-offset: 3px; }
 @media (max-width: 1099px) {
   .details { width: 100%; left: 0; }

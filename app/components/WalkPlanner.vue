@@ -12,7 +12,7 @@ const props = defineProps<{
   spots: Place[]
 }>()
 
-const emit = defineEmits<{ locate: [key: 'start' | 'end']; reset: []; directions: [to: Place, from: Place] }>()
+const emit = defineEmits<{ locate: [key: 'start' | 'end']; reset: [] }>()
 
 const preferences = [
   { id: 'default', name: '기본' },
@@ -181,6 +181,7 @@ defineExpose({ assign, start, turn, active })
 
 <template>
   <section class="strolling" aria-label="산책 코스 정하기">
+    <h2>산책 코스</h2>
     <div class="method" role="group" aria-label="코스 설정 방법">
       <button :aria-pressed="timed" @click="timed = true">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>시간으로
@@ -230,7 +231,6 @@ defineExpose({ assign, start, turn, active })
       </h3>
       <p v-if="course.landmark" class="landmark"><strong>{{ course.landmark.name }}</strong> · {{ course.landmark.detail }}</p>
       <p class="stops"><template v-if="!timed || course.landmark">{{ start?.name }} → {{ turn?.name }} → {{ start?.name }} 복귀</template><template v-else>{{ start?.name }} 출발 · {{ minutes }}분 목표 · {{ previews[courses.indexOf(course)]?.name }} 반환점</template></p>
-      <button v-if="turn && start" class="search" @click="emit('directions', turn, start)">반환점까지 길찾기</button>
       <p v-if="course.offset > 15 || course.turnOffset > 15" class="hint">
         <span v-if="course.offset > 15">출발지에서 {{ course.offset }}m 떨어진 길에서 시작해요. </span>
         <span v-if="course.turnOffset > 15">반환점에서 {{ course.turnOffset }}m 떨어진 길을 지나가요.</span>
@@ -256,6 +256,7 @@ defineExpose({ assign, start, turn, active })
 </template>
 
 <style scoped>
+h2 { font-size: 1rem; line-height: 1.45; letter-spacing: -.025em; }
 .strolling { display: grid; gap: 9px; color: var(--ink); font-size: .875rem; font-variant-numeric: tabular-nums; }
 button { min-height: 34px; border: 0; background: transparent; font: 600 .875rem/1.4 var(--font); color: #45576e; border-radius: 8px; padding: 0 4px; cursor: pointer; transition: color .16s, background-color .16s, box-shadow .16s; }
 button:hover { color: #104ebb; background: #f0f5fc; }

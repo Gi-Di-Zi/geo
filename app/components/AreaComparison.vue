@@ -22,7 +22,7 @@ const props = defineProps<{
   inset: () => number
 }>()
 
-const emit = defineEmits<{ expand: []; overview: []; close: []; meet: [target: Place]; directions: [target: Place] }>()
+const emit = defineEmits<{ expand: []; overview: []; close: []; directions: [target: Place] }>()
 const home = props.purpose === 'home'
 const metric = ref<Metric>(home ? 'satisfaction' : props.purpose === 'social' ? 'popularity' : props.purpose)
 const data = shallowRef<SeoulAreas>()
@@ -169,7 +169,7 @@ watch(target, place => {
 })
 
 function inspect(point: Coordinate) {
-  if (!data.value) return
+  if (!data.value || !layer.getVisible()) return
   const feature = source.getFeaturesAtCoordinate(point)[0]
   const id = String(feature?.getId() ?? '')
 
@@ -189,7 +189,10 @@ function focusRegion(id: string) {
   const feature = source.getFeatureById(id)
   const extent = feature && !Array.isArray(feature) ? feature.getGeometry()?.getExtent() : undefined
 
-  if (extent) props.map.getView().fit(extent, { padding: [54, 48, 68, 48], maxZoom: 12 })
+  if (extent) {
+    emit('overview')
+    props.map.getView().fit(extent, { padding: [36, 64, 50, props.inset() + 24], maxZoom: 14 })
+  }
 }
 
 function center() {
@@ -201,15 +204,15 @@ function center() {
 async function overview() {
   if (!data.value || !props.map.getSize()?.[0]) return
 
+  emit('overview')
+
   if (props.example) {
     const extent = source.getExtent()
 
-    if (extent) props.map.getView().fit(extent, { padding: [20, 24, 52, 24] })
+    if (extent) props.map.getView().fit(extent, { padding: [22, 62, 44, props.inset() + 18] })
 
     return
   }
-
-  emit('overview')
 
   if (matchMedia('(max-width: 800px)').matches) {
     emit('expand')
@@ -233,7 +236,7 @@ function drawAreas() {
   source.clear(true)
   source.addFeatures(byBorough.value ? data.value.boroughFeatures : data.value.features)
 
-  if (props.example) void overview()
+  if (props.example && layer.getVisible()) void overview()
   else center()
 }
 
@@ -262,7 +265,7 @@ watch(scale, () => {
 const events = [
   props.map.on('moveend', center),
   props.map.on('change:size', () => {
-    if (props.example && props.map.getSize()?.[0]) focusRegion(code.value)
+    if (props.example && layer.getVisible() && props.map.getSize()?.[0]) focusRegion(code.value)
   }),
   props.map.on('pointermove', e => {
     const view = props.map.getView()
@@ -274,10 +277,16 @@ const events = [
 
 defineExpose({ target })
 
-onMounted(() => {
-  const position = props.example ? 0 : 1
+onDeactivated(() => layer.setVisible(false))
 
-  props.map.getLayers().insertAt(position, layer)
+onActivated(() => {
+  if (layer.getVisible()) return
+  layer.setVisible(true)
+  focusRegion(code.value)
+})
+
+onMounted(() => {
+  props.map.getLayers().insertAt(1, layer)
   void load()
 })
 
@@ -339,7 +348,6 @@ onBeforeUnmount(() => {
           </select>
           <button class="go" aria-label="선택한 곳까지 길찾기" @click="emit('directions', target)">길찾기</button>
         </div>
-        <button v-if="purpose === 'social'" class="meet" @click="emit('meet', target)">{{ target.name }}에서 모이기</button>
         <span class="reference">파란 점은 선택한 역이나 정류장입니다.</span>
       </template>
       <div v-if="example" class="leaders">
@@ -398,7 +406,6 @@ i.empty { background: #64748b; width: 10px; flex: none; }
 .example .readout { background: var(--paper); padding: 10px 12px; border: 0; border-radius: 6px; }
 .example .row { gap: 6px; }
 .example .row button, .choose button, .choose select { min-height: 36px; padding-inline: 9px; border: 1px solid #acb9c7; border-radius: 6px; }
-.meet { color: #11499b; background: #e9f1ff; min-height: 38px; }
 .choose .go { background: var(--blue); color: white; border: 0; }
 .choose { display: flex; gap: 8px; }
 .choose select { flex: 1; min-width: 0; color: var(--ink); background: white; font: inherit; }
