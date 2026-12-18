@@ -2,7 +2,7 @@
 
 [README로 돌아가기](../README.md)
 
-[다른 도구와의 차이](#compare) · [작업 범위](#scope) · [지도 실험실](map.md) · [MCP Apps 연결 방법(베타)](#mcp-apps) · [주소·코드 변환](#link) · [QGIS 플러그인(베타)](#qgis)
+[다른 도구와의 차이](#compare) · [작업 범위](#scope) · [생활 지도](map.md) · [MCP Apps 연결 방법(베타)](#mcp-apps) · [주소·코드 변환](#link) · [QGIS 플러그인(베타)](#qgis)
 
 <a id="compare"></a>
 ## 다른 도구와의 차이

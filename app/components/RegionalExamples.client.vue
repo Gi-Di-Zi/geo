@@ -28,9 +28,9 @@ onBeforeUnmount(() => map.value?.dispose())
 </script>
 
 <template>
-  <section class="examples" aria-label="전국 공간 분석 예시">
+  <section class="examples" aria-label="전국 분석 지도">
     <aside>
-      <h2>공간 분석</h2>
+      <h2>분석 지도</h2>
       <label>분석 주제
         <select v-model="topic">
           <option v-for="item in topics" :key="item.id" :value="item">{{ item.title }}</option>

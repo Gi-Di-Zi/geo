@@ -61,16 +61,10 @@ onBeforeUnmount(() => window.removeEventListener('resize', closeMenus))
         데이터 활용 예시<svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
       </button>
       <div id="examples-menu" ref="examples" popover class="menu examples" @beforetoggle="placeMenu($event, examplesButton)">
-        <div class="lab">
-          <NuxtLink :to="mapProject.base" :aria-current="route.path === '/map' && route.query.tab !== 'analysis' ? 'page' : undefined" @click="closeMenus">
-            <b>지도 실험실</b>
-            <small>길찾기 · 도착지 · 모임 장소 · 산책 코스</small>
-          </NuxtLink>
-          <NuxtLink class="analysis-link" :to="analysisExample.to" :aria-current="route.path === '/map' && route.query.tab === 'analysis' ? 'page' : undefined" @click="closeMenus">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 2v9h12m-4-4 4 4-4 4" /></svg>
-            <span>{{ analysisExample.name }}<small>주거 · 사업체 · 외지인 방문 지도</small></span>
-          </NuxtLink>
-        </div>
+        <NuxtLink :to="mapProject.base" :aria-current="route.path === mapProject.base ? 'page' : undefined" @click="closeMenus">
+          <b>{{ mapProject.name }}</b>
+          <small>길찾기 · 장소 추천 · 산책 코스 · 분석 지도</small>
+        </NuxtLink>
         <NuxtLink to="/viz" @click="closeMenus">공간 데이터 시각화 예시</NuxtLink>
         <NuxtLink :to="notesProject.base" @click="closeMenus">{{ notesProject.name }}</NuxtLink>
         <NuxtLink to="/viz/sources" @click="closeMenus">데이터 받는 곳</NuxtLink>
@@ -128,11 +122,8 @@ onBeforeUnmount(() => window.removeEventListener('resize', closeMenus))
 .menu small { display: block; color: var(--ink-2); font-weight: 400; font-size: .8125rem; margin-top: 3px; }
 .menu a:hover, .menu a:focus-visible { background: var(--paper); }
 .menu a[aria-current=page] { color: var(--link); background: #eef5ff; }
-.menu .analysis-link, .menu .ext { display: flex; align-items: flex-start; gap: 8px; }
-.menu .analysis-link svg { width: 16px; color: var(--ink-2); }
-.menu .lab { padding-bottom: 6px; margin-bottom: 5px; border-bottom: 1px solid var(--rule); }
 .menu.developer { width: min(21rem, calc(100vw - 24px)); }
-.menu .ext { align-items: center; gap: 12px; font-weight: 400; }
+.menu .ext { display: flex; align-items: center; gap: 12px; font-weight: 400; }
 .menu .ext svg { color: var(--link); }
 .extra { gap: 8px; margin-left: auto; }
 .extra:empty { display: none; }

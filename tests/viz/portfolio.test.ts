@@ -32,6 +32,7 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 대표 예시와 
 
         await expect(data.getByRole('link', { name: '내 데이터로 지도 만들기' })).toHaveAttribute('href', '/workbench')
         await expect(data.getByRole('link', { name: '주소·코드 찾기' })).toHaveAttribute('href', '/link')
+        await expect(page.getByRole('link', { name: '생활 지도 열기' })).toHaveAttribute('href', '/map')
       }
 
       const nav = page.getByRole('navigation', { name: '프로젝트', exact: true })
@@ -48,7 +49,9 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 대표 예시와 
       }
 
       assert.equal(await tools.locator('li').evaluateAll(items => new Set(items.map(item => item.getBoundingClientRect().top)).size), 1)
-      await expect(nav.getByRole('link', { name: /지도 실험실|공간 분석/ })).toHaveCount(0)
+      await expect(nav.getByRole('link', { name: /생활 지도/ })).toHaveCount(0)
+      await expect(page.locator('a[href="/map?tab=analysis"]')).toHaveCount(0)
+      await expect(nav).not.toContainText(/지도 실험실|공간 분석/)
       await expect(nav.getByText('배우기')).toHaveCount(0)
 
       const section = page.getByRole('region', { name: path === '/' ? '대표 예시' : '대표 예시로 시작하기', exact: true })
@@ -64,11 +67,11 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 대표 예시와 
 
       await menu.focus()
       await menu.press('Enter')
-      await expect(nav.getByRole('link', { name: /지도 실험실/ })).toHaveAttribute('href', '/map')
-      await expect(nav.getByRole('link', { name: /공간 분석/ })).toHaveAttribute('href', '/map?tab=analysis')
+      await expect(nav.locator('a[href^="/map"]')).toHaveCount(1)
+      await expect(nav.getByRole('link', { name: /생활 지도.*분석 지도/ })).toHaveAttribute('href', '/map')
       await expect(nav.getByRole('link', { name: '개념 정리노트' })).toHaveAttribute('href', '/notes')
       await page.keyboard.press('Escape')
-      await expect(nav.getByRole('link', { name: /공간 분석/ })).toHaveCount(0)
+      await expect(nav.getByRole('link', { name: /생활 지도/ })).toHaveCount(0)
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${path}: ${width}px 가로 넘침`)
     }
   }
@@ -235,7 +238,7 @@ test('업로드 보관 안내는 서버 응답을 따르고 조회 실패 시 �
   }
 })
 
-test('지도 실험실은 역 이름으로 대중교통을 찾고 후보 전환과 출발지 변경을 반영한다', { timeout: 60_000 }, async t => {
+test('생활 지도는 역 이름으로 대중교통을 찾고 후보 전환과 출발지 변경을 반영한다', { timeout: 60_000 }, async t => {
   const browser = await launch()
 
   t.after(() => browser.close())
@@ -263,7 +266,7 @@ test('지도 실험실은 역 이름으로 대중교통을 찾고 후보 전환�
     return route.fulfill({ headers, json: { ResponseVO: { code: 0, data: { resultList } } } })
   })
   await page.goto(base)
-  await page.getByRole('link', { name: '지도 실험실에서 길찾기' }).click()
+  await page.getByRole('link', { name: '생활 지도 열기' }).click()
   await expect(page).toHaveURL(base + '/map')
   await expect(page.locator('.ol-viewport')).toBeVisible()
   await page.reload()
@@ -858,8 +861,8 @@ test('추천 탭은 패널 밖에서 전환하며 도착지 후보와 모임의 
   await expect(people.nth(0)).toContainText(/서울역.*분/)
   await expect(people.nth(1)).toContainText(/강남역.*분/)
   await expect(drawer.locator('h3').first()).toHaveText('시청역까지')
-  await button('공간 분석').click()
-  await expect(page.getByRole('region', { name: '전국 공간 분석 예시' })).toBeVisible()
+  await button('분석 지도').click()
+  await expect(page.getByRole('region', { name: '전국 분석 지도' })).toBeVisible()
   await expect(drawer).toBeHidden()
   await button('도착지 정하기').click()
   await expect(field('출발')).toHaveValue('서울역')
@@ -978,8 +981,8 @@ test('산책 코스는 시간 또는 반환점을 선택하고 도보로 출발�
   await expect(result).toContainText('서울역', { timeout: 9000 })
   await expect(directions).toBeVisible()
   assert.ok(requests.some(p => p.get('lonlats')?.split('|').length === 3))
-  await button('공간 분석').click()
-  await expect(page.getByRole('region', { name: '전국 공간 분석 예시' })).toBeVisible()
+  await button('분석 지도').click()
+  await expect(page.getByRole('region', { name: '전국 분석 지도' })).toBeVisible()
   await button('산책 코스 정하기').click()
   await expect(turn).toHaveValue('서울역')
   await expect(directions).toBeVisible()
@@ -1055,7 +1058,7 @@ test('서울 교통 자료가 없어도 부산에서 전국 지표를 따로 켜
   assert.equal(seoulRequests, 0)
 })
 
-test('데이터 활용 예시에서 지도 실험실 공간 분석을 열고 전국 자료를 비교한다', { timeout: 60_000 }, async t => {
+test('데이터 활용 예시에서 생활 지도의 분석 지도 탭을 열고 전국 자료를 비교한다', { timeout: 60_000 }, async t => {
   const browser = await launch()
 
   t.after(() => browser.close())
@@ -1076,10 +1079,18 @@ test('데이터 활용 예시에서 지도 실험실 공간 분석을 열고 전
   const button = (name: string) => page.getByRole('button', { name, exact: true })
 
   await button('데이터 활용 예시').click()
-  await nav.getByRole('link', { name: /공간 분석/ }).click()
+  await nav.getByRole('link', { name: /생활 지도/ }).click()
+  await expect(page).toHaveURL(base + '/map')
+  await expect(page.getByRole('heading', { level: 1, name: '생활 지도' })).toBeAttached()
+  await expect(button('길찾기')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button('경로 찾기')).toBeEnabled()
+  await expect(page.getByRole('group', { name: '지도 기능' }).getByRole('button')).toHaveCount(5)
+  assert.equal(requests.length, 1)
+  assert.match(requests.shift()!, /seoul-transit/)
+  await button('분석 지도').click()
   await expect(page).toHaveURL(base + '/map?tab=analysis')
-  await expect(button('공간 분석')).toHaveAttribute('aria-pressed', 'true')
-  const analysis = page.getByRole('region', { name: '전국 공간 분석 예시' })
+  await expect(button('분석 지도')).toHaveAttribute('aria-pressed', 'true')
+  const analysis = page.getByRole('region', { name: '전국 분석 지도' })
   const region = analysis.getByLabel('지역 선택', { exact: true })
   const topic = analysis.getByLabel('분석 주제')
   const result = analysis.locator('.readout')
@@ -1103,7 +1114,7 @@ test('데이터 활용 예시에서 지도 실험실 공간 분석을 열고 전
 
   for (const width of [1024, 871, 820, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 820 })
-    await expect(button('공간 분석')).toBeInViewport()
+    await expect(button('분석 지도')).toBeInViewport()
     await expect(analysis.locator('canvas').first()).toBeInViewport()
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
     await expect(nav.getByRole('link', { name: '공간 파일 변환' })).toBeInViewport()
@@ -1111,11 +1122,16 @@ test('데이터 활용 예시에서 지도 실험실 공간 분석을 열고 전
 
   await page.reload()
   await expect(analysis).toContainText('2025 주거환경 만족 응답률')
+  await expect(button('분석 지도')).toHaveAttribute('aria-pressed', 'true')
+  await expect(analysis.getByRole('heading', { name: '분석 지도' })).toBeVisible()
+  await button('데이터 활용 예시').click()
+  await expect(nav.getByRole('link', { name: /생활 지도/ })).toHaveAttribute('aria-current', 'page')
+  await page.keyboard.press('Escape')
   assert.deepEqual(requests, [])
   await button('길찾기').click()
   await expect(page).toHaveURL(base + '/map')
   await expect(button('경로 찾기')).toBeEnabled()
-  await button('공간 분석').click()
+  await button('분석 지도').click()
   await expect(analysis).toBeVisible()
   await page.goBack()
   await expect(button('길찾기')).toHaveAttribute('aria-pressed', 'true')

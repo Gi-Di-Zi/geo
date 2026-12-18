@@ -8,7 +8,7 @@ import { transitPlanner } from '#shared/directions/transit'
 import type { Filter, Journey } from '#shared/directions/transit'
 import { roadDirections } from '#shared/directions/road'
 
-useHead(pageHead('/map', '지도 실험실 · 길찾기, 모임 장소와 산책 코스 정하기', '시간이나 반환점에 맞춰 출발지로 돌아오는 산책 코스를 찾아보세요. 이동 시간에 맞는 도착지와 여러 사람이 모이기 좋은 장소도 비교할 수 있습니다.'))
+useHead(pageHead('/map', '생활 지도 · 길찾기, 장소 추천, 산책 코스와 분석 지도', '이동 시간에 맞는 도착지와 모임 장소를 찾고 산책 코스를 정해 보세요. 분석 지도에서 지역별 주거 환경과 사업체 수, 외지인 방문 추정치를 비교할 수 있습니다.'))
 
 const modes = [
   { id: 'transit', name: '대중교통', icon: 'M5 17V6q0-3 7-3t7 3v11q0 2-2 2H7q-2 0-2-2ZM5 12h14M8 19l-2 3m10-3 2 3M8 15h1m6 0h1M6 6h12' },
@@ -27,7 +27,7 @@ const tabs = [
   { id: 'destination', name: '도착지 정하기', short: '도착지', icon: 'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z' },
   { id: 'meeting', name: '모임 장소 정하기', short: '모임 장소', icon: 'M15 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM3 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2M18 4a4 4 0 0 1 0 7m1 3a6 6 0 0 1 3 5v2' },
   { id: 'walk', name: '산책 코스 정하기', short: '산책 코스', icon: 'M4 11a8 8 0 1 1 3 7M4 5v6h6M9 14l3-5 3 5M12 9V6' },
-  { id: 'analysis', name: '공간 분석', short: '공간 분석', icon: 'M3 20h18M5 16V9h3v7zm6 0V4h3v12zm6 0v-5h3v5z' },
+  { id: 'analysis', name: '분석 지도', short: '분석 지도', icon: 'M3 20h18M5 16V9h3v7zm6 0V4h3v12zm6 0v-5h3v5z' },
 ] as const
 
 type Tab = (typeof tabs)[number]['id']
@@ -83,7 +83,7 @@ const motion = ref(true)
 
 function changeTab(next: Tab) {
   if (next !== tab.value) {
-    void router.push({ path: '/map', query: { ...route.query, tab: next === 'route' ? undefined : next } })
+    void router.push({ path: mapProject.base, query: { ...route.query, tab: next === 'route' ? undefined : next } })
   } else resetPanel()
 }
 
@@ -306,7 +306,7 @@ async function search() {
   <div class="map-page">
     <FlowSteps />
     <div class="planner" :class="{ collapsed, showingDrawer }" :data-map-motion="motion ? 'on' : 'off'">
-      <h1 class="sr-heading">지도 실험실</h1>
+      <h1 class="sr-heading">{{ mapProject.name }}</h1>
       <div class="tabs" :data-tab="tab" role="group" aria-label="지도 기능">
         <button v-for="item in tabs" :key="item.id" :aria-label="item.name" :title="item.name" :aria-pressed="tab === item.id" @click="changeTab(item.id)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="item.icon" /></svg>{{ item.short }}
