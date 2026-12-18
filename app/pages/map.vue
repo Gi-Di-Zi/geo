@@ -2,13 +2,15 @@
 import WalkPlanner from '../components/WalkPlanner.vue'
 import TripFinder from '../components/TripFinder.vue'
 import { metres, networkFile, networkSchema } from '#shared/directions/network'
-import type { District, Place } from '#shared/directions/network'
+import { seoulTopics } from '#shared/directions/regions'
+import { checkSeoul } from '../utils/seoul-areas'
+import type { Place } from '#shared/directions/network'
 import { stationIndex } from '#shared/directions/search'
 import { transitPlanner } from '#shared/directions/transit'
 import type { Filter, Journey } from '#shared/directions/transit'
 import { roadDirections } from '#shared/directions/road'
 
-useHead(pageHead('/map', '생활 지도 · 길찾기, 장소 추천, 산책 코스와 분석 지도', '이동 시간에 맞는 도착지와 모임 장소를 찾고 산책 코스를 정해 보세요. 분석 지도에서 지역별 주거 환경과 사업체 수, 외지인 방문 추정치를 비교할 수 있습니다.'))
+useHead(pageHead('/map', '서울 분석 지도 · 동네 비교, 장소 추천과 길찾기', '서울 25개 자치구와 425개 행정동의 주거 환경, 사업체 수, 방문 통계를 비교하고 역이나 정류장까지 가는 길을 찾아보세요. 모임 장소와 산책 코스도 고를 수 있습니다.'))
 
 const modes = [
   { id: 'transit', name: '대중교통', icon: 'M5 17V6q0-3 7-3t7 3v11q0 2-2 2H7q-2 0-2-2ZM5 12h14M8 19l-2 3m10-3 2 3M8 15h1m6 0h1M6 6h12' },
@@ -22,15 +24,12 @@ const filters = [
   { id: 'rail', name: '지하철' }, { id: 'mixed', name: '버스 + 지하철' },
 ] as const
 
-const tabs = [
-  { id: 'route', name: '길찾기', short: '길찾기', icon: 'M5 17V6q0-3 7-3t7 3v11q0 2-2 2H7q-2 0-2-2ZM5 12h14M8 19l-2 3m10-3 2 3M8 15h1m6 0h1' },
-  { id: 'destination', name: '도착지 정하기', short: '도착지', icon: 'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z' },
-  { id: 'meeting', name: '모임 장소 정하기', short: '모임 장소', icon: 'M15 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM3 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2M18 4a4 4 0 0 1 0 7m1 3a6 6 0 0 1 3 5v2' },
-  { id: 'walk', name: '산책 코스 정하기', short: '산책 코스', icon: 'M4 11a8 8 0 1 1 3 7M4 5v6h6M9 14l3-5 3 5M12 9V6' },
-  { id: 'analysis', name: '분석 지도', short: '분석 지도', icon: 'M3 20h18M5 16V9h3v7zm6 0V4h3v12zm6 0v-5h3v5z' },
+const trips = [
+  { id: 'route', title: '길찾기' },
+  { id: 'destination', title: '도착지 정하기' },
+  { id: 'meeting', title: '모임 장소 정하기' },
+  { id: 'walk', title: '산책 코스 정하기' },
 ] as const
-
-type Tab = (typeof tabs)[number]['id']
 
 type Endpoint = 'start' | 'end' | number
 
@@ -53,10 +52,35 @@ const hasOptions = computed(() => {
   }
 })
 
-const route = useRoute()
 const router = useRouter()
-const tab = computed(() => tabs.find(item => item.id === route.query.tab)?.id ?? 'route')
+
+// 미리 그린 /map과 맞춘 뒤 기존 ?tab 링크와 새 주제 주소를 모두 읽는다.
+const mounted = ref(false)
+const switchingTo = ref<string>()
+
+const subject = computed(() => {
+  const { query } = router.currentRoute.value
+
+  return mounted.value ? switchingTo.value ?? query.topic ?? query.tab : undefined
+})
+
+const tab = computed(() => trips.find(item => item.id === subject.value)?.id ?? 'analysis')
 const analysing = computed(() => tab.value === 'analysis')
+const topic = computed(() => seoulTopics.find(item => item.id === subject.value) ?? seoulTopics[0])
+
+const selection = computed({
+  get: () => analysing.value ? topic.value.id : tab.value,
+  set: (value: string) => {
+    const query = { ...router.currentRoute.value.query, tab: undefined, topic: value === 'home' ? undefined : value }
+
+    // 주소 전환을 기다리는 동안에도 바로 새 주제의 조작부를 보여 준다.
+    switchingTo.value = value
+    void router.push({ path: mapProject.base, query }).finally(() => {
+      if (switchingTo.value === value) switchingTo.value = undefined
+    })
+  },
+})
+
 const finder = ref<InstanceType<typeof TripFinder>>()
 const walker = ref<InstanceType<typeof WalkPlanner>>()
 const walkSpots = shallowRef<Place[]>([])
@@ -64,7 +88,6 @@ const walking = computed(() => tab.value === 'walk')
 const routing = computed(() => tab.value === 'route')
 const start = ref<Place>(), end = ref<Place>(), place = ref<Place>()
 const lookup = shallowRef<ReturnType<typeof stationIndex>>()
-const districts = shallowRef<Record<string, District>>()
 const plan = shallowRef<ReturnType<typeof transitPlanner>>()
 const base = useRuntimeConfig().app.baseURL
 const routes = shallowRef<Journey[]>([])
@@ -81,10 +104,15 @@ const edit = ref<HTMLButtonElement>()
 const swapping = ref(false)
 const motion = ref(true)
 
-function changeTab(next: Tab) {
-  if (next !== tab.value) {
-    void router.push({ path: mapProject.base, query: { ...route.query, tab: next === 'route' ? undefined : next } })
-  } else resetPanel()
+function directions(to: Place, from?: Place) {
+  clearResult()
+
+  if (walking.value) mode.value = 'foot'
+  else if (from) mode.value = 'transit'
+
+  if (from) start.value = from
+  end.value = to
+  selection.value = 'route'
 }
 
 function resetPanel() {
@@ -110,14 +138,13 @@ async function loadNetwork() {
     const data = networkSchema.parse(await response.json())
 
     lookup.value = stationIndex(data)
-    districts.value = data.districts
     plan.value = transitPlanner(data)
   } catch {
     if (!network.signal.aborted) failed.value = true
   }
 }
 
-// 전국 통계만 볼 때는 서울 대중교통망을 내려받지 않는다.
+// 지역 통계만 살펴볼 때는 전체 교통망을 내려받지 않는다.
 function ensureNetwork() {
   if (analysing.value || networkRequested) return
   networkRequested = true
@@ -126,7 +153,10 @@ function ensureNetwork() {
 
 let networkRequested = false
 
-onMounted(ensureNetwork)
+onMounted(() => {
+  mounted.value = true
+  ensureNetwork()
+})
 
 watch(tab, () => {
   cancelSearch()
@@ -272,6 +302,10 @@ async function search() {
   busy.value = true
 
   try {
+    await checkSeoul([from, to])
+
+    if (current.signal.aborted) return
+
     if (mode.value === 'transit') {
       if (!plan.value) return
       routes.value = plan.value(from, to, filter.value, direct.value)
@@ -307,12 +341,21 @@ async function search() {
     <FlowSteps />
     <div class="planner" :class="{ collapsed, showingDrawer }" :data-map-motion="motion ? 'on' : 'off'">
       <h1 class="sr-heading">{{ mapProject.name }}</h1>
-      <div class="tabs" :data-tab="tab" role="group" aria-label="지도 기능">
-        <button v-for="item in tabs" :key="item.id" :aria-label="item.name" :title="item.name" :aria-pressed="tab === item.id" @click="changeTab(item.id)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="item.icon" /></svg>{{ item.short }}
-        </button>
+      <div class="subject" :data-tab="tab">
+        <span class="city">서울</span>
+        <label for="map-topic">분석 주제</label>
+        <select id="map-topic" v-model="selection">
+          <optgroup label="지역 통계">
+            <option v-for="item in seoulTopics" :key="item.id" :value="item.id">{{ item.title }}</option>
+          </optgroup>
+          <optgroup label="장소와 경로">
+            <option v-for="item in trips" :key="item.id" :value="item.id">{{ item.title }}</option>
+          </optgroup>
+        </select>
       </div>
-      <LazyRegionalExamples v-if="analysing" />
+      <KeepAlive>
+        <LazyRegionalExamples v-if="mounted && analysing" :topic="topic" @directions="directions" />
+      </KeepAlive>
       <div v-show="!analysing" id="trip-drawer-host" class="sheet">
         <button type="button" class="handle" :aria-expanded="!collapsed" :aria-label="collapsed ? '검색 패널 펼치기' : '검색 패널 접기'" @click="collapsed = !collapsed">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
@@ -337,9 +380,9 @@ async function search() {
               <ArrivalBoard v-if="place.board && !collapsed" :board="place.board" />
             </section>
             <KeepAlive>
-              <WalkPlanner v-if="walking" :spots="walkSpots" ref="walker" :lookup="lookup" :locating="locating" :motion="motion"
+              <WalkPlanner v-if="walking" @directions="directions" :spots="walkSpots" ref="walker" :lookup="lookup" :locating="locating" :motion="motion"
                 @locate="locate" @reset="locating = undefined; error = ''; place = undefined" />
-              <TripFinder v-else-if="!routing && !analysing" :motion="motion" ref="finder" :key="tab" :picking="Boolean(place)" :collapsed="collapsed" :meeting="tab === 'meeting'" :lookup="lookup" :plan="plan"
+              <TripFinder v-else-if="!routing && !analysing" @directions="directions" :motion="motion" ref="finder" :key="tab" :picking="Boolean(place)" :collapsed="collapsed" :meeting="tab === 'meeting'" :lookup="lookup" :plan="plan"
                 :locating="locating" @locate="locate" @reset="locating = undefined; error = ''; place = undefined" />
             </KeepAlive>
             <template v-if="routing">
@@ -383,6 +426,7 @@ async function search() {
             <p v-if="failed" class="error" role="alert">노선 자료를 불러오지 못했습니다. <button @click="loadNetwork">다시 받기</button></p>
             <p v-else-if="!plan" class="notice" role="status">정류장과 노선을 불러오는 중…</p>
             <p class="location-guide">
+              출발지와 도착지는 서울 안에서 선택하세요. 경로는 시 경계를 지날 수 있습니다.
               검색어와 경로 좌표를 외부 서비스에 보낼 수 있습니다.
               <NuxtLink to="/privacy#location" target="_blank" rel="noopener" aria-label="위치정보 이용 안내 (새 창)">위치정보 안내</NuxtLink>
             </p>
@@ -400,8 +444,8 @@ async function search() {
         </Transition>
       </div>
       <div v-if="!analysing" class="map-box">
-        <DirectionsMap v-model:motion="motion" @spots="walkSpots = $event" @expand-map="collapsed = true" :drawer="showingDrawer" :stations="lookup?.stations" :collapsed="collapsed" :loop="walking"
-          :districts="districts" :comparison="routing || walking ? undefined : finder?.comparison" :budget="finder?.budget"
+        <DirectionsMap v-model:motion="motion" @spots="walkSpots = $event" @expand-map="collapsed = true" :drawer="showingDrawer" :stations="lookup?.visible" :collapsed="collapsed" :loop="walking"
+          :comparison="routing || walking ? undefined : finder?.comparison" :budget="finder?.budget"
           :start="routing ? start : walking ? walker?.start : undefined" :end="routing ? end : walking ? walker?.turn : finder?.end"
           :starts="routing || walking ? undefined : finder?.starts" :place="place" :journey="place ? undefined : currentJourney"
           :focus="walking ? -1 : routing ? focus : finder?.focus ?? -1" :transit="!walking && (!routing || transit)" :traffic="routing && mode === 'car' && traffic && !place"
@@ -430,7 +474,7 @@ async function search() {
 aside, .itinerary { padding-inline: 18px; }
 .sr-heading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 aside { padding-block: 16px; }
-.tabs, button, .modes, .filters, .assign, .selected-place { display: flex; align-items: center; }
+.subject, button, .modes, .filters, .assign, .selected-place { display: flex; align-items: center; }
 h2 { font-size: 1.0625rem; letter-spacing: -.025em; overflow-wrap: anywhere; }
 button { justify-content: center; gap: 5px; min-height: 38px; font: 600 .875rem/1.4 var(--font); color: #4a5c71; padding: 0; background: transparent; border: 0; cursor: pointer; }
 button:hover:enabled { color: var(--blue); }
@@ -439,12 +483,9 @@ svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke
 .handle { left: 100%; top: 72px; display: flex; position: absolute; background: white; min-height: 50px; width: 27px; border-radius: 0 10px 10px 0; box-shadow: 3px 2px 10px #12304f24; pointer-events: auto; }
 .collapsed .handle { left: -18px; top: 0; width: auto; padding: 0 12px; color: var(--blue); }
 .collapsed .handle svg { rotate: 180deg; }
-.tabs { position: absolute; z-index: 5; top: 16px; left: 18px; width: 388px; padding: 4px; border-radius: 14px; background: white; box-shadow: 0 3px 16px #12284626, 0 1px 3px #162e4626; }
-.tabs button { flex: 1 0 auto; min-height: 40px; white-space: nowrap; padding: 0 7px; border-radius: 10px; font-size: .875rem; letter-spacing: -.03em; }
-.tabs svg { display: none; width: 17px; height: 17px; }
-.tabs button[aria-pressed=true] svg { display: block; }
-.tabs button[aria-pressed=true] { color: white; background: var(--blue); }
-.tabs button:focus-visible { outline-offset: -3px; }
+.subject { position: absolute; z-index: 5; top: 16px; left: 18px; width: 388px; gap: 10px; padding: 5px 6px 5px 14px; border-radius: 12px; background: white; box-shadow: 0 3px 16px #12284626, 0 1px 3px #162e4626; font-size: .9375rem; font-weight: 600; }
+.city { color: var(--blue); padding-right: 10px; border-right: 1px solid var(--rule); }
+.subject select { min-width: 0; flex: 1; cursor: pointer; font: inherit; color: var(--ink); background: #edf3fb; border: 1px solid #b3c6de; border-radius: 7px; height: 38px; padding: 0 8px; }
 .points { position: relative; display: grid; gap: 6px; padding-right: 41px; }
 .swap { position: absolute; right: -3px; top: calc(50% - 19px); width: 38px; background: #edf3fb; color: #174992; border-radius: 50%; }
 .swapping svg { rotate: 180deg; }
@@ -494,8 +535,8 @@ svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke
   .planner.collapsed { --sheet-height: 48px; }
   .sheet { inset: auto 0 0; width: 100%; height: var(--sheet-height); background: white; border-radius: 20px 20px 0 0; box-shadow: 0 -4px 20px #16334d26; pointer-events: auto; }
   .panel { height: calc(100% - 25px); border-radius: 0; box-shadow: none; padding-bottom: env(safe-area-inset-bottom); }
-  .tabs { top: 0; left: 0; width: 100%; padding: 5px 10px; border-radius: 0; border-top: 1px solid var(--rule); box-shadow: 0 2px 8px #152a441a; }
-  .tabs button { min-height: 36px; padding: 0 4px; font-size: .8125rem; }
+  .subject { top: 0; left: 0; width: 100%; padding: 5px 10px; border-radius: 0; border-top: 1px solid var(--rule); box-shadow: 0 2px 8px #152a441a; }
+  .subject select { height: 36px; }
   .map-box { top: 47px; bottom: calc(var(--sheet-height) - 1px); }
   .handle, .collapsed .handle { position: static; top: auto; left: auto; min-height: 25px; width: 100%; border-radius: 20px 20px 0 0; box-shadow: none; }
   .handle svg { rotate: -90deg; width: 18px; }
@@ -508,8 +549,8 @@ svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke
 }
 @media (max-width: 380px) {
   aside, .itinerary { padding-inline: 12px; }
-  .tabs button[aria-pressed=true] svg, .modes svg { display: none; }
-  .tabs { padding-inline: 4px; }
+  .modes svg { display: none; }
+  .subject { gap: 7px; font-size: .875rem; }
 }
 .planner { --ease: cubic-bezier(.16, 1, .3, 1); }
 .planner[data-map-motion=off] :deep(*), .planner[data-map-motion=off] :deep(*::before), .planner[data-map-motion=off] :deep(*::after) {
@@ -517,20 +558,18 @@ svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke
   transition: none !important;
 }
 .route-options, .place, .itinerary { animation: enter .2s var(--ease); }
-.tabs button, .modes button, .filters button, .assign button, .options-button, .submit { transition: background-color .16s, color .16s, transform .14s; }
-.tabs button:active, .modes button:active, .submit:active, .assign button:active { transform: scale(.97); }
-.tabs button[aria-pressed=true] svg { animation: select .28s var(--ease); }
+.modes button, .filters button, .assign button, .options-button, .submit { transition: background-color .16s, color .16s, transform .14s; }
+.modes button:active, .submit:active, .assign button:active { transform: scale(.97); }
 .swap svg { transition: rotate .25s var(--ease); }
 .handle svg { transition: rotate .2s var(--ease); }
 .panel { --fold: -24px 0; }
 .fold-enter-active { animation: enter-panel .23s var(--ease); }
 .fold-leave-active { animation: enter-panel .14s ease-in reverse; pointer-events: none; }
-.tabs[data-tab=route] ~ .sheet aside { animation: to-route .2s var(--ease); }
-.tabs[data-tab=destination] ~ .sheet aside { animation: to-destination .2s var(--ease); }
-.tabs[data-tab=walk] ~ .sheet aside, .tabs[data-tab=meeting] ~ .sheet aside { animation: to-meeting .2s var(--ease); }
+.subject[data-tab=route] ~ .sheet aside { animation: to-route .2s var(--ease); }
+.subject[data-tab=destination] ~ .sheet aside { animation: to-destination .2s var(--ease); }
+.subject[data-tab=walk] ~ .sheet aside, .subject[data-tab=meeting] ~ .sheet aside { animation: to-meeting .2s var(--ease); }
 @keyframes enter { from { opacity: .6; transform: translateY(8px); } }
 @keyframes enter-panel { from { opacity: 0; translate: var(--fold); } }
-@keyframes select { from { transform: scale(.72); } }
 @keyframes to-route { from { opacity: .65; translate: -10px 0; } }
 @keyframes to-destination { from { opacity: .65; translate: 0 6px; } }
 @keyframes to-meeting { from { opacity: .65; translate: 10px 0; } }

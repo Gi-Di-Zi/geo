@@ -19,3 +19,14 @@ export type RegionalStats = {
 }
 
 export type RegionalTable = Record<string, RegionalStats>
+
+export const seoulFile = 'seoul-areas-v2.json'
+
+export type SeoulTopic = 'home' | 'employers' | 'shops' | 'popularity'
+
+export const seoulTopics = [
+  { id: 'home', title: '주거 환경', note: '2025 서울서베이 · 자치구별 주거 만족도 (10점 만점)' },
+  { id: 'employers', title: '10인 이상 사업체', note: '2024 서울시 기본통계 · 행정동별 사업체 수' },
+  { id: 'shops', title: '숙박·음식점업', note: '2024 고용노동부 · 자치구별 숙박·음식점업 사업체 수' },
+  { id: 'popularity', title: '외지인 방문', note: '2026년 11월 한국관광공사 · 방문 추정 연인원 (중복 포함)' },
+] as const

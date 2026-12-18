@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { checkSeoul } from '../utils/seoul-areas'
 import type { Place } from '#shared/directions/network'
 import type { stationIndex } from '#shared/directions/search'
 import type { Journey, TripChoice, TripOptions, transitPlanner } from '#shared/directions/transit'
@@ -13,7 +14,7 @@ const props = defineProps<{
   locating?: number | 'start' | 'end'
 }>()
 
-const emit = defineEmits<{ locate: [target: number | 'end']; reset: [] }>()
+const emit = defineEmits<{ locate: [target: number | 'end']; reset: []; directions: [to: Place, from?: Place] }>()
 const rows = ref<{ id: number; place?: Place }[]>([{ id: 1 }])
 let lastId = 1
 const destination = ref<Place>()
@@ -170,6 +171,10 @@ async function search() {
   const origins = rows.value.map(row => row.place!)
 
   try {
+    await checkSeoul(target ? [...origins, target] : origins)
+
+    if (id !== searchId) return
+
     if (target) {
       fixed.value = origins.map(from => planner.fixed(from, target, options))
       person.value = Math.max(0, fixed.value.findIndex(route => route !== undefined))
@@ -184,8 +189,10 @@ async function search() {
         else error.value = '시간 안에 갈 수 있는 서울 행정동 중 조건에 맞는 곳이 없어요. 이동 시간이나 교통수단을 바꿔 보세요.'
       }
     }
+  } catch (reason) {
+    if (id === searchId) error.value = reason instanceof Error ? reason.message : '서울 지역을 확인하지 못했어요.'
   } finally {
-    busy.value = false
+    if (id === searchId) busy.value = false
   }
 
   if (routes.value.length) {
@@ -323,6 +330,7 @@ defineExpose({ comparison, budget, drawer, starts, end, active, focus, assign, c
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M5 15 15 5" /></svg>
           </button>
         </header>
+        <button v-if="end" class="route-to" @click="emit('directions', end, rows[person]?.place)">{{ end.shortName ?? end.name }}까지 길찾기</button>
         <a v-if="listing" class="listing" :href="listing.url" target="_blank" rel="noopener noreferrer">
           {{ listing.title }}<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 14 15 5M7 5h8v8"/></svg>
         </a>
@@ -363,6 +371,7 @@ button:disabled { opacity: .6; cursor: wait; }
 .views button[aria-pressed=true] { color: var(--blue); box-shadow: 0 2px var(--blue); }
 .dismiss { min-width: 34px; color: var(--ink); }
 .dismiss svg { width: 20px; height: 20px; }
+.details .route-to { color: white; background: var(--blue); width: 100%; margin-bottom: 10px; }
 .listing { display: flex; width: fit-content; gap: 4px; align-items: center; padding-block: 5px; margin-bottom: 8px; color: var(--blue); font-weight: 600; text-underline-offset: 3px; }
 @media (max-width: 1099px) {
   .details { width: 100%; left: 0; }

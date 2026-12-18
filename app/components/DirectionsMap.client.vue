@@ -19,7 +19,7 @@ import { Circle, Fill, Stroke, Style, Text } from 'ol/style'
 import { fromLonLat, toLonLat, transformExtent } from 'ol/proj'
 import { boundingExtent, getCenter, intersects } from 'ol/extent'
 import { coordinates } from '#shared/directions/network'
-import type { Coordinates, District, Place } from '#shared/directions/network'
+import type { Coordinates, Place } from '#shared/directions/network'
 import { busColor, railColors } from '#shared/directions/transit'
 import type { Journey } from '#shared/directions/transit'
 import { journeyStyle } from '../utils/journey-style'
@@ -32,7 +32,7 @@ type Origin = { place: Place; label: string; route?: Journey; active: boolean }
 const props = defineProps<{
   starts?: Origin[]; stations?: Place[]; collapsed: boolean; drawer: boolean; loop?: boolean
   start?: Place; end?: Place; place?: Place; journey?: Journey; transit: boolean; traffic: boolean; focus: number
-  districts?: Record<string, District>; comparison?: 'home' | 'employers' | 'shops' | 'popularity'; budget?: number
+  comparison?: 'home' | 'employers' | 'shops' | 'popularity'; budget?: number
 }>()
 
 const AreaComparison = defineAsyncComponent(() => import('./AreaComparison.vue'))
@@ -401,7 +401,7 @@ onBeforeUnmount(() => {
   <section class="canvas" aria-label="경로 지도">
     <div ref="target" class="map" tabindex="0" aria-label="지도를 드래그해 이동하세요. 표시된 장소를 누르면 출발지나 도착지로 지정할 수 있습니다." />
     <template v-if="readyMap && comparison">
-      <AreaComparison v-if="comparing" :key="comparison" :map="readyMap" :areas="districts" :local="inSeoul"
+      <AreaComparison v-if="comparing" :key="comparison" :map="readyMap"
         :purpose="comparison" :budget="budget" :motion="motion" :inset="leftGap"
         @close="comparing = false" @overview="stop" @expand="emit('expandMap')" />
       <button v-else class="compare" aria-label="지역 비교 켜기" aria-pressed="false" @click="comparing = true">

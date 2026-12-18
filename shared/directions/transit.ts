@@ -424,6 +424,8 @@ export function transitPlanner(net: Network) {
 
       if (arrival.seconds > limit || (options.filter !== 'all' && (net.stops[id]!.code === '') !== (options.filter === 'rail'))) continue
       const code = net.stops[id]!.district
+
+      if (net.districts && !code) continue
       const district = code && (!meeting || options.order === 'popular') ? net.districts?.[code] : undefined
 
       if (!meeting && (metres(first.point, place.point) < 10 || !district)) continue

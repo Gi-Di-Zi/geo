@@ -2,10 +2,15 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import ExcelJS from 'exceljs-community'
+import GeoJSON from 'ol/format/GeoJSON.js'
+import Polygon from 'ol/geom/Polygon.js'
+import type { Coordinate } from 'ol/coordinate.js'
+import { fromLonLat } from 'ol/proj.js'
 import { z } from 'zod'
 import { nationalData } from './national-data.ts'
-import { regions } from '../shared/directions/regions.ts'
+import { regions, seoulFile } from '../shared/directions/regions.ts'
 import { activityTable, destinations, quarter } from './destination-data.ts'
+import { localName } from '../shared/directions/search.ts'
 import { metres, networkFile, networkSchema } from '../shared/directions/network.ts'
 import type { Network, Stop, Line } from '../shared/directions/network.ts'
 
@@ -208,10 +213,148 @@ const boundaries = await destinations(net, {
 
 await writeFile('public/' + networkFile, JSON.stringify(networkSchema.parse(net)))
 
-await writeFile('public/seoul-areas-v1.json', JSON.stringify(boundaries))
-
 console.log('대중교통 정류장 %d개, 방향별 노선 %d개', net.stops.length, net.lines.length)
 
+const business = await nationalData('business')
+const visits = await nationalData('visits')
+
+const nationwide = { housing: await nationalData('housing'), business, visits }
+
 for (const dataset of ['housing', 'business', 'visits'] as const) {
-  await writeFile('public/' + regions[dataset].file, JSON.stringify(await nationalData(dataset)))
+  await writeFile('public/' + regions[dataset].file, JSON.stringify(nationwide[dataset]))
 }
+
+// 통계 열람에는 교통망 전체 대신 행정동별 실제 역·정류장 후보만 포함한다.
+const districts = net.districts!
+
+// 맞닿은 두 동의 공통 선분을 지운 뒤 한 바퀴 이어 자치구 외곽선을 만든다.
+// 화면용 경계를 단순화하면서 남은 작은 틈은 구의 경계로 표시하지 않는다.
+function boroughOutline(polygons: Polygon[]) {
+  const links = new Map<string, Map<string, Coordinate>>()
+
+  function toggle(a: Coordinate, b: Coordinate) {
+    const key = a.join()
+    const neighbors = links.get(key) ?? new Map<string, Coordinate>()
+
+    if (!neighbors.delete(b.join())) neighbors.set(b.join(), b)
+
+    if (neighbors.size) links.set(key, neighbors)
+    else links.delete(key)
+  }
+
+  for (const polygon of polygons) {
+    const ring = polygon.getCoordinates()[0]!
+
+    for (let i = 1; i < ring.length; i++) {
+      toggle(ring[i - 1]!, ring[i]!)
+      toggle(ring[i]!, ring[i - 1]!)
+    }
+  }
+
+  const rings: Coordinate[][] = []
+
+  while (links.size) {
+    const start = links.keys().next().value!
+    let node = start
+    const path = []
+
+    do {
+      const edge = links.get(node)?.entries().next().value
+
+      if (!edge) throw new Error('서울 자치구 경계 연결 실패')
+      const [next, point] = edge
+
+      path.push(point)
+      links.get(node)!.delete(next)
+      links.get(next)!.delete(node)
+
+      if (!links.get(node)!.size) links.delete(node)
+      node = next
+    } while (node !== start)
+
+    if (!links.get(start)?.size) links.delete(start)
+    path.push(path[0]!)
+    rings.push(path)
+  }
+
+  rings.sort((a, b) => b.length - a.length)
+  const border = rings[0]
+
+  if (!border || border.length < 4 || (rings[1]?.length ?? 0) > 5) throw new Error('서울 자치구 외곽선 확인 필요')
+
+  return border
+}
+
+const polygons = new Map<string, Polygon[]>()
+
+for (const feature of new GeoJSON().readFeatures(boundaries)) {
+  const name = districts[String(feature.getId())]!.borough
+  const group = polygons.get(name) ?? []
+  const geometry = feature.getGeometry()
+
+  if (!(geometry instanceof Polygon)) throw new Error('서울 경계 형식 확인 필요')
+  group.push(geometry)
+  polygons.set(name, group)
+}
+
+const boroughs = Object.fromEntries([...polygons].map(([name, group]) => {
+  const key = '서울특별시 ' + name
+  const shops = business.values[key]?.shops
+  const visitors = visits.values[key]?.visitors
+
+  if (shops === undefined || visitors === undefined) throw new Error(name + ' 자치구 지표 누락')
+
+  return [name, { shops, visitors, border: boroughOutline(group) }]
+}))
+
+const boroughBorders = new Map(Object.entries(boroughs).map(([name, { border }]) => [name, new Polygon([border])]))
+const lines = net.stops.map(() => new Set<string>())
+
+for (const line of net.lines) {
+  for (const id of line.stops) lines[id]!.add(line.name)
+}
+
+const byDistrict = new Map<string, number[]>()
+const outlines = new GeoJSON().readFeatures(boundaries, { featureProjection: 'EPSG:3857' })
+const districtBorders = new Map(outlines.map(feature => [feature.getId(), feature.getGeometry()]))
+
+for (const [id, stop] of net.stops.entries()) {
+  if (!stop.district || !lines[id]!.size) continue
+
+  // 경계 근처에서는 원본과 화면용 경계에서 모두 같은 동에 속하는 지점만 표시한다.
+  if (!districtBorders.get(stop.district)?.intersectsCoordinate(fromLonLat(stop.point))) continue
+
+  if (!boroughBorders.get(districts[stop.district]!.borough)?.intersectsCoordinate(stop.point)) continue
+  const group = byDistrict.get(stop.district) ?? []
+
+  group.push(id)
+  byDistrict.set(stop.district, group)
+}
+
+const destinationsByDistrict = Object.fromEntries(Object.keys(districts).map(code => {
+  const group = byDistrict.get(code) ?? []
+  const seen = new Set<string>()
+  const targets = []
+
+  // 지하철역 우선, 같은 종류에서는 연결 노선이 많은 순으로 최대 세 곳.
+  group.sort((a, b) => Number(!!net.stops[a]!.code) - Number(!!net.stops[b]!.code) || lines[b]!.size - lines[a]!.size)
+
+  for (const id of group) {
+    const stop = net.stops[id]!
+    const name = stop.code || stop.name.endsWith('역') ? localName(stop.name) : stop.name + '역'
+
+    if (seen.has(name)) continue
+    seen.add(name)
+    const detail = stop.code ? '버스 ' + stop.code : [...lines[id]!].join(' · ')
+
+    targets.push({ name, point: stop.point, detail })
+
+    if (targets.length === 3) break
+  }
+
+  if (!targets.length) throw new Error(code + ' 도착지 누락')
+
+  return [code, targets]
+}))
+
+await writeFile('public/' + seoulFile, JSON.stringify({ ...boundaries, districts, boroughs, targets: destinationsByDistrict }))

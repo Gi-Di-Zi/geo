@@ -97,3 +97,19 @@ function comparison(values: Map<string, number>, samples: number[], spec: typeof
 
   return { read, reference, spec, cutoff, cheaper, count: sorted.length, missing: values.size < total }
 }
+
+// 같은 구의 모든 동에 붙은 만족도를 자치구당 한 번만 집계한다.
+export function boroughScale(districts: Record<string, District>, boroughs: Record<string, { shops: number; visitors: number }>, metric: 'satisfaction' | 'shops' | 'popularity') {
+  const values = new Map<string, number>()
+
+  for (const { borough, satisfaction } of Object.values(districts)) {
+    const stats = boroughs[borough]
+
+    if (!stats) throw new Error('서울 자치구 통계 누락')
+    values.set(borough, metric === 'satisfaction' ? satisfaction : metric === 'shops' ? stats.shops : stats.visitors)
+  }
+
+  const spec = metric === 'satisfaction' ? metrics.satisfaction : nationalMetrics[metric]
+
+  return comparison(values, [...values.values()], spec, '서울 25개 구', values.size)
+}

@@ -6,7 +6,7 @@ import { walkStyle, type WalkSection } from '../../app/utils/walk-style.ts'
 import TopoJSON from 'ol/format/TopoJSON.js'
 import { nationalData } from '../../scripts/national-data.ts'
 import { rentLimits } from '../../shared/directions/regions.ts'
-import { areaScale, nationalScale } from '../../app/utils/area-comparison.ts'
+import { areaScale, boroughScale, nationalScale } from '../../app/utils/area-comparison.ts'
 import { conditionDistances, courseSurfaces, grades, routePaint, surface } from '../../app/utils/walk-conditions.ts'
 import { heightAt, terrainSamples } from '../../app/utils/walk-tiles.ts'
 import { Circle } from 'ol/style.js'
@@ -972,4 +972,42 @@ test('전국 사업체와 방문 연인원은 각 조사 시점의 시군구로 
   assert.equal(visitors.read('인천광역시 제물포구').value, '2,284,583명')
   assert.equal(visitors.read('서울특별시 강남구').rank, 1)
   assert.equal(visitors.read('인천광역시 중구').band, 'unknown')
+})
+
+test('서울 자치구 집계는 동 개수에 따라 중복 가중하지 않는다', () => {
+  const areas = {
+    a: { name: '가동', borough: '한구', satisfaction: 6.1 },
+    b: { name: '나동', borough: '한구', satisfaction: 6.1 },
+    c: { name: '다동', borough: '두구', satisfaction: 7.1 },
+  }
+
+  const boroughs = { 한구: { shops: 44, visitors: 91 }, 두구: { shops: 20, visitors: 170 } }
+  const home = boroughScale(areas, boroughs, 'satisfaction')
+
+  assert.equal(home.count, 2)
+  assert.equal(home.cutoff, 6.6)
+  assert.equal(home.read('두구').rank, 1)
+  assert.equal(boroughScale(areas, boroughs, 'shops').read('한구').value, '44곳')
+  assert.equal(boroughScale(areas, boroughs, 'popularity').read('두구').value, '170명')
+  assert.throws(() => boroughScale(areas, {}, 'satisfaction'), /누락/)
+})
+
+test('경유 노선은 유지하고 서울 외부 정류장은 검색과 모임 후보에서 제외한다', () => {
+  const net: Network = {
+    ...sample,
+    stops: [{ ...a, district: 'in' }, b, { ...c, district: 'in' }, d],
+    districts: { in: { name: '서울동', borough: '가구', satisfaction: 7 } },
+  }
+
+  const lookup = stationIndex(net)
+  const plan = transitPlanner(net)
+
+  assert.equal(lookup.stations.length, 4)
+  assert.deepEqual(lookup.visible.map(p => p.name), ['가역', '다역'])
+  assert.deepEqual(lookup('나역'), [])
+  assert.ok(plan(a, c, 'all').length)
+  const choices = plan.suggest(lookup.stations, [a, c], { order: 'total', filter: 'all', direct: false, minutes: 45 })
+
+  assert.ok(choices.length)
+  assert.ok(choices.every(choice => lookup.visible.includes(choice.place)))
 })

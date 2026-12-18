@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { checkSeoul } from '../utils/seoul-areas'
 import type { Place } from '#shared/directions/network'
 import { distanceText } from '#shared/directions/road'
 import { nearbyLandmarks, walkCourses, type Course, type WalkPreference } from '#shared/directions/walk'
@@ -11,7 +12,7 @@ const props = defineProps<{
   spots: Place[]
 }>()
 
-const emit = defineEmits<{ locate: [key: 'start' | 'end']; reset: [] }>()
+const emit = defineEmits<{ locate: [key: 'start' | 'end']; reset: []; directions: [to: Place, from: Place] }>()
 
 const preferences = [
   { id: 'default', name: '기본' },
@@ -144,6 +145,10 @@ async function search() {
   }
 
   try {
+    const areas = await checkSeoul(target.turn ? [origin, target.turn] : [origin])
+
+    if (signal.aborted) return
+
     if (recent?.key === key && recent.until > Date.now()) {
       show(recent.list)
 
@@ -154,7 +159,10 @@ async function search() {
       await waitForPlaces(origin, target.minutes, signal)
     }
 
-    const list = await walkCourses(origin, target, preference.value, signal, { places: props.spots })
+    const routes = await walkCourses(origin, target, preference.value, signal, { places: props.spots.filter(areas.inside) })
+    const list = routes.filter(item => areas.inside(item.turnaround))
+
+    if (!list.length) throw new Error('서울 안에 반환점이 있는 코스가 없어요. 시간을 줄이거나 반환점을 지정해 보세요.')
 
     if (signal.aborted) return
     show(list)
@@ -222,6 +230,7 @@ defineExpose({ assign, start, turn, active })
       </h3>
       <p v-if="course.landmark" class="landmark"><strong>{{ course.landmark.name }}</strong> · {{ course.landmark.detail }}</p>
       <p class="stops"><template v-if="!timed || course.landmark">{{ start?.name }} → {{ turn?.name }} → {{ start?.name }} 복귀</template><template v-else>{{ start?.name }} 출발 · {{ minutes }}분 목표 · {{ previews[courses.indexOf(course)]?.name }} 반환점</template></p>
+      <button v-if="turn && start" class="search" @click="emit('directions', turn, start)">반환점까지 길찾기</button>
       <p v-if="course.offset > 15 || course.turnOffset > 15" class="hint">
         <span v-if="course.offset > 15">출발지에서 {{ course.offset }}m 떨어진 길에서 시작해요. </span>
         <span v-if="course.turnOffset > 15">반환점에서 {{ course.turnOffset }}m 떨어진 길을 지나가요.</span>

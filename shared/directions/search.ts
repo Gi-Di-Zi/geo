@@ -68,13 +68,16 @@ export function stationIndex(net: Network) {
     return { place, key: simplify(name), alias: rail ? romanKey(name) : simplify(stop.name), code: stop.code }
   })
 
+  // 경로 계산은 경계를 넘는 환승도 쓰므로 원본 인덱스를 유지한다.
+  const visible = places.filter((_, id) => !net.districts || net.stops[id]?.district)
+
   function lookup(query: string): Place[] {
     const term = simplify(query).replace(/station$/, '')
 
     if (!term) return []
     const exact: Place[] = [], prefix: Place[] = [], other: Place[] = []
 
-    for (const { key, alias, code, place } of places) {
+    for (const { key, alias, code, place } of visible) {
       if (key === term || key === term + '역' || code === term || alias === term) exact.push(place)
       else if (key.startsWith(term) || alias.startsWith(term)) prefix.push(place)
       else if (key.includes(term) || alias.includes(term)) other.push(place)
@@ -93,7 +96,7 @@ export function stationIndex(net: Network) {
     return [...unique.values()]
   }
 
-  return Object.assign(lookup, { stations: places.map(row => row.place) })
+  return Object.assign(lookup, { stations: places.map(row => row.place), visible: visible.map(row => row.place) })
 }
 
 const photon = z.object({

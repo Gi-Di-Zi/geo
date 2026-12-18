@@ -54,6 +54,7 @@ const files = [
   'app/utils/journey-style.ts',
   'app/utils/walk-style.ts',
   'app/utils/area-comparison.ts',
+  'app/utils/seoul-areas.ts',
   'app/utils/walk-conditions.ts',
   'app/utils/walk-tiles.ts',
   'app/components/AreaComparison.vue',

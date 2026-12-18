@@ -13,7 +13,7 @@ export type Place = { name: string; shortName?: string; point: Coordinates; deta
 
 const peakPair = z.tuple([z.int().nonnegative(), z.int().nonnegative()])
 
-const district = z.object({
+export const district = z.object({
   borough: z.string().min(1), name: z.string().min(1), satisfaction: z.number().min(0).max(10),
   rent: z.object({
     legal: z.array(z.string().min(1)).min(1), monthly: z.number().positive(), deposit: z.number().nonnegative(), contracts: z.int().min(10),

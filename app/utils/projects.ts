@@ -3,7 +3,7 @@ export const vizProject = { id: 'viz', name: '공간 데이터 시각화', base:
 
 export const linkProject = { id: 'link', name: '국내 주소·코드 변환', base: '/link', summary: 'PNU·법정동·행정동코드·지번·도로명주소·좌표를 서로 변환. 주소·코드·위치·우편번호에 필지 경계·건물 유무·토지 속성까지' }
 
-export const mapProject = { id: 'map', name: '생활 지도', base: '/map' }
+export const mapProject = { id: 'map', name: '분석 지도', base: '/map' }
 
 export const notesProject = { id: 'notes', name: '개념 정리노트', base: '/notes', summary: '지도에 쓰이는 개념을 질문별로 풀었습니다. 그림과 비교표, 참고 자료를 함께 살펴보세요.' }
 

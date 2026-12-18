@@ -52,7 +52,7 @@
       "title": "홈과 주요 도구 이동",
       "platform": "web",
       "documentId": "legacy:wiki/qa-standards.md",
-      "criterion": "PC와 모바일에서 세 데이터 도구가 항상 보인다. 데이터 활용 예시에서 생활 지도와 시각화 예시로, 개발자 도구에서 외부 도구로 이동할 수 있다.",
+      "criterion": "PC와 모바일에서 세 데이터 도구가 항상 보인다. 데이터 활용 예시에서 분석 지도와 시각화 예시로, 개발자 도구에서 외부 도구로 이동할 수 있다.",
       "files": [
         "app/pages/index.vue",
         "app/components/FlowSteps.vue",
@@ -74,14 +74,16 @@
     },
     {
       "id": "screen.map",
-      "title": "생활 지도",
+      "title": "분석 지도",
       "platform": "web",
       "documentId": "legacy:wiki/qa-standards.md",
-      "criterion": "길찾기, 도착지 정하기, 모임 장소 정하기, 산책 코스 정하기에서 입력과 완료된 결과를 유지하고 탭을 떠나면 탐색을 중단한다. 길찾기 도구의 지역 비교와 노면·경사 표시는 처음에 꺼져 있고 자료를 받지 못하면 재시도할 수 있다. 분석 지도 탭은 미리 준비한 전국 통계로 지역별 수치와 순위를 보여 준다.",
+      "criterion": "서울 지역 통계 네 가지와 길찾기, 도착지·모임 장소·산책 코스 정하기를 분석 주제 한 곳에서 고른다. 통계만 볼 때는 교통망을 받지 않는다. 지역별 수치와 순위를 확인하고 선택한 역·정류장이나 추천 결과를 길찾기에 넘긴다. 서울 밖의 출발지·도착지·반환점은 안내 후 탐색하지 않는다. 주제 변경 시 진행 중인 탐색은 중단하고 입력과 완료된 결과는 유지한다. 지역 비교와 노면·경사 표시는 처음에 꺼져 있고 자료 요청을 재시도할 수 있다.",
       "files": [
         "app/pages/map.vue",
         "app/components/RegionalExamples.client.vue",
         "app/components/AreaComparison.vue",
+        "app/utils/seoul-areas.ts",
+        "shared/directions/regions.ts",
         "app/components/TripFinder.vue",
         "app/components/WalkPlanner.vue",
         "tests/directions/transit.test.ts",
