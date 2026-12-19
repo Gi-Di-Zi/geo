@@ -1,14 +1,16 @@
 import { z } from 'zod'
 import { coordinates, type Place } from '../../shared/directions/network.ts'
-import { toLonLat } from 'ol/proj'
-import { getCenter } from 'ol/extent'
+import { toLonLat } from 'ol/proj.js'
+import { getCenter } from 'ol/extent.js'
 import { placeSymbol } from './map-symbols.ts'
-import { Fill, Stroke, Style, Text } from 'ol/style'
-import type { FeatureLike } from 'ol/Feature'
-import MVT from 'ol/format/MVT'
-import VectorTileLayer from 'ol/layer/VectorTile'
-import VectorTileSource from 'ol/source/VectorTile'
-import { ATTRIBUTION } from 'ol/source/OSM'
+import { Fill, Stroke, Style, Text } from 'ol/style.js'
+import type { FeatureLike } from 'ol/Feature.js'
+import type View from 'ol/View.js'
+import type VectorTile from 'ol/VectorTile.js'
+import MVT from 'ol/format/MVT.js'
+import VectorTileLayer from 'ol/layer/VectorTile.js'
+import VectorTileSource from 'ol/source/VectorTile.js'
+import { ATTRIBUTION } from 'ol/source/OSM.js'
 
 const area = (color: string) => new Style({ fill: new Fill({ color }) })
 const line = (color: string, width: number, zIndex = 1) => new Style({ stroke: new Stroke({ color, width }), zIndex })
@@ -41,7 +43,7 @@ const stops = new Map([
   ['park', '공원'], ['garden', '정원'], ['shelter', '쉼터'], ['picnic_site', '피크닉장'], ['cafe', '카페'],
 ])
 
-export function walkingLandmark(feature: FeatureLike): Place | undefined {
+function walkingLandmark(feature: FeatureLike): Place | undefined {
   if (feature.get('layer') !== 'pois') return
   const category = feature.get('amenity') || feature.get('leisure') || feature.get('tourism') || feature.get('historic')
   const detail = stops.get(category)
@@ -54,6 +56,49 @@ export function walkingLandmark(feature: FeatureLike): Place | undefined {
   const point = coordinates.safeParse(toLonLat(getCenter(geometry.getExtent())))
 
   if (point.success) return { name, detail, point: point.data }
+}
+
+// 지도에서 본 타일만 쓴다. 산책을 열기 전에는 타일의 수명을 늘리거나 장소를 검색하지 않는다.
+export function walkPlaces() {
+  const recent = new Map<string, WeakRef<VectorTile<FeatureLike>> | Place[]>()
+
+  function remember(tile: VectorTile<FeatureLike>) {
+    if (tile.getTileCoord()[0] !== 14) return false
+    const key = tile.getTileCoord().join('/')
+
+    recent.delete(key)
+    recent.set(key, new WeakRef(tile))
+
+    if (recent.size > 24) recent.delete(recent.keys().next().value!)
+
+    return true
+  }
+
+  function read() {
+    const result: Place[] = []
+
+    for (const [key, item] of recent) {
+      if (Array.isArray(item)) {
+        result.push(...item)
+        continue
+      }
+
+      const found: Place[] = []
+
+      for (const feature of item.deref()?.getFeatures() ?? []) {
+        const place = walkingLandmark(feature)
+
+        if (place) found.push(place)
+      }
+
+      recent.set(key, found)
+      result.push(...found)
+    }
+
+    return result
+  }
+
+  return { remember, read }
 }
 
 function label(text: string, color: string, size: number, onLine = false) {
@@ -87,18 +132,6 @@ function draw(feature: FeatureLike, resolution: number, showPlaces: boolean) {
       if (local.has(kind)) return resolution < 15 ? road : minor
 
       return resolution < 4 ? minor : undefined
-    case 'place_labels':
-    case 'street_labels': {
-      const street = layer === 'street_labels'
-
-      if (street && !arterial.has(kind) && (resolution > 4 || !local.has(kind))) return
-      const name = placeName(feature)
-
-      if (name) return new Style({ text: label(name, street ? '#647481' : '#536878', street ? 11 : 14, street), zIndex: 6 })
-
-      return
-    }
-
     case 'pois': {
       if (!showPlaces) return
       const category = feature.get('amenity') || feature.get('tourism') || feature.get('shop') || feature.get('leisure')
@@ -116,13 +149,40 @@ function draw(feature: FeatureLike, resolution: number, showPlaces: boolean) {
   }
 }
 
-export function directionsBase(showPlaces: () => boolean) {
-  return new VectorTileLayer({
-    source: new VectorTileSource({
-      url: 'https://vector.openstreetmap.org/shortbread_v1/{z}/{x}/{y}.mvt',
-      maxZoom: 14, attributions: ATTRIBUTION, attributionsCollapsible: false,
-      format: new MVT({ layers: ['land', 'sites', 'buildings', 'streets', 'street_labels', 'place_labels', 'water_lines', 'water_polygons', 'ocean', 'pois'] }),
-    }),
-    background: '#f1f3f5', declutter: 'labels', style: (feature, resolution) => draw(feature, resolution, showPlaces()),
+function drawName(feature: FeatureLike, resolution: number) {
+  const layer = feature.get('layer')
+  const street = layer === 'street_labels'
+
+  if (!street && layer !== 'place_labels') return
+  const kind = feature.get('kind')
+
+  if (street && !arterial.has(kind) && (resolution > 4 || !local.has(kind))) return
+  const name = placeName(feature)
+
+  if (name) return new Style({ text: label(name, street ? '#647481' : '#536878', street ? 11 : 14, street), zIndex: 6 })
+}
+
+export function directionsBase(view: View, showPlaces: () => boolean) {
+  const source = new VectorTileSource({
+    url: 'https://vector.openstreetmap.org/shortbread_v1/{z}/{x}/{y}.mvt',
+    maxZoom: 14, attributions: ATTRIBUTION, attributionsCollapsible: false,
+    format: new MVT({ layers: ['land', 'sites', 'buildings', 'streets', 'street_labels', 'place_labels', 'water_lines', 'water_polygons', 'ocean', 'pois'] }),
   })
+
+  const base = new VectorTileLayer({
+    source, zIndex: -1, background: '#f1f3f5', declutter: 'labels',
+    style: (feature, resolution) => draw(feature, resolution, showPlaces()),
+  })
+  // 배경과 타일을 공유한다. 이동 중 도로명 배치만 쉬고 지형·장소와 경로는 유지한다.
+
+  const names = new VectorTileLayer({ source, zIndex: -1, renderMode: 'vector', declutter: 'labels', style: drawName })
+
+  function syncNames() {
+    names.setVisible(!view.getInteracting() && !view.getAnimating())
+  }
+
+  syncNames()
+  view.on('change', syncNames)
+
+  return { base, names, source, disconnect: () => view.un('change', syncNames) }
 }

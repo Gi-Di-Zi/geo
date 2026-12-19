@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import Feature from 'ol/Feature.js'
-import { LineString, MultiLineString, MultiPoint } from 'ol/geom.js'
+import { LineString, MultiLineString, MultiPoint, Point } from 'ol/geom.js'
 import { walkStyle, type WalkSection } from '../../app/utils/walk-style.ts'
 import TopoJSON from 'ol/format/TopoJSON.js'
 import { nationalData } from '../../scripts/national-data.ts'
@@ -12,6 +12,11 @@ import { heightAt, terrainSamples } from '../../app/utils/walk-tiles.ts'
 import { Circle } from 'ol/style.js'
 import { badge } from '../../app/utils/map-symbols.ts'
 import View from 'ol/View.js'
+import ViewHint from 'ol/ViewHint.js'
+import VectorTile from 'ol/VectorTile.js'
+import TileState from 'ol/TileState.js'
+import GeoJSON from 'ol/format/GeoJSON.js'
+import { directionsBase, walkPlaces } from '../../app/utils/directions-base.ts'
 import { mapZoom, wheelSteps } from '../../app/utils/map-zoom.ts'
 import { journeyStyle, stopSymbol } from '../../app/utils/journey-style.ts'
 import { networkSchema } from '../../shared/directions/network.ts'
@@ -494,6 +499,67 @@ test('직장 후보는 직장인구와 사업체 수의 순위를 합산하고 �
   assert.deepEqual(results(), ['나역', '다역', '라역'])
   net.districts!.b!.employers = -1
   assert.equal(networkSchema.safeParse(net).success, false)
+})
+
+test('이동과 애니메이션이 모두 끝나면 공유 타일의 도로명과 지명만 복원한다', () => {
+  const view = new View({ center: [0, 0], zoom: 13 })
+  const { base, names, disconnect } = directionsBase(view, () => true)
+  const road = new Feature({ layer: 'streets', kind: 'primary' })
+  const draw = base.getStyleFunction()
+  const label = names.getStyleFunction()
+
+  assert.equal(base.getSource(), names.getSource())
+  assert.ok(draw && label)
+  assert.ok(draw(road, 12))
+  assert.equal(label(road, 12), undefined)
+
+  for (const layer of ['place_labels', 'street_labels']) {
+    const text = new Feature({ layer, kind: 'primary', name: '세종대로' })
+
+    assert.equal(draw(text, 12), undefined)
+    assert.ok(label(text, 12))
+  }
+
+  view.beginInteraction()
+  assert.equal(names.getVisible(), false)
+  assert.equal(base.getVisible(), true)
+  view.setHint(ViewHint.ANIMATING, 1)
+  view.setHint(ViewHint.INTERACTING, -1)
+  assert.equal(names.getVisible(), false)
+  view.setHint(ViewHint.ANIMATING, -1)
+  assert.equal(names.getVisible(), true)
+  disconnect()
+  view.beginInteraction()
+  assert.equal(names.getVisible(), true)
+  view.endInteraction(0)
+})
+
+test('산책을 열면 이전 타일도 한 번씩만 읽고 같은 위치의 갱신과 최근 24장만 반영한다', t => {
+  const places = walkPlaces()
+
+  function tile(x: number, name: string, z = 14) {
+    const item = new VectorTile([z, x, 0], TileState.IDLE, '', new GeoJSON(), () => {})
+    const point = new Point([126.98, 37.55]).transform('EPSG:4326', 'EPSG:3857')
+
+    item.setFeatures([new Feature({ layer: 'pois', name, amenity: 'library', geometry: point })])
+
+    return item
+  }
+
+  const first = tile(0, '처음')
+  const read = t.mock.method(first, 'getFeatures')
+
+  assert.equal(places.remember(tile(1, '낮은 배율', 13)), false)
+  assert.equal(places.remember(first), true)
+  assert.equal(read.mock.callCount(), 0)
+  assert.deepEqual(places.read().map(p => p.name), ['처음'])
+  places.read()
+  assert.equal(read.mock.callCount(), 1)
+  places.remember(tile(0, '변경'))
+  assert.deepEqual(places.read().map(p => p.name), ['변경'])
+
+  for (let x = 1; x <= 24; x++) places.remember(tile(x, '도서관 ' + x))
+  assert.deepEqual(places.read().map(p => p.name), Array.from({ length: 24 }, (_, i) => '도서관 ' + (i + 1)))
 })
 
 test('지도 휠은 입력 단위를 구분하고 트랙패드의 작은 움직임과 연속 스크롤을 보존한다', () => {

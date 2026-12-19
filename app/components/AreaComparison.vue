@@ -5,6 +5,8 @@ import type { FeatureLike } from 'ol/Feature'
 import Point from 'ol/geom/Point'
 import { fromLonLat } from 'ol/proj'
 import VectorLayer from 'ol/layer/Vector'
+import VectorImageLayer from 'ol/layer/VectorImage'
+import { containsExtent } from 'ol/extent'
 import VectorSource from 'ol/source/Vector'
 import { Circle, Fill, Stroke, Style, Text } from 'ol/style'
 import { unByKey } from 'ol/Observable'
@@ -122,7 +124,7 @@ function paint(feature: FeatureLike, resolution: number) {
   const key = id + (close ? 'detail' : compact ? 'compact' : label ? 'label' : '')
   const cached = styles.get(key)
 
-  if (cached) return id === code.value ? highlighted(cached) : cached
+  if (cached) return cached
   const entry = scale.value.read(id)
   const color = shades.value[entry.level] ?? '#64748b'
   const difference = close && entry.difference ? ' (' + entry.difference + ')' : ''
@@ -143,10 +145,36 @@ function paint(feature: FeatureLike, resolution: number) {
 
   styles.set(key, style)
 
-  return id === code.value ? highlighted(style) : style
+  return style
 }
 
-const layer = new VectorLayer({ source, declutter: 'labels', style: paint })
+// 서울 전체가 들어올 때만 색칠을 이미지로 재사용한다. 확대 화면에서는 긴 드래그에도 경계가 잘리지 않게 한다.
+const colors = new VectorImageLayer({ source, visible: false, style: (feature, resolution) => paint(feature, resolution)?.[0] })
+
+const layer = new VectorLayer({
+  source, declutter: 'labels',
+  style(feature, resolution) {
+    const style = paint(feature, resolution)
+
+    if (!style) return
+    const visible = colors.getVisible() ? style.slice(1) : style
+
+    if (feature.getId() === code.value) return highlighted(visible)
+
+    return visible.length ? visible : undefined
+  },
+})
+
+function cacheOverview() {
+  const view = props.map.getView()
+  const size = props.map.getSize()
+  const extent = source.getExtent()
+  const visible = Boolean(layer.getVisible() && extent && size && containsExtent(view.calculateExtent(size), extent))
+
+  if (colors.getVisible() === visible) return
+  colors.setVisible(visible)
+  layer.changed()
+}
 
 function highlighted(style: Style[]) {
   return [
@@ -235,6 +263,7 @@ function drawAreas() {
   code.value = ''
   source.clear(true)
   source.addFeatures(byBorough.value ? data.value.boroughFeatures : data.value.features)
+  cacheOverview()
 
   if (props.example && layer.getVisible()) void overview()
   else center()
@@ -259,10 +288,12 @@ watch(byBorough, drawAreas)
 
 watch(scale, () => {
   styles.clear()
+  colors.changed()
   layer.changed()
 })
 
 const events = [
+  props.map.on('moveend', cacheOverview),
   props.map.on('moveend', center),
   props.map.on('change:size', () => {
     if (props.example && layer.getVisible() && props.map.getSize()?.[0]) focusRegion(code.value)
@@ -277,28 +308,39 @@ const events = [
 
 defineExpose({ target })
 
-onDeactivated(() => layer.setVisible(false))
+onDeactivated(() => {
+  layer.setVisible(false)
+  colors.setVisible(false)
+})
 
 onActivated(() => {
   if (layer.getVisible()) return
   layer.setVisible(true)
+  cacheOverview()
   focusRegion(code.value)
 })
 
 onMounted(() => {
-  props.map.getLayers().insertAt(1, layer)
+  props.map.getLayers().insertAt(1, colors)
+  props.map.getLayers().insertAt(2, layer)
   void load()
 })
 
 onBeforeUnmount(() => {
   disposed = true
   unByKey(events)
+  props.map.removeLayer(colors)
   props.map.removeLayer(layer)
   source.clear(true)
 
   // OpenLayers는 다음 프레임까지 이전 레이어를 글꼴 갱신과 위치 판별에 참조한다.
-  if (props.map.isRendered()) props.map.once('postrender', () => layer.dispose())
-  else layer.dispose()
+  function disposeLayers() {
+    colors.dispose()
+    layer.dispose()
+  }
+
+  if (props.map.isRendered()) props.map.once('postrender', disposeLayers)
+  else disposeLayers()
 })
 </script>
 

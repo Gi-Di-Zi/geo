@@ -11,7 +11,7 @@ import { easeOut } from 'ol/easing'
 import { badge, mapPin, symbol } from '../utils/map-symbols'
 import { mapZoom, wheelSteps } from '../utils/map-zoom'
 import { LineString, Point } from 'ol/geom'
-import { directionsBase, placeName, walkingLandmark } from '../utils/directions-base'
+import { directionsBase, placeName, walkPlaces } from '../utils/directions-base'
 import VectorLayer from 'ol/layer/Vector'
 import { trafficLayer, trafficExtent } from '../utils/traffic-layer'
 import VectorSource from 'ol/source/Vector'
@@ -55,7 +55,6 @@ const routePaint = shallowRef<Paint>([])
 const nearby = new VectorSource<Feature<Point>>()
 const markers = new VectorLayer({ source: nearby, declutter: 'labels' })
 const showPlaces = ref(true), showRail = ref(!props.overview), showBus = ref(false)
-const base = directionsBase(() => showPlaces.value)
 const locating = ref(false)
 const message = ref('')
 const trafficStatus = ref('')
@@ -74,6 +73,8 @@ const layers = [
 
 const leftGap = () => target.value ? Number.parseInt(getComputedStyle(target.value).getPropertyValue('--left-gap')) || 0 : 0
 const view = new View({ center: fromLonLat([126.992, 37.553]), zoom: props.loop && props.overview ? 15 : 13, minZoom: 5, maxZoom: 19, enableRotation: false })
+const { base, names, source: tiles, disconnect } = directionsBase(view, () => showPlaces.value)
+const places = walkPlaces()
 const { zoom, cancel, stop } = mapZoom(view, () => motion.value)
 
 function navigation() {
@@ -103,44 +104,57 @@ function navigation() {
 
 let map: Map | undefined
 
+const busStop = (place: Place) => place.board?.kind === 'bus' || place.detail?.startsWith('버스 ') === true
+const railStops = computed(() => props.stations?.filter(place => !busStop(place)))
+let stopFeatures = new globalThis.Map<Place, Feature<Point>>()
+
+function stopFeature(place: Place) {
+  const bus = busStop(place)
+  const color = bus ? busColor : railColors.get(place.detail?.split(' · ')[0] ?? '') ?? '#40546c'
+  const feature = new Feature(new Point(fromLonLat(place.point)))
+
+  feature.set('stop', place)
+  feature.setStyle(new Style({
+    image: symbol(bus ? 'bus' : 'rail', color),
+    text: new Text({
+      text: place.name, offsetY: -21, padding: [4, 6, 4, 6], font: 'bold 12px "IBM Plex Sans KR", sans-serif',
+      fill: new Fill({ color: '#182d46' }), stroke: new Stroke({ color: 'white', width: 3.5 }),
+    }),
+  }))
+
+  return feature
+}
+
 function drawStops() {
+  const previous = stopFeatures
+
+  stopFeatures = new globalThis.Map()
   nearby.clear(true)
   const zoom = view.getZoom() ?? 0
 
   if (!map) return
   inSeoul.value = intersects(trafficExtent, view.calculateExtent(map.getSize()))
 
-  if (!props.stations || zoom < 12 || (!showBus.value && !showRail.value)) return
+  if (!props.stations || zoom < 12) return
+  const stations = showBus.value && zoom >= 16 ? props.stations : showRail.value ? railStops.value : undefined
+
+  if (!stations) return
   const [west, south, east, north] = transformExtent(view.calculateExtent(map.getSize()), 'EPSG:3857', 'EPSG:4326')
 
   const pinned = [props.start, props.end, props.place, ...(props.starts?.map(origin => origin.place) ?? [])]
 
-  const visible: Feature<Point>[] = []
-
-  for (const place of props.stations) {
+  for (const place of stations) {
     const [x, y] = place.point
 
     if (x < west! || x > east! || y < south! || y > north!) continue
-    const bus = place.board?.kind === 'bus' || place.detail?.startsWith('버스 ') === true
 
-    if (bus ? !showBus.value || zoom < 16 : !showRail.value) continue
+    if (!showRail.value && !busStop(place)) continue
 
     if (pinned.some(p => p?.point[0] === x && p.point[1] === y)) continue
-    const color = bus ? busColor : railColors.get(place.detail?.split(' · ')[0] ?? '') ?? '#40546c'
-    const feature = new Feature(new Point(fromLonLat(place.point)))
-
-    feature.set('stop', place)
-    feature.setStyle(new Style({
-      image: symbol(bus ? 'bus' : 'rail', color),
-      text: new Text({
-        text: place.name, offsetY: -21, padding: [4, 6, 4, 6], font: 'bold 12px "IBM Plex Sans KR", sans-serif',
-        fill: new Fill({ color: '#182d46' }), stroke: new Stroke({ color: 'white', width: 3.5 }),
-      }),
-    }))
-    visible.push(feature)
+    stopFeatures.set(place, previous.get(place) ?? stopFeature(place))
   }
 
-  nearby.addFeatures(visible)
+  nearby.addFeatures([...stopFeatures.values()])
 }
 
 function notify(text: string) {
@@ -309,8 +323,22 @@ function placeAt(pixel: number[]): Place | undefined {
     const point = coordinates.safeParse(toLonLat(getCenter(geometry.getExtent())))
 
     if (point.success) return { name, point: point.data }
-  }, { hitTolerance: 5 })
+  }, { hitTolerance: 5, layerFilter: layer => layer === markers || layer === base })
 }
+
+let spotsFrame: number | undefined
+const planningWalk = computed(() => props.loop && !props.overview)
+
+function scheduleSpots() {
+  if (!planningWalk.value || spotsFrame !== undefined) return
+  spotsFrame = requestAnimationFrame(() => {
+    spotsFrame = undefined
+
+    if (planningWalk.value) emit('spots', places.read())
+  })
+}
+
+watch(planningWalk, scheduleSpots)
 
 // 직접 진입 시 Nuxt가 클라이언트 전용 요소를 마운트 훅 이후에 연결할 수 있다.
 watch(target, element => {
@@ -322,36 +350,16 @@ watch(target, element => {
     return
   }
 
-  const tiles = base.getSource()!
-
   tiles.on('tileloaderror', () => { unavailable.value = true })
-  // 사용자가 본 지도 타일의 장소만 잠시 보관한다. 주변 타일을 따로 내려받지 않는다.
-  const places = new globalThis.Map<string, Place[]>()
-
   tiles.on('tileloadend', ({ tile }) => {
     unavailable.value = false
 
-    if (!(tile instanceof VectorTile) || tile.getTileCoord()[0] !== 14) return
-    const key = tile.getTileCoord().join('/')
-
-    const named: Place[] = []
-
-    for (const feature of tile.getFeatures() ?? []) {
-      const place = walkingLandmark(feature)
-
-      if (place) named.push(place)
-    }
-
-    places.delete(key)
-    places.set(key, named)
-
-    if (places.size > 24) places.delete(places.keys().next().value!)
-    emit('spots', [...places.values()].flat())
+    if (tile instanceof VectorTile && places.remember(tile)) scheduleSpots()
   })
   map = new Map({
     target: element, view, interactions: navigation(),
     controls: defaults({ attributionOptions: { collapsible: false }, rotate: false, zoom: false }),
-    layers: [base, speeds, markers, routes, new VectorLayer({ source: position })],
+    layers: [base, names, speeds, markers, routes, new VectorLayer({ source: position })],
   })
   map.on('change:size', draw)
   readyMap.value = map
@@ -360,9 +368,10 @@ watch(target, element => {
     target.value?.classList.toggle('over-place', !event.dragging && !view.getAnimating() && !view.getInteracting() && Boolean(props.area || placeAt(event.pixel)))
   })
   map.on('singleclick', event => {
+    if (props.area) return
     const place = placeAt(event.pixel)
 
-    if (place && !props.area) emit('pick', place)
+    if (place) emit('pick', place)
   })
   draw()
 }, { flush: 'post' })
@@ -407,6 +416,9 @@ watch(() => props.traffic, enabled => {
 onBeforeUnmount(() => {
   clearInterval(refresh)
   clearTimeout(dismiss)
+
+  if (spotsFrame !== undefined) cancelAnimationFrame(spotsFrame)
+  disconnect()
   cancel()
   map?.dispose()
   map = undefined

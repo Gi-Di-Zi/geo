@@ -381,7 +381,7 @@ button:disabled { opacity: .6; cursor: wait; }
 @media (max-width: 800px) {
   .details { inset: 25px 0 0; padding-bottom: calc(14px + env(safe-area-inset-bottom)); box-shadow: none; border-radius: 0; }
 }
-.details { --slide: -14px 0; animation: slide-in .21s var(--ease); }
+.details { --slide: -8px 0; animation: slide-in .21s var(--ease); }
 .trips, .origin, .basis { animation: rise .2s var(--ease); }
 @media (max-width: 800px) { .details { --slide: 0 14px; } }
 @keyframes rise { from { opacity: .5; transform: translateY(6px); } }
