@@ -15,7 +15,7 @@ const sections = [
   <GuidePage title="개인정보처리방침" :sections="sections">
     <template #intro>
       <p>geo-web-bridge는 가입 없이 이용할 수 있습니다. 아래는 공개 웹사이트에서 각 기능을 사용할 때 처리하는 정보입니다.</p>
-      <p class="small">작성일 <time datetime="2026-12-18">2026년 12월 18일</time></p>
+      <p class="small">수정일 <time datetime="2026-12-20">2026년 12월 20일</time></p>
     </template>
 
     <section id="files">
@@ -51,8 +51,9 @@ const sections = [
 
     <section id="rights">
       <h2>내 정보의 열람·삭제를 요청하려면</h2>
-      <p>열람, 정정, 삭제 또는 처리 정지를 원하시면 운영자 Gi-Di-Zi에게 <SupportEmail subject="개인정보 요청" />로 문의해 주세요. 해당 기능과 이용 시각, 요청 내용을 알려 주시면 작업을 확인하는 방법을 안내합니다.</p>
-      <p>문의하신 이메일 주소와 본문은 요청 확인 및 회신에 사용합니다. 첫 메일에는 원본 파일, 결과 링크, 정확한 집 주소나 위치를 첨부하지 마세요.</p>
+      <p>개인정보 열람, 정정, 삭제 또는 처리 정지는 운영자 Gi-Di-Zi에게 요청할 수 있습니다.</p>
+      <p>개인정보 권리 행사 전용 주소 <span>qpo8291@gmail.com</span></p>
+      <p>사용한 기능과 이용 시각, 요청 사항을 적어 주세요. 요청 확인과 회신에만 이메일 주소와 본문을 사용합니다. 원본 파일, 결과 링크, 집 주소나 정확한 위치는 보내지 마세요.</p>
     </section>
   </GuidePage>
 </template>

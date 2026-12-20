@@ -31,7 +31,7 @@ class UploadRejected(RuntimeError):
 def check_free(directory):
     disk = os.statvfs(directory)
     if disk.f_bavail * disk.f_frsize < MIN_FREE:
-        raise UploadRejected('업로드 저장 공간이 부족합니다. 운영자에게 문의하세요.', 73)
+        raise UploadRejected('업로드 저장 공간이 부족합니다. 잠시 후 다시 시도해 주세요.', 73)
 
 
 def input_preflight(directory):

@@ -28,7 +28,6 @@ const files = [
   'app/pages/help.vue',
   'app/pages/viz/concepts.vue',
   'app/pages/viz/tools/[tool].vue',
-  'app/components/SupportEmail.vue',
   'app/components/GuidePage.vue',
   'app/components/ArticleSources.vue',
   'shared/public-pages.ts',

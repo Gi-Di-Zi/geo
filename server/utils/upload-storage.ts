@@ -73,6 +73,6 @@ export async function assertUploadSpace(incoming: number) {
   const free = disk.bavail * disk.bsize
 
   if (free - incoming < 10 * 1024 ** 3 || await storedBytes(root) + incoming > 10 * 1024 ** 3) {
-    throw createError({ statusCode: 507, statusMessage: '업로드 저장 공간이 가득 찼습니다. 운영자에게 문의해 주세요.' })
+    throw createError({ statusCode: 507, statusMessage: '업로드 저장 공간이 가득 찼습니다. 잠시 후 다시 시도해 주세요.' })
   }
 }

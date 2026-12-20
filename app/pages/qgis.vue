@@ -76,7 +76,7 @@ const services = [
     <div class="wrap page">
       <h1>QGIS 연결 <small class="beta">베타</small></h1>
       <p class="prose lead">QGIS에서 geo-web-bridge를 쓰는 세 가지 방법입니다. 이 사이트의 공간 데이터 시각화·주소·코드 변환과 같은 서버·규칙을 씁니다.</p>
-      <p class="prose beta-note"><strong>베타:</strong> 외부 도구 연결은 이 사이트의 변환·주소 기능을 QGIS에서 이렇게 활용할 수 있다는 것을 보여 주는 기능입니다. 두 플러그인은 아직 충분히 시험하지 않아 오류가 날 수 있습니다. 문제가 생기면 <a href="https://github.com/Gi-Di-Zi/geo/issues">GitHub 이슈</a>로 알려 주세요.</p>
+      <p class="prose beta-note"><strong>베타:</strong> 외부 도구 연결은 이 사이트의 변환·주소 기능을 QGIS에서 이렇게 활용할 수 있다는 것을 보여 주는 기능입니다. 두 플러그인은 아직 충분히 시험하지 않아 오류가 날 수 있습니다.</p>
       <ul class="ways">
         <li v-for="w in ways" :key="w.href"><a :href="w.href"><b>{{ w.title }}</b><span>{{ w.text }}</span></a></li>
       </ul>

@@ -173,13 +173,13 @@
     },
     {
       "id": "screen.help_contact",
-      "title": "도움말과 문의",
+      "title": "도움말과 파일 삭제 안내",
       "platform": "web",
       "documentId": "common:required-screens-by-platform",
-      "criterion": "도구를 사용하다 막힌 사람이 공개 이슈에 개인정보를 올리지 않고 파일 삭제를 요청할 수 있다. 메일 앱을 열 수 없어도 연락처가 표시된다.",
+      "criterion": "일반 문의 양식이나 메일 링크 없이 도움말에서 파일 삭제 절차와 개인정보 권리 행사 전용 주소를 찾을 수 있다.",
       "files": [
         "app/pages/help.vue",
-        "app/components/SupportEmail.vue",
+        "app/pages/privacy.vue",
         "tests/viz/public-pages.test.ts"
       ]
     },

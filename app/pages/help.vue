@@ -1,19 +1,18 @@
 <script setup lang="ts">
-useHead(pageHead('/help', '도움말·문의', '지도 경로가 나오지 않을 때 확인할 점, 공간 데이터 변환 결과를 내려받는 방법, 파일 삭제와 오류 신고를 위한 문의처를 안내합니다.'))
+useHead(pageHead('/help', '도움말', '지도 경로가 나오지 않을 때 확인할 점, 공간 데이터 변환 결과를 내려받는 방법, 업로드 파일을 삭제하는 방법을 안내합니다.'))
 
 const sections = [
   { id: 'workbench-help', label: '내 표와 지도' },
   { id: 'map-help', label: '길찾기와 산책' },
   { id: 'download', label: '변환 결과 받기' },
   { id: 'delete', label: '파일 삭제 요청' },
-  { id: 'contact', label: '오류 신고·문의' },
 ]
 </script>
 
 <template>
-  <GuidePage title="도움말·문의" :sections="sections">
+  <GuidePage title="도움말" :sections="sections">
     <template #intro>
-      <p>이용 중 막힌 부분을 아래에서 확인하거나 <SupportEmail subject="이용 문의" />로 문의해 주세요.</p>
+      <p>지도 작업 저장, 길찾기, 변환 결과 다운로드와 파일 삭제 방법을 확인하세요.</p>
     </template>
 
     <section id="workbench-help">
@@ -40,18 +39,9 @@ const sections = [
 
     <section id="delete">
       <h2>업로드한 파일을 지우고 싶어요</h2>
-      <ol>
-        <li><SupportEmail subject="업로드 파일 삭제 요청" />로 삭제 요청을 보내세요.</li>
-        <li>사용한 기능, 대략적인 업로드 시각과 파일 형식을 적어 주세요. 원본 파일과 결과 링크는 보내지 마세요.</li>
-        <li>운영자가 해당 작업을 확인할 수 있도록 회신으로 안내하는 절차를 따라 주세요.</li>
-      </ol>
+      <p>서버에 올린 파일을 보관 기간이 끝나기 전에 삭제하려면 <NuxtLink to="/privacy#rights">개인정보 열람·삭제 절차</NuxtLink>를 확인하세요. 사용한 기능과 대략적인 업로드 시각, 파일 형식만 알려 주세요.</p>
+      <p>원본 파일, 결과 링크와 좌표는 보내지 마세요.</p>
       <p><NuxtLink to="/privacy#files">파일 보관 기간과 개인정보처리방침</NuxtLink></p>
-    </section>
-
-    <section id="contact">
-      <h2>오류를 발견했어요</h2>
-      <p>사용한 기기와 브라우저, 문제가 생긴 단계와 오류 문구를 알려 주세요. 지도 문제는 실제 집 주소 대신 가까운 역이나 공원 이름으로 설명해 주세요.</p>
-      <p>일반 오류는 <a href="https://github.com/Gi-Di-Zi/geo/issues">GitHub 공개 이슈</a>에도 남길 수 있습니다. 공개 글에 연락처나 파일, 좌표를 올리지 마세요. 비공개 문의는 <SupportEmail subject="이용 문의" />로 보내 주세요.</p>
     </section>
   </GuidePage>
 </template>
