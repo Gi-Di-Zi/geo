@@ -118,9 +118,3 @@ npm test           # lint + 단위 시험과 기준자료 갱신 확인
 | 업로드한 자료 | 자료의 원래 이용 조건 |
 | 배경지도·외부 서비스 | OpenStreetMap, VWorld 등 각 제공자의 조건 |
 | 외부 라이브러리·Docker 도구 | 각 배포본의 라이선스 ([도구 카탈로그](shared/catalog/tools.ts)) |
-
-## 문의
-
-도움말의 [문의 작성](https://geospatial.kro.kr/help#contact)에서 이용 문의, 오류 신고, 기능 제안과 기타 문의를 작성합니다. 웹 접수 시에는 접수 번호를 보관하세요. 메일 앱이 열리면 앱에서 직접 보내야 합니다. 원본 파일, 결과 링크와 정확한 위치는 보내지 마세요.
-
-[화면과 통합 문의함의 API 명세](docs/inquiries.openapi.yaml) · [접수·답장 시험](tests/inquiries.test.ts)

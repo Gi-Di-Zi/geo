@@ -13,7 +13,7 @@ const sections = [
 <template>
   <GuidePage title="도움말·문의" :sections="sections">
     <template #intro>
-      <p>이용 중 막힌 부분을 아래에서 확인하거나 <a href="#contact">문의 작성</a>으로 바로 이동하세요.</p>
+      <p>이용 중 막힌 부분을 아래에서 확인하거나 <SupportEmail subject="이용 문의" />로 문의해 주세요.</p>
     </template>
 
     <section id="workbench-help">
@@ -49,10 +49,9 @@ const sections = [
     </section>
 
     <section id="contact">
-      <h2>오류 신고·문의</h2>
-      <p>오류를 신고할 때는 사용한 기기와 브라우저, 문제가 생긴 단계와 오류 문구를 알려 주세요. 지도 문제는 실제 집 주소 대신 가까운 역이나 공원 이름으로 설명해 주세요.</p>
-      <InquiryForm />
-      <p>일반 오류는 <a href="https://github.com/Gi-Di-Zi/geo/issues">GitHub 공개 이슈</a>에도 남길 수 있습니다. 공개 글에 연락처나 파일, 좌표를 올리지 마세요.</p>
+      <h2>오류를 발견했어요</h2>
+      <p>사용한 기기와 브라우저, 문제가 생긴 단계와 오류 문구를 알려 주세요. 지도 문제는 실제 집 주소 대신 가까운 역이나 공원 이름으로 설명해 주세요.</p>
+      <p>일반 오류는 <a href="https://github.com/Gi-Di-Zi/geo/issues">GitHub 공개 이슈</a>에도 남길 수 있습니다. 공개 글에 연락처나 파일, 좌표를 올리지 마세요. 비공개 문의는 <SupportEmail subject="이용 문의" />로 보내 주세요.</p>
     </section>
   </GuidePage>
 </template>
