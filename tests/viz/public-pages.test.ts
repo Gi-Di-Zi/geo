@@ -117,3 +117,62 @@ test('좁은 화면에서 공개 안내와 비공개 삭제 요청을 키보드�
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex')
   await expect(page.locator('a[href="/"]').first()).toBeVisible()
 })
+
+test('문의 접수 응답이 끊기면 같은 번호로 재시도하고 미연결 시 메일 작성을 안내한다', async t => {
+  const browser = await chromium.launch({ headless: true, ...(process.env.VIZ_BROWSER_PATH ? { executablePath: process.env.VIZ_BROWSER_PATH } : { channel: 'chrome' }) })
+
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 320, height: 820 } })
+  const requests: string[] = []
+  const id = crypto.randomUUID()
+  let available = true
+
+  await page.route('https://**/*', route => route.request().url().startsWith(base + '/') ? route.continue() : route.abort())
+  await page.route('**/api/inquiries', async route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { available } })
+
+    requests.push(route.request().postData() ?? '')
+
+    if (requests.length === 1) return route.abort()
+
+    return route.fulfill({ json: { id } })
+  })
+  await page.goto(base + '/help#contact')
+  const form = page.locator('#contact form')
+  const send = form.getByRole('button', { name: '문의 보내기' })
+  const message = form.locator('textarea')
+
+  await form.getByLabel('답변받을 이메일').fill('reader@example.test')
+  await message.fill('지도 표시 문의')
+  await send.click()
+  assert.equal(requests.length, 0)
+  await form.getByRole('checkbox').check()
+  await send.click()
+  await expect(form.getByRole('alert')).toBeVisible()
+  await expect(message).toHaveValue('지도 표시 문의')
+  await send.press('Enter')
+  await expect(page.locator('#contact [role=status]')).toBeFocused()
+  await expect(page.locator('#contact code')).toHaveText(id)
+  assert.equal(requests.length, 2)
+  assert.equal(requests[0], requests[1])
+  assert.match(requests[0] ?? '', /"requestId":"[a-f0-9-]{36}"/)
+  await page.getByRole('button', { name: '새 문의 작성' }).click()
+  await expect(message).toBeFocused()
+  await expect(message).toHaveValue('')
+  await expect(form.getByRole('checkbox')).not.toBeChecked()
+  available = false
+  await page.reload()
+  await form.getByRole('combobox').selectOption('idea')
+  await expect(form.getByRole('combobox')).toHaveValue('idea')
+  await message.fill('제안 & 기호+#')
+  const link = form.getByRole('link', { name: '메일 앱에서 열기' })
+
+  await expect(link).toBeVisible()
+  const href = new URL(await link.getAttribute('href') ?? '')
+
+  assert.equal(href.protocol, 'mailto:')
+  assert.equal(href.searchParams.get('body'), '제안 & 기호+#')
+  assert.ok(href.searchParams.get('subject')?.includes('기능 제안'))
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+  assert.equal(requests.length, 2)
+})

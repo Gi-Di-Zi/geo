@@ -7,6 +7,7 @@ const sections = [
   { id: 'files', label: '업로드 파일' },
   { id: 'location', label: '주소와 위치정보' },
   { id: 'visits', label: '방문 통계' },
+  { id: 'inquiries', label: '문의 정보' },
   { id: 'rights', label: '열람·삭제 요청' },
 ]
 </script>
@@ -15,7 +16,7 @@ const sections = [
   <GuidePage title="개인정보처리방침" :sections="sections">
     <template #intro>
       <p>geo-web-bridge는 가입 없이 이용할 수 있습니다. 아래는 공개 웹사이트에서 각 기능을 사용할 때 처리하는 정보입니다.</p>
-      <p class="small">작성일 <time datetime="2026-12-18">2026년 12월 18일</time></p>
+      <p class="small">작성일 <time datetime="2026-12-20">2026년 12월 20일</time></p>
     </template>
 
     <section id="files">
@@ -47,6 +48,13 @@ const sections = [
       <h2>방문 통계를 끄려면 어떻게 하나요?</h2>
       <p>화면 아래의 방문 통계 설정에서 거부를 선택하세요. 선택은 현재 브라우저에 저장됩니다. 추적 금지 또는 Global Privacy Control 신호가 켜져 있으면 통계를 보내지 않습니다.</p>
       <p>동의한 경우에만 자체 운영하는 Umami로 지정된 공개 페이지의 방문 경로를 보냅니다. 통계 요청에는 검색어, 지도 좌표, 업로드 파일과 작업 번호를 넣지 않습니다.</p>
+    </section>
+
+    <section id="inquiries">
+      <h2>문의하면 어떤 정보가 남나요?</h2>
+      <p><NuxtLink to="/help#contact">문의 작성</NuxtLink>에서 ‘문의 보내기’를 누르면 이메일 주소, 문의 유형과 내용, 접수 번호와 시각을 Geo에 저장합니다. 운영자는 통합 문의함에서 문의를 확인하며, Geo는 답변을 입력한 주소로 보내고 답변 내용과 처리·발송 상태를 보관합니다. 문의를 공개하거나 AI에 전달하지 않습니다.</p>
+      <p>과도한 접수를 막기 위해 접속 IP별 문의 건수를 메모리에 기록합니다. UTC 기준 날짜가 바뀐 뒤 처음 문의가 들어오거나 서버가 재시작되면 초기화합니다.</p>
+      <p>‘메일 앱에서 열기’는 작성한 내용을 기기의 메일 앱으로 넘깁니다. 앱에서 직접 보내야 메일이 전달됩니다. 보관된 문의를 지우려면 아래 연락처로 요청해 주세요.</p>
     </section>
 
     <section id="rights">
