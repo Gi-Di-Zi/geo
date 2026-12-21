@@ -93,6 +93,15 @@
   "overrides": {
     "@loaders.gl/compression@4.5.5": {
       "fflate": "0.7.5"
+    },
+    "@mapbox/node-pre-gyp@2.0.3": {
+      "tar": "8.0.2"
+    },
+    "archiver-utils@5.0.2": {
+      "glob": "14.0.9"
+    },
+    "readdir-glob@3.0.0": {
+      "minimatch": "11.0.13"
     }
   }
 }
