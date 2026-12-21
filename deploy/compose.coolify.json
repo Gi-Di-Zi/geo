@@ -38,7 +38,8 @@
       ]
     },
     "web": {
-      "image": "nginxinc/nginx-unprivileged:1.29-alpine",
+      "image": "geo-edge:sha256-981f14a33b96b36ebaf87c8a35ebe5e282f3c39c63c6c14031ad0cd044fb0091",
+      "pull_policy": "never",
       "restart": "unless-stopped",
       "read_only": true,
       "cap_drop": [

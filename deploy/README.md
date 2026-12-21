@@ -9,6 +9,7 @@
 | 파일 | 역할 |
 |---|---|
 | `Dockerfile` | `npm ci` → `npm run build`로 만든 `.output`만 담는 웹 실행 이미지 |
+| `Dockerfile.web` | 비루트 프록시 이미지. 배포 전 검증한 이미지를 대상 엔진에 적재하고 Compose 태그의 SHA-256과 실제 이미지 ID가 일치하는지 확인한다. 복구를 위해 동일한 이미지 아카이브를 보관한다. |
 | `public.nginx.conf` | 공개 앞단. 정적 결과(`/data`)·예시 공간 서비스(`/svc`)·MCP·업로드 경로를 나누고 요청 한도를 건다 |
 | `worker.proxy.conf` | 업로드 변환 작업자로 넘기는 경로 설정 |
 | `geo-conversion-worker.service` | 업로드 변환 작업자(systemd 사용자 서비스). 변환 도구는 별도 rootless Docker 엔진에서 메모리·CPU·시간을 제한해 실행 |
