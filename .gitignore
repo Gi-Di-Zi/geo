@@ -33,6 +33,3 @@ public/seoul-areas-*.json
 public/korea-housing-*.json
 public/korea-business-*.json
 public/korea-visits-*.json
-
-# 설치와 빌드에서 생성하는 오프라인 지도 도구
-public/geo-workbench.html

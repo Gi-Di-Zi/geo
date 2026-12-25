@@ -8,9 +8,8 @@ export const mapProject = { id: 'map', name: '분석 지도', base: '/map' }
 export const notesProject = { id: 'notes', name: '개념 정리노트', base: '/notes', summary: '지도에 쓰이는 개념을 질문별로 풀었습니다. 그림과 비교표, 참고 자료를 함께 살펴보세요.' }
 
 export const dataTools = [
-  { to: '/workbench', name: '지도 만들기' },
   { to: linkProject.base, name: '주소·코드 변환' },
-  { to: '/viz/upload', name: '공간 파일 변환' },
+  { to: '/viz/upload', name: '공간 파일 시각화' },
 ]
 
 /** 기존 시각화 경로로 바로 가는 대표 예시. 새 페이지나 별도 데이터는 만들지 않는다. */

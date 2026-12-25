@@ -27,7 +27,7 @@
 | `pipeline/Dockerfile`, `pipeline/scripts/` | 로컬 도구 이미지(geo-web/tools), 단계용 보조 스크립트 |
 | `pipeline/raw/` | 받은 원본 (git 제외, `npm run setup`으로 생성) |
 | `public/data/` | 변환 결과·기록: `collect.json`, `<레시피>/report.json`·`unreal.json`, `status.json`, 내려받기용 `raw/`·`raw.zip` (git 제외) |
-| `app/pages/viz/upload.vue`, `shared/sniff.ts`, `app/components/JobProgress.vue` | 내 파일 업로드 화면(파일 → 형식 → 방식·도구 → 변환), 형식 판별, 변환 진행 화면 (아래 "내 파일 업로드") |
+| `app/pages/viz/upload.vue`, `shared/sniff.ts`, `app/components/JobProgress.vue` | 공간 파일 시각화 화면(확장자·도구·지도 선택과 파일 전송), 형식 판별, 변환 진행 화면 (아래 "내 파일 업로드") |
 | `shared/catalog/delivery.ts` | 방식(파일·서버·엔진) 고르기 안내, 도구별 고르는 기준·장단점, 결과 내려받기 규칙 |
 | `server/api/` | 업로드 작업(`/api/jobs` → `pipeline.ts --job`, 결과 파일·내려받기), 맡기기·판별(`/api/stage`) |
 | `server/routes/mcp.ts`, `server/assets/mcp-app.html`, `server/utils/` | MCP 서버(`/mcp`)와 대화 안 화면, 작업·맡긴 파일·형식 설명·엔진 실시간 보기 (아래 "MCP") |
@@ -116,7 +116,7 @@ npm run services                              # 서버 띄우기 (서비스 레�
 
 ## 내 파일 업로드
 
-흐름: 홈(또는 수집 단계)의 "파일 올리러 가기" → `/viz/upload`(`app/pages/viz/upload.vue`) ① 파일 넣기·형식 판별(`shared/sniff.ts`, 브라우저에서 파일 조각만 읽음) ② 형식 고르기(후보가 여럿이면 설명과 함께) ③ 방식·도구 고르기(`DeliveryGuide`, 샘플과 같은 설명) ④ 좌표계(필요할 때)·변환 시작 → `/api/jobs` → `pipeline.ts --job`(고른 업로드 레시피) → 진행 화면(`JobProgress`, 1초마다 `live.log` 끝부분) → 지도.
+홈이나 예시의 수집 단계에서 **공간 파일 시각화**(`/viz/upload`)를 엽니다. 확장자와 처리 도구, 지도를 고르거나 파일을 먼저 넣습니다. 브라우저가 파일 조각을 읽어 형식을 판별하고(`shared/sniff.ts`), 파일과 도구에 맞는 지도와 결과를 표시합니다(`shared/recommend.ts`). 필요한 경우 원본 좌표계를 입력합니다. **지도에서 보기**를 누르면 `/api/jobs`가 선택한 처리 방법을 확인하고 실행합니다. 진행 화면(`JobProgress`) 다음에 예시와 같은 지도(`CompareStage`)가 열립니다.
 
 - 방식·도구: spec의 `upload.recipes` (첫 번째가 기본값). id는 같은 일을 하는 샘플 레시피 id와 같아 `delivery.ts` 설명을 같이 씀 (검사가 확인).
 

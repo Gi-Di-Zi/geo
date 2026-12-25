@@ -25,14 +25,15 @@
     },
     {
       "id": "screen.upload",
-      "title": "공간 자료 업로드와 결과",
+      "title": "공간 파일 시각화",
       "platform": "web",
       "documentId": "legacy:wiki/qa-standards.md",
-      "criterion": "지원하는 파일의 처리 결과를 다시 열 수 있고, 지원하지 않는 파일·좌표계에는 수정 가능한 오류가 보인다.",
+      "criterion": "확장자와 도구, 지도를 선택하고 파일을 올려 결과를 확인한다. 지원하는 파일의 처리 결과를 다시 열 수 있고, 지원하지 않는 파일·좌표계에는 수정 가능한 오류가 보인다.",
       "files": [
         "app/pages/viz/upload.vue",
         "scripts/upload-runner.py",
-        "tests/viz/upload-runner.test.py"
+        "tests/viz/upload-runner.test.py",
+        "tests/viz/file-visualization.test.ts"
       ]
     },
     {
@@ -52,24 +53,11 @@
       "title": "홈과 주요 도구 이동",
       "platform": "web",
       "documentId": "legacy:wiki/qa-standards.md",
-      "criterion": "PC와 모바일에서 세 데이터 도구가 항상 보인다. 데이터 활용 예시에서 분석 지도와 시각화 예시로, 개발자 도구에서 외부 도구로 이동할 수 있다.",
+      "criterion": "PC와 모바일에서 주소·코드 변환과 공간 파일 시각화가 항상 보인다. 데이터 활용 예시에서 분석 지도와 시각화 예시로, 개발자 도구에서 외부 도구로 이동할 수 있다.",
       "files": [
         "app/pages/index.vue",
         "app/components/FlowSteps.vue",
         "tests/viz/portfolio.test.ts"
-      ]
-    },
-    {
-      "id": "screen.workbench",
-      "title": "지도 만들기와 내 지점 비교",
-      "platform": "web",
-      "documentId": "legacy:wiki/qa-standards.md",
-      "criterion": "표를 기기에서 검사하고 반경·시군구별로 집계한다. 같은 탭의 최대 24시간 복원, 지우기, 인터넷 없이 내려받은 도구의 동작을 확인한다.",
-      "files": [
-        "app/pages/workbench.vue",
-        "app/workbench/Workbench.vue",
-        "tests/workbench.test.ts",
-        "tests/viz/workbench.test.ts"
       ]
     },
     {

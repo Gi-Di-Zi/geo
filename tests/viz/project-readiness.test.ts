@@ -15,7 +15,7 @@ test('출시 점검 목록의 각 화면은 실제 구현과 검증 파일을 �
 
   assert.equal(new Set(ids).size, ids.length)
 
-  for (const page of ['index', 'workbench', 'map', 'link', 'link-reference', 'notes', 'ai', 'qgis', 'viz/index', 'viz/upload']) {
+  for (const page of ['index', 'map', 'link', 'link-reference', 'notes', 'ai', 'qgis', 'viz/index', 'viz/upload']) {
     const file = `app/pages/${page}.vue`
 
     assert.ok(manifest.requirements.some(item => item.files.includes(file)), file)

@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { chromium, expect } from '@playwright/test'
+import geojson from '../../shared/catalog/vector-2d/geojson.ts'
+import { fileUploadRecipes } from '../../shared/conversion.ts'
+
+const base = process.env.VIZ_TEST_URL || 'http://localhost:3000'
+const launch = () => chromium.launch(process.env.VIZ_BROWSER_PATH ? { executablePath: process.env.VIZ_BROWSER_PATH } : { channel: 'chrome' })
+const file = (name: string, text: string) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(text) })
+
+test('지도 만들기 페이지와 독립 실행 도구는 더 이상 제공하지 않는다', async () => {
+  for (const path of ['/workbench', '/geo-workbench.html']) {
+    const r = await fetch(base + path, { redirect: 'manual' })
+
+    assert.equal(r.status, 404, path)
+  }
+})
+
+test('업로드 전에도 확장자, 도구, 지도 선택이 가능하며 파일과 맞지 않는 설정은 전송하지 않는다', async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 320, height: 820 } })
+  const errors: string[] = []
+
+  page.on('pageerror', e => errors.push(e.message))
+  page.on('request', r => { if (r.method() === 'POST' && r.url().endsWith('/api/jobs')) errors.push('미리 전송') })
+  await page.route('**/api/jobs/capabilities', route => route.fulfill({ json: { service: false, ephemeral: true, downloadGraceMinutes: 10, resultMinutes: 30 } }))
+  await page.goto(base + '/viz/upload?format=attribute/csv&viewer=maplibre&form=html')
+  await expect(page.getByRole('status').filter({ hasText: '민감한 자료' })).toContainText('첫 다운로드 완료 10분 후')
+  const format = page.getByLabel('확장자 선택')
+  const tools = page.getByRole('group', { name: '도구 선택' })
+  const maps = page.getByRole('group', { name: '지도 선택' })
+  const input = page.getByLabel('파일 선택', { exact: true })
+  const start = page.getByRole('button', { name: '지도에서 보기' })
+
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('공간 파일 시각화')
+  await expect(format).toHaveValue('attribute/csv')
+  await expect(maps.getByRole('button', { name: /^MapLibre 2/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(start).toBeDisabled()
+  await expect(page.locator('#delivery')).toHaveCount(0)
+  await format.selectOption('vector-25d/geojson')
+  await tools.getByRole('button', { name: /mago/ }).click()
+  await expect(maps.getByRole('button', { name: /OpenLayers/ })).toBeDisabled()
+  await expect(maps.getByRole('button', { name: /MapLibre 미지원/ })).toBeDisabled()
+  await expect(maps.locator('[aria-pressed=true]:enabled')).toHaveCount(1)
+  await format.selectOption('model-3d/i3dm')
+  await expect(maps.getByRole('button', { name: /CesiumJS/ })).toHaveAttribute('aria-pressed', 'true')
+  await input.setInputFiles(file('points.csv', 'name,address\na,b'))
+  await expect(page.getByRole('alert')).toContainText('좌표 열')
+  await expect(start).toBeDisabled()
+  await input.setInputFiles(file('points.csv', 'x,y\n200000,450000'))
+  await expect(format).toHaveValue('attribute/csv')
+  await expect(format.locator('option:enabled')).toHaveCount(1)
+  await expect(start).toBeDisabled()
+  await page.getByLabel('원본 좌표계').fill('EPSG:5186')
+  await expect(start).toBeEnabled()
+  await page.getByText('처리 목적과 다운로드 설정').click()
+  await expect(page.getByLabel('먼저 표시할 결과')).toHaveValue('html')
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+  await page.getByRole('button', { name: '파일 빼기' }).click()
+  await expect(start).toBeDisabled()
+  await expect(page.getByLabel('원본 좌표계')).toHaveCount(0)
+  await format.selectOption('raster/tif')
+  await page.route('**/api/jobs/capabilities', route => route.fulfill({ json: { service: true, ephemeral: false } }))
+  await page.goto(base + '/viz/upload?format=attribute/csv&delivery=service')
+  await expect(page.getByLabel('제공 방식')).toHaveValue('service')
+  await expect(tools.getByRole('button', { name: /GeoServer/ }).first()).toBeEnabled()
+  await page.getByLabel('제공 방식').selectOption('file')
+  await expect(tools.getByRole('button', { name: /GeoServer/ })).toHaveCount(0)
+  assert.deepEqual(errors, [])
+})
+
+test('선택한 도구로 한 번만 전송하고 시험 응답의 점 레이어를 OpenLayers로 그린다', async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const recipe = fileUploadRecipes(geojson).find(r => r.id === 'gdal')
+
+  assert.ok(recipe)
+  const center = [126.98, 37.56]
+  const points = JSON.stringify({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: center } }] })
+  const id = 'a0000000-0000-4000-8000-000000000001'
+  const bodies: string[] = []
+
+  await page.route('https://**/*', route => route.request().url().startsWith(base + '/') ? route.continue() : route.abort())
+  await page.route('**/api/jobs', route => {
+    bodies.push(route.request().postDataBuffer()?.toString() ?? '')
+
+    return route.fulfill({ json: { id } })
+  })
+  await page.route('**/api/jobs/' + id, route => route.fulfill({ json: {
+    job: { id, method: 'gdal', state: 'done', intent: { viewer: 'ol', primary: 'features' }, recipe: { ...recipe, view: { center, zoom: 12 } } },
+    report: null, now: Date.now(),
+  } }))
+  await page.route('**/api/jobs/' + id + '/files/**', route => route.fulfill({ contentType: 'application/geo+json', body: points }))
+  await page.route('**/data/status.json', route => route.fulfill({ json: [
+    { format: 'vector-2d/geojson', recipes: [{ id: 'gdal', state: 'done' }] },
+  ] }))
+  await page.goto(base + '/viz/upload')
+  await page.getByLabel('확장자 선택').selectOption('vector-2d/geojson')
+  const tools = page.getByRole('group', { name: '도구 선택' })
+
+  await tools.getByRole('button', { name: /tippecanoe/ }).click()
+  await tools.getByRole('button', { name: /GDAL/ }).click()
+  await page.getByRole('button', { name: /OpenLayers/ }).click()
+  await page.getByLabel('배경지도').selectOption('osm')
+  await expect(page.getByRole('link', { name: /같은 형식의 공개 예시/ })).toHaveAttribute('href', '/viz/vector-2d/geojson/view?tool=gdal&viewer=ol')
+  await page.getByLabel('파일 선택', { exact: true }).setInputFiles(file('point.geojson', points))
+  await page.getByRole('button', { name: '지도에서 보기' }).click()
+  await expect(page).toHaveURL(base + '/viz/vector-2d/geojson/view?job=' + id + '&viewer=ol')
+  assert.equal(bodies.length, 1)
+
+  for (const [name, value] of [['format', 'vector-2d/geojson'], ['viewer', 'ol'], ['method', 'gdal']]) {
+    assert.ok(bodies[0]?.includes('name="' + name + '"\r\n\r\n' + value + '\r\n'))
+  }
+
+  assert.ok(bodies[0]?.includes(points))
+  await expect(page.locator('summary[title="뷰어 전환"]')).toContainText('OpenLayers')
+  await expect(page.locator('summary[title="배경지도"]')).toContainText('OSM')
+  const layer = page.locator('.ol-layer canvas').last()
+
+  await expect(layer).toBeInViewport()
+  await expect.poll(() => layer.evaluate(el => {
+    if (!(el instanceof HTMLCanvasElement)) return 0
+
+    return el.getContext('2d')?.getImageData(el.width / 2, el.height / 2, 1, 1).data[3] ?? 0
+  })).toBeGreaterThan(0)
+  await page.getByText('결과 내려받기', { exact: true }).click()
+  await expect(page.getByRole('link', { name: /GeoJSON 내려받기/ })).toHaveAttribute('href', '/api/jobs/' + id + '/download/features')
+  await page.getByRole('link', { name: '다른 파일 보기' }).click()
+  await expect(page.getByLabel('확장자 선택')).toHaveValue('vector-2d/geojson')
+  await expect(page.getByRole('button', { name: '지도에서 보기' })).toBeDisabled()
+})

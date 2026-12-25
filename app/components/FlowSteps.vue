@@ -17,8 +17,10 @@ const external = computed(() => externals.some(l => route.path === l.to))
 const examples = ref<HTMLElement>()
 const developer = ref<HTMLElement>()
 
+const inUpload = computed(() => route.path === '/viz/upload' || (route.path.startsWith('/viz/') && !!route.query.job))
+
 const inExamples = computed(() => route.path === mapProject.base || route.path === notesProject.base
-  || (route.path.startsWith('/viz') && route.path !== '/viz/upload'))
+  || (route.path.startsWith('/viz') && !inUpload.value))
 
 // 상단 고정 메뉴를 버튼에 맞추되 좁은 화면 양옆에 여백을 둔다.
 function placeMenu(event: Event, button: HTMLButtonElement | undefined) {
@@ -54,7 +56,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', closeMenus))
       </NuxtLink>
       <ul class="projects" aria-label="데이터 도구">
         <li v-for="tool in dataTools" :key="tool.to">
-          <NuxtLink :to="tool.to" class="project" :aria-current="route.path === tool.to ? 'page' : undefined">{{ tool.name }}</NuxtLink>
+          <NuxtLink :to="tool.to" class="project" :aria-current="(route.path === tool.to || (tool.to === '/viz/upload' && inUpload)) ? 'page' : undefined">{{ tool.name }}</NuxtLink>
         </li>
       </ul>
       <button ref="examplesButton" class="menu-trigger" :class="{ on: inExamples }" popovertarget="examples-menu" type="button">
@@ -80,9 +82,9 @@ onBeforeUnmount(() => window.removeEventListener('resize', closeMenus))
       </div>
     </nav>
     <nav v-if="spec && cat" class="wrap inner" aria-label="변환 단계">
-      <NuxtLink :to="viz.base" class="brand">{{ viz.name }}</NuxtLink>
+      <NuxtLink :to="inUpload ? '/viz/upload' : viz.base" class="brand">{{ inUpload ? '공간 파일 시각화' : viz.name }}</NuxtLink>
       <p class="where">
-        <NuxtLink :to="{ path: viz.base, query: { type: cat.id } }" class="chip" title="확장자 다시 고르기"><span class="chip-dot" />{{ cat.name }}</NuxtLink>
+        <NuxtLink :to="inUpload ? { path: '/viz/upload', query: { format: cat.id + '/' + spec.id } } : { path: viz.base, query: { type: cat.id } }" class="chip" title="확장자 다시 고르기"><span class="chip-dot" />{{ cat.name }}</NuxtLink>
         <strong class="ext">{{ spec.extensions[0] }}</strong>
         <span class="name" :title="spec.name">{{ spec.name }}</span>
       </p>

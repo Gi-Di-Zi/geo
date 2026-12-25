@@ -2,7 +2,7 @@
 useHead(pageHead('/help', '도움말', '지도 경로가 나오지 않을 때 확인할 점, 공간 데이터 변환 결과를 내려받는 방법, 업로드 파일을 삭제하는 방법을 안내합니다.'))
 
 const sections = [
-  { id: 'workbench-help', label: '내 표와 지도' },
+  { id: 'visualize', label: '공간 파일 시각화' },
   { id: 'map-help', label: '길찾기와 산책' },
   { id: 'download', label: '변환 결과 받기' },
   { id: 'delete', label: '파일 삭제 요청' },
@@ -12,13 +12,13 @@ const sections = [
 <template>
   <GuidePage title="도움말" :sections="sections">
     <template #intro>
-      <p>지도 작업 저장, 길찾기, 변환 결과 다운로드와 파일 삭제 방법을 확인하세요.</p>
+      <p>공간 파일 시각화, 길찾기, 변환 결과 다운로드와 파일 삭제 방법을 확인하세요.</p>
     </template>
 
-    <section id="workbench-help">
-      <h2>내 표를 계속 사용하고 싶어요</h2>
-      <p><NuxtLink to="/workbench">지도 만들기</NuxtLink>에서 원본 표와 검사 결과는 ‘전체 결과 CSV’로, 지도에 표시한 점은 ‘지도 GeoJSON’으로 저장하세요. 엑셀 수식은 값으로 붙여넣고 PNU는 텍스트 열로 준비하세요.</p>
-      <p>웹 미리보기는 같은 탭에서 처음 연 뒤 최대 24시간 유지합니다. 탭을 닫거나 ‘지우기’를 누르면 다시 열 수 없으니 먼저 저장하세요. <a href="/geo-workbench.html" download>오프라인 도구</a>는 브라우저에서 파일을 열어 반복해서 쓸 수 있습니다. 도로 배경과 주소 조회는 웹에서만 제공합니다.</p>
+    <section id="visualize">
+      <h2>내 파일을 지도에서 보고 싶어요</h2>
+      <p><NuxtLink to="/viz/upload">공간 파일 시각화</NuxtLink>에서 확장자와 도구, 지도를 고르세요. 파일을 먼저 넣으면 가능한 형식을 찾아 줍니다. SHP는 관련 파일을 함께 ZIP으로 압축하고, CSV는 경도와 위도 열을 준비하세요.</p>
+      <p>좌표계를 묻는 경우 원본에 맞는 EPSG 코드를 입력하세요. ‘지도에서 보기’를 누르면 파일이 서버로 전송됩니다. 처리가 끝나면 지도에서 뷰어와 배경지도를 바꿔 볼 수 있습니다.</p>
       <p>서버 변환은 파일 20MiB, ZIP 해제 후 200MiB 이내입니다. 큰 자료는 QGIS에서 필요한 영역을 선택해 ‘선택한 객체를 다른 이름으로 저장’으로 내보내거나, PC에서 GDAL 등으로 처리하세요. QGIS의 Geo 변환 플러그인도 서버로 파일을 보냅니다.</p>
     </section>
 
@@ -34,7 +34,7 @@ const sections = [
     <section id="download">
       <h2>변환 결과를 다시 받고 싶어요</h2>
       <p>기존 결과 화면이나 저장한 링크를 열고 파일을 내려받으세요. 정리가 끝난 파일은 원본을 다시 올려 변환해야 합니다. 업로드 화면에서 파일 보관 안내를 확인할 수 있습니다.</p>
-      <p><NuxtLink to="/viz/upload">내 파일로 변환하기</NuxtLink></p>
+      <p><NuxtLink to="/viz/upload">공간 파일 시각화</NuxtLink></p>
     </section>
 
     <section id="delete">

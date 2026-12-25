@@ -1,12 +1,5 @@
 <script setup lang="ts">
 import { privateParameters } from '#shared/public-pages'
-import { observeExpiry } from '#shared/workbench/expiry'
-
-let stopExpiry: (() => void) | undefined
-
-onMounted(() => { stopExpiry = observeExpiry() })
-
-onBeforeUnmount(() => stopExpiry?.())
 
 const route = useRoute()
 

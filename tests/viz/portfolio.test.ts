@@ -48,12 +48,12 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 대표 예시와 
 
     for (const path of ['/', '/viz']) {
       assert.equal((await page.goto(base + path))?.status(), 200)
-      await expect(page.locator('h1')).toContainText(path === '/' ? '내 데이터로 지도를 만들고' : '공간 데이터 시각화')
+      await expect(page.locator('h1')).toContainText(path === '/' ? '내 공간 파일을' : '공간 데이터 시각화')
 
       if (path === '/') {
         const data = page.getByRole('navigation', { name: '데이터 도구', exact: true })
 
-        await expect(data.getByRole('link', { name: '내 데이터로 지도 만들기' })).toHaveAttribute('href', '/workbench')
+        await expect(data.getByRole('link', { name: '공간 파일 시각화' })).toHaveAttribute('href', '/viz/upload')
         await expect(data.getByRole('link', { name: '주소·코드 찾기' })).toHaveAttribute('href', '/link')
         await expect(page.getByRole('link', { name: '분석 지도 열기' })).toHaveAttribute('href', '/map')
       }
@@ -61,9 +61,10 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 대표 예시와 
       const nav = page.getByRole('navigation', { name: '프로젝트', exact: true })
       const tools = nav.getByRole('list', { name: '데이터 도구' })
 
-      await expect(tools.getByRole('link')).toHaveCount(3)
+      await expect(tools.getByRole('link')).toHaveCount(2)
+      await expect(page.locator('a[href="/workbench"], a[href="/geo-workbench.html"]')).toHaveCount(0)
 
-      for (const [label, path] of [['지도 만들기', '/workbench'], ['주소·코드 변환', '/link'], ['공간 파일 변환', '/viz/upload']] as const) {
+      for (const [label, path] of [['주소·코드 변환', '/link'], ['공간 파일 시각화', '/viz/upload']] as const) {
         const link = tools.getByRole('link', { name: label, exact: true })
 
         await expect(link).toBeInViewport()
@@ -144,7 +145,7 @@ test('기존 유형 선택과 대표 예시의 수집·전처리·변환·결과
     for (const [suffix, heading] of [['', '수집'], ['/preprocess', '전처리'], ['/convert', '웹 형태 변환']]) {
       assert.equal((await page.goto(base + example.path + suffix))?.status(), 200)
       await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()
-      await expect(page.getByRole('navigation', { name: '프로젝트' }).getByRole('link', { name: '지도 만들기' })).toBeInViewport()
+      await expect(page.getByRole('navigation', { name: '프로젝트' }).getByRole('link', { name: '공간 파일 시각화' })).toBeInViewport()
       await expect(page.getByRole('navigation', { name: '변환 단계' }).getByRole('link', { name: /시각화·렌더링/ })).toHaveAttribute('href', example.path + '/view')
     }
 
@@ -1188,7 +1189,7 @@ test('데이터 활용 예시의 분석 주제 하나로 서울 통계와 추천
     await expect.poll(() => go.evaluate(el => el.getBoundingClientRect().right <= innerWidth)).toBe(true)
     await expect(analysis.locator('canvas').first()).toBeInViewport()
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
-    await expect(nav.getByRole('link', { name: '공간 파일 변환' })).toBeInViewport()
+    await expect(nav.getByRole('link', { name: '공간 파일 시각화' })).toBeInViewport()
   }
 
   await page.reload()

@@ -176,8 +176,8 @@ useHead(() => {
   <div class="format-page" :class="{ 'map-step': step === 'view' }" :style="{ '--c': cat.color }">
     <!-- 도구(레시피)는 전처리·변환 단계 본문 카드, 시각화 단계 지도 위 도구 메뉴에서 고른다 -->
     <FlowSteps v-if="!embed" :spec="spec.closed ? undefined : spec" :step>
-      <span v-if="mine" class="chip">내 파일</span>
-      <NuxtLink v-if="step === 'view'" to="/viz" class="btn back">← 다른 데이터</NuxtLink>
+      <NuxtLink v-if="mine" :to="{ path: '/viz/upload', query: { format: cat.id + '/' + spec.id, viewer: job?.job.intent?.viewer } }" class="btn back">다른 파일 보기</NuxtLink>
+      <NuxtLink v-else-if="step === 'view'" to="/viz" class="btn back">← 다른 데이터</NuxtLink>
     </FlowSteps>
 
     <div v-if="spec.closed" class="wrap body">
@@ -188,15 +188,19 @@ useHead(() => {
     <template v-else-if="step === 'view'">
       <h1 class="sr-only">{{ spec.name }} {{ spec.extensions[0] }} 시각화</h1>
       <section v-if="!embed && mine && mapReady && job?.job.recipe" class="job-results" aria-label="내 파일 결과 내려받기">
-        <strong>변환 결과</strong>
+        <strong>{{ shown.title }}</strong>
         <span v-if="removal" class="small keep" title="이 서버는 업로드 원본과 결과를 보관하지 않습니다">서버에 보관하지 않음 · {{ removal }}에 지움 — 바로 내려받으세요</span>
         <span v-if="service" class="small" :class="{ gone: !service.live }">{{ service.live ? `임시 서비스 · 만료 ${service.expires} (남은 ${service.hours}시간 ${service.minutes}분)` : `임시 서비스 이용 기간 종료 (${service.state}) — 서비스 URL 이용 불가` }}</span>
-        <a v-for="output in downloads" :key="output.id" class="btn" :href="`/api/jobs/${job.job.id}/download/${encodeURIComponent(output.id)}`" download @click="refreshSoon">{{ output.label }} 내려받기</a>
-        <span v-if="sites.length" class="sites" :class="{ first: job.job.intent?.form === 'html' }" title="결과 + 지도 페이지(index.html) + 라이브러리를 한 폴더 zip으로. 정적 호스팅에 올리면 그대로 열림">
-          <span class="small">HTML 지도</span>
-          <a v-for="v in sites" :key="v.id" class="btn" :href="`/api/jobs/${job.job.id}/site?viewer=${v.id}`" download @click="refreshSoon">{{ v.name }}</a>
-        </span>
-        <NuxtLink to="/viz/upload" class="btn">다른 파일 올리기</NuxtLink>
+        <details v-if="downloads.length || sites.length" class="save">
+          <summary class="btn">결과 내려받기</summary>
+          <div class="save-menu">
+            <a v-for="output in downloads" :key="output.id" class="btn" :href="`/api/jobs/${job.job.id}/download/${encodeURIComponent(output.id)}`" download @click="refreshSoon">{{ output.label }} 내려받기</a>
+            <span v-if="sites.length" class="sites" :class="{ first: job.job.intent?.form === 'html' }" title="결과 + 지도 페이지(index.html) + 라이브러리를 한 폴더 zip으로. 정적 호스팅에 올리면 그대로 열림">
+              <span class="small">HTML 지도</span>
+              <a v-for="v in sites" :key="v.id" class="btn" :href="`/api/jobs/${job.job.id}/site?viewer=${v.id}`" download @click="refreshSoon">{{ v.name }}</a>
+            </span>
+          </div>
+        </details>
       </section>
       <CompareStage
         v-if="!mine || (mapReady && service?.live !== false)"
@@ -230,6 +234,7 @@ useHead(() => {
       <StepRoute :step :spec :recipe="shown" :report="shownReport" :collected="collected ?? null" :upload="mine ? job?.job : undefined" />
       <nav class="pager" aria-label="단계 이동">
         <NuxtLink v-if="prev" :to="stepLink(prev.id)" class="btn">← {{ prev.name }}</NuxtLink>
+        <NuxtLink v-else-if="mine" to="/viz/upload" class="btn">← 다른 파일 보기</NuxtLink>
         <NuxtLink v-else :to="{ path: '/', query: { type: cat.id } }" class="btn">← 확장자 다시 고르기</NuxtLink>
         <NuxtLink v-if="next" :to="stepLink(next.id)" class="btn next">다음: {{ next.name }} →</NuxtLink>
       </nav>
@@ -250,9 +255,16 @@ useHead(() => {
 .back { text-decoration: none; white-space: nowrap; }
 .job-results { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px var(--gutter); background: var(--surface); border-bottom: 1px solid var(--rule); }
 .job-results .btn { text-decoration: none; }
+.save { position: relative; margin-left: auto; }
+.save summary { cursor: pointer; color: var(--link); }
+.save-menu {
+  display: grid; gap: 6px; position: absolute; right: 0; top: calc(100% + 6px); z-index: 20;
+  width: min(20rem, 100vw - 2 * var(--gutter)); max-height: 45dvh; overflow: auto;
+  padding: 12px; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-panel);
+}
 .job-results .gone { color: #B42318; }
 .job-results .keep { color: #8A5300; }
-.job-results .sites { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.job-results .sites { display: grid; align-items: center; gap: 6px; }
 .job-results .sites.first { order: -1; }
 .pre-pick { display: grid; gap: 8px; justify-items: start; margin-bottom: 28px; }
 .pre-pick h2 { font-size: var(--fs-2); }

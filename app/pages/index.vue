@@ -1,9 +1,8 @@
 <script setup lang="ts">
-// 지도 만들기와 주소 찾기를 먼저 제공하고 공개 예시와 설명을 아래에 펼친다.
 import { tools } from '#shared/catalog/tools'
 import { viewers } from '#shared/viewers'
 
-useHead(pageHead('/', 'geo-web-bridge · 공간 데이터 지도와 분석', '내 표로 지도를 만들고 반경과 지역별 분포를 분석하세요. 국내 주소와 좌표를 변환하고 공개 공간 데이터의 처리 과정도 살펴볼 수 있습니다.'))
+useHead(pageHead('/', 'geo-web-bridge · 공간 데이터 지도와 분석', '내 공간 파일을 웹 지도와 3D로 확인하세요. 국내 주소와 좌표를 변환하고 공개 공간 데이터의 처리 과정도 살펴볼 수 있습니다.'))
 
 const base = useRuntimeConfig().app.baseURL
 
@@ -29,7 +28,7 @@ const stats = [
 
 const uses = [
   { to: '/viz', title: '예시 둘러보기', text: '확장자마다 실제 공개 원본 → 처리 명령·로그 → 웹 지도 결과 화면' },
-  { to: '/viz/upload', title: '내 파일로 해 보기', text: '형식 자동 판별, 방식·도구 고르기, 변환 과정 실시간 → 지도' },
+  { to: '/viz/upload', title: '공간 파일 시각화', text: '확장자와 도구를 고르고 내 파일을 2D 지도나 3D로 보기' },
   { to: '/ai', title: 'AI 대화에서 쓰기', text: 'Claude·ChatGPT에 MCP로 연결, 쓸 지도 라이브러리를 말하면 맞는 변환 추천·실행·결과 (베타)' },
   { to: '/qgis', title: 'QGIS에서 쓰기', text: '레이어를 웹 지도로, 속성 표의 주소·PNU를 코드·위치로 바꾸는 플러그인 두 개 (베타)' },
   { to: '/viz/why', title: '처음이라면', text: '왜 전처리·변환이 필요한지 그림으로 3분' },
@@ -84,13 +83,12 @@ async function show(id: string) {
     <div class="wrap page">
       <div class="intro">
         <header class="hero">
-          <h1>내 데이터로 지도를 만들고<br>위치와 거리를 비교하세요</h1>
-          <p class="lead">엑셀과 CSV를 이 기기에서 열어 좌표 오류를 확인하고, 주변 지점과 시군구별 분포를 살펴보세요.</p>
+          <h1>내 공간 파일을<br>지도에서 확인하세요</h1>
+          <p class="lead">확장자와 도구를 고르고 2D 지도나 3D로 살펴보세요. 같은 파일을 여러 지도에서 비교할 수 있습니다.</p>
           <nav class="go" aria-label="데이터 도구">
-            <NuxtLink to="/workbench" class="btn-go main">내 데이터로 지도 만들기</NuxtLink>
+            <NuxtLink to="/viz/upload" class="btn-go main">공간 파일 시각화</NuxtLink>
             <NuxtLink to="/link" class="btn-go">주소·코드 찾기</NuxtLink>
           </nav>
-          <p class="small muted local-note">미리보기는 이 탭에서 최대 24시간 유지됩니다. <a href="/geo-workbench.html" download>오프라인 도구 받기</a></p>
           <NuxtLink :to="mapProject.base" class="map-link">
             <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="5" cy="6" r="3" /><circle cx="19" cy="18" r="3" /><path d="M8 6h9a3 3 0 1 1 0 6H7a3 3 0 1 0 0 6h9" /></svg>
             {{ mapProject.name }} 열기
@@ -234,7 +232,6 @@ async function show(id: string) {
 .page { padding-top: 48px; padding-bottom: 24px; }
 .intro { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(22rem, 1fr); gap: 24px 4%; align-items: center; }
 .hero { min-width: 0; }
-.local-note { margin-top: 10px; }
 .map-link { display: inline-flex; margin-top: 8px; align-items: center; gap: 8px; min-height: 40px; font-weight: 600; }
 .map-link svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 2; }
 .hero h1 { margin-top: 6px; font-size: clamp(1.875rem, 3.3vw, var(--fs-5)); text-wrap: balance; }

@@ -46,7 +46,7 @@ watch(() => props.live, async () => { await nextTick(); logBox.value?.scrollTo({
 <template>
   <section class="job" :class="job.state" :style="{ '--c': cat.color }" aria-live="polite">
     <header>
-      <p class="kicker small">내 파일 변환 · {{ cat.name }} {{ spec.extensions[0] }}<template v-if="recipe"> · {{ isService(recipe) ? '서버 방식' : '파일 방식' }} · {{ recipe.title }}</template></p>
+      <p class="kicker small">공간 파일 시각화 · {{ cat.name }} {{ spec.extensions[0] }}<template v-if="recipe"> · {{ isService(recipe) ? '서버 방식' : '파일 방식' }} · {{ recipe.title }}</template></p>
       <h1>{{ job.name }}</h1>
       <p class="small muted">{{ bytes(job.bytes) }}<template v-if="job.srs"> · 좌표계 {{ job.srs }} (선택)</template> · <strong class="st">{{ status }}</strong> · {{ seconds(total) }}</p>
     </header>

@@ -22,7 +22,7 @@ const recipeCount = open.reduce((n, f) => n + f.recipes.length, 0)
 // 상단 바로 가기: 설명 · 직접 실행 (AI 연결은 사이트 공용 → 헤더 오른쪽)
 const actions = [
   { to: '/viz/why', label: '처음이라면', hint: '왜 다듬고 바꾸나, 그림으로 3분', icon: 'M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5zM13 4h5.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H13z' },
-  { to: '/viz/upload', label: '내 파일로 해 보기', hint: '파일 넣고 바로 변환', icon: 'M12 16V4m0 0-4.5 4.5M12 4l4.5 4.5M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15' },
+  { to: '/viz/upload', label: '공간 파일 시각화', hint: '확장자와 도구를 골라 지도에서 보기', icon: 'M12 16V4m0 0-4.5 4.5M12 4l4.5 4.5M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15' },
 ]
 
 // 카드 그림: 유형마다 대표 샘플의 시각화·렌더링 화면 (npm run thumbs → public/thumbs/<유형>-<확장자>.webp)
@@ -74,7 +74,7 @@ const glyphs: Record<string, string> = {
             </NuxtLink>
           </li>
         </ul>
-        <p class="small muted">썸네일은 변환 결과 화면입니다. 준비된 결과는 바로 열어 볼 수 있고, 원본을 출처에서 새로 받아 처리하는 작업은 이 공개 사이트에서 <strong>지금 지원하지 않습니다</strong>. 내 데이터는 <NuxtLink to="/viz/upload">파일을 올려</NuxtLink> 변환합니다.</p>
+        <p class="small muted">썸네일은 변환 결과 화면입니다. 준비된 결과는 바로 열어 볼 수 있고, 원본을 출처에서 새로 받아 처리하는 작업은 이 공개 사이트에서 <strong>지금 지원하지 않습니다</strong>. 내 데이터는 <NuxtLink to="/viz/upload">공간 파일 시각화</NuxtLink>에서 열어 보세요.</p>
       </section>
       <header class="eg-head">
         <h2>예시 {{ openCount }}개 — 원본부터 결과 화면까지</h2>

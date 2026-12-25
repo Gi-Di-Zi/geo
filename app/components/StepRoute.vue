@@ -130,9 +130,9 @@ const perViewer = computed(() => viewers.map(v => {
           </details>
         </template>
         <section class="card mine">
-          <h3>내 파일로 해 보기</h3>
+          <h3>공간 파일 시각화</h3>
           <p class="small muted">{{ 'note' in spec.upload ? `이 확장자: ${spec.upload.note}` : spec.upload.unsupported }}</p>
-          <NuxtLink to="/viz/upload" class="btn mine-go">파일 올리러 가기 →</NuxtLink>
+          <NuxtLink v-if="'recipes' in spec.upload" :to="{ path: '/viz/upload', query: { format: spec.category + '/' + spec.id } }" class="btn mine-go">이 형식으로 내 파일 보기 →</NuxtLink>
         </section>
       </div>
     </div>
