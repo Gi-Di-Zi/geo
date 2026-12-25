@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { Output, ViewerUse } from '#shared/types'
+import type { Output, ViewerId, ViewerUse } from '#shared/types'
 import { kindLabels } from '#shared/viewers'
 import type { Picked } from '~/utils/pick'
 
 /** selecting = 지도 도구의 "선택"이 켜져 있음 → 누른 피처·모델·레이어 정보를 띄운다 */
 const props = defineProps<{
-  meta: { id: string; name: string; dims: string }
+  meta: { id: ViewerId; name: string; dims: string }
   use: ViewerUse
   output?: Output
   path?: string
@@ -15,17 +15,27 @@ const props = defineProps<{
   selecting: boolean
 }>()
 
-const comps: Record<string, any> = {
+const comps = {
   ol: resolveComponent('LazyViewersViewerOl'),
   maplibre: resolveComponent('LazyViewersViewerMaplibre'),
   deck: resolveComponent('LazyViewersViewerDeck'),
   cesium: resolveComponent('LazyViewersViewerCesium'),
 }
 
-const url = computed(() => (props.path && import.meta.client ? location.origin + props.path : ''))
+const url = computed(() => {
+  if (!props.path || !import.meta.client) return ''
+
+  return props.path.startsWith('blob:') ? props.path : location.origin + props.path
+})
+
 const picked = ref<Picked | null>(null)
 const error = ref('')
-onErrorCaptured(e => { error.value = (e as Error).message; return false })
+
+onErrorCaptured(e => {
+  error.value = e instanceof Error ? e.message : '지도 표시 중 오류가 발생했습니다.'
+
+  return false
+})
 
 // 선택을 끄면 정보 상자도 닫는다
 watch(() => props.selecting, on => { if (!on) picked.value = null })

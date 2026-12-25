@@ -207,7 +207,7 @@ function csvRows(src: string, n: number) {
   })
 }
 /** GDAL X/Y_POSSIBLE_NAMES 규칙: 대소문자 무시, 앞·뒤 * = 아무 글자. 열 순서대로 첫 일치 */
-function colOf(header: string[], names: string[]) {
+export function colOf(header: string[], names: string[]) {
   const like = (h: string, p: string) => {
     const [a, b] = [h.toLowerCase(), p.toLowerCase()]
     if (b.startsWith('*') && b.endsWith('*')) return a.includes(b.slice(1, -1))

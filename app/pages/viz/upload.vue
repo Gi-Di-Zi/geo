@@ -341,6 +341,11 @@ function send() {
             <span v-else-if="!error">파일을 확인하고 있습니다.</span>
           </div>
           <p v-if="error || plan.blocked" role="alert" class="error">{{ error || plan.blocked }}</p>
+          <FilePreview
+            v-if="file && file.size <= 1024 ** 2 && found?.picks.includes(format) && !found.srs && viewer
+              && (keyOf(format) === 'vector-2d/geojson' || keyOf(format) === 'attribute/csv')"
+            :file :viewer :color="category.color" :csv="format.id === 'csv'"
+          />
           <div v-if="found?.srs" class="field">
             <label for="srs-in">원본 좌표계</label>
             <p class="small muted">{{ found.srs.why }}</p>

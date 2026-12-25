@@ -163,6 +163,14 @@ const service = computed(() => {
 })
 
 const stepLink = (id: FlowStep) => ({ path: stepPath(spec, id), query: route.query })
+const { basemap } = useBasemap()
+
+// OSM은 요청한 사이트를 확인한다. 결과 지도가 열린 동안에도 경로, 작업 번호와 쿼리는 보내지 않는다.
+useHead(() => ({
+  meta: step.value === 'view' && mine.value && mapReady.value && job.value?.job.id === jobId.value
+    && basemap.value === 'osm' && !('q' in route.query || 'search' in route.query)
+    ? [{ name: 'referrer', content: 'strict-origin' }] : [],
+}))
 
 useHead(() => {
   const stage = flow[at.value]!
@@ -189,6 +197,7 @@ useHead(() => {
       <h1 class="sr-only">{{ spec.name }} {{ spec.extensions[0] }} 시각화</h1>
       <section v-if="!embed && mine && mapReady && job?.job.recipe" class="job-results" aria-label="내 파일 결과 내려받기">
         <strong>{{ shown.title }}</strong>
+        <a v-if="basemap === 'osm'" class="small muted" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a>
         <span v-if="removal" class="small keep" title="이 서버는 업로드 원본과 결과를 보관하지 않습니다">서버에 보관하지 않음 · {{ removal }}에 지움 — 바로 내려받으세요</span>
         <span v-if="service" class="small" :class="{ gone: !service.live }">{{ service.live ? `임시 서비스 · 만료 ${service.expires} (남은 ${service.hours}시간 ${service.minutes}분)` : `임시 서비스 이용 기간 종료 (${service.state}) — 서비스 URL 이용 불가` }}</span>
         <details v-if="downloads.length || sites.length" class="save">

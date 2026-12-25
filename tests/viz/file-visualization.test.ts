@@ -83,8 +83,14 @@ test('선택한 도구로 한 번만 전송하고 시험 응답의 점 레이어
   const points = JSON.stringify({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: center } }] })
   const id = 'a0000000-0000-4000-8000-000000000001'
   const bodies: string[] = []
+  const referrers: string[] = []
 
   await page.route('https://**/*', route => route.request().url().startsWith(base + '/') ? route.continue() : route.abort())
+  await page.route('https://tile.openstreetmap.org/**', route => {
+    referrers.push(route.request().headers().referer ?? '')
+
+    return route.abort()
+  })
   await page.route('**/api/jobs', route => {
     bodies.push(route.request().postDataBuffer()?.toString() ?? '')
 
@@ -119,9 +125,13 @@ test('선택한 도구로 한 번만 전송하고 시험 응답의 점 레이어
   assert.ok(bodies[0]?.includes(points))
   await expect(page.locator('summary[title="뷰어 전환"]')).toContainText('OpenLayers')
   await expect(page.locator('summary[title="배경지도"]')).toContainText('OSM')
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow')
+  await expect(page.getByRole('link', { name: '© OpenStreetMap', exact: true })).toBeVisible()
   const layer = page.locator('.ol-layer canvas').last()
 
   await expect(layer).toBeInViewport()
+  await expect.poll(() => referrers.length).toBeGreaterThan(0)
+  assert.deepEqual([...new Set(referrers)], [new URL(base).origin + '/'])
   await expect.poll(() => layer.evaluate(el => {
     if (!(el instanceof HTMLCanvasElement)) return 0
 
@@ -132,4 +142,54 @@ test('선택한 도구로 한 번만 전송하고 시험 응답의 점 레이어
   await page.getByRole('link', { name: '다른 파일 보기' }).click()
   await expect(page.getByLabel('확장자 선택')).toHaveValue('vector-2d/geojson')
   await expect(page.getByRole('button', { name: '지도에서 보기' })).toBeDisabled()
+})
+
+test('위경도 CSV와 GeoJSON 원본을 서버에 보내지 않고 선택한 지도에서 본다', async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 375, height: 820 } })
+  const errors: string[] = []
+
+  page.on('pageerror', e => errors.push(e.name))
+  page.on('request', request => { if (request.method() === 'POST') errors.push('업로드 발생') })
+  await page.route('https://**/*', route => route.request().url().startsWith(base + '/') ? route.continue() : route.abort())
+  await page.goto(base + '/viz/upload', { waitUntil: 'networkidle' })
+
+  const input = page.getByLabel('파일 선택', { exact: true })
+  const show = page.getByRole('button', { name: '원본 미리보기 · OpenLayers' })
+  const modal = page.getByRole('dialog', { name: '원본 미리보기' })
+
+  for (const example of [
+    file('points.csv', '경도,위도,name\n126.98,37.56,"test, a"'),
+    file('point.geojson', '{"type":"Feature","geometry":{"type":"Point","coordinates":[126.98,37.56]},"properties":{"name":"test"}}'),
+  ]) {
+    await input.setInputFiles(example)
+    await expect(page.locator('.inspection strong')).toBeVisible()
+    await page.getByRole('button', { name: /OpenLayers 2D/ }).click()
+    await show.click()
+    await expect(modal).toBeVisible()
+    const layer = modal.locator('.ol-layer canvas').last()
+
+    await expect(layer).toBeInViewport()
+    await expect.poll(() => layer.evaluate(el => {
+      if (!(el instanceof HTMLCanvasElement)) return 0
+
+      return el.getContext('2d')?.getImageData(el.width / 2, el.height / 2, 1, 1).data[3] ?? 0
+    })).toBeGreaterThan(0)
+    assert.equal(await modal.evaluate(el => el.scrollWidth > el.clientWidth), false)
+    await page.keyboard.press('Escape')
+    await expect(modal).toHaveCount(0)
+    await page.getByRole('button', { name: '파일 빼기' }).click()
+  }
+
+  await input.setInputFiles(file('invalid.csv', 'longitude,latitude\n,37'))
+  await expect(page.locator('.inspection strong')).toContainText('CSV')
+  await show.click()
+  await expect(page.getByRole('alert')).toContainText('좌표와 파일 형식')
+  await expect(modal).toHaveCount(0)
+  await input.setInputFiles(file('projected.csv', 'x,y\n200000,450000'))
+  await expect(page.getByLabel('원본 좌표계')).toBeVisible()
+  await expect(show).toHaveCount(0)
+  assert.deepEqual(errors, [])
 })
