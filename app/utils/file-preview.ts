@@ -1,32 +1,13 @@
-import { array, discriminatedUnion, literal, maximum, minimum, minLength, never, number, optional, object, tuple, union } from 'zod/mini'
-import { colOf } from '#shared/sniff'
-import { XY_NAMES } from '#shared/catalog/attribute/csv'
-import { readDelimited } from '#shared/link/delimited'
+import { array, literal, minLength, never, object, optional, union } from 'zod/mini'
+import { geometry, readCoordinateTable } from '#shared/spatial-file'
 import type { FormatSpec } from '#shared/types'
 
-// 화면에 그릴 위경도 도형만 남긴다. 원본 속성, 외부 스타일, 좌표계 지정은 뷰어에 전달하지 않는다.
-const position = tuple([number().check(minimum(-180), maximum(180)), number().check(minimum(-85.05), maximum(85.05))])
-const line = array(position).check(minLength(2))
-const polygon = array(array(position).check(minLength(4))).check(minLength(1))
-
-const geometry = discriminatedUnion('type', [
-  object({ type: literal('Point'), coordinates: position }),
-  object({ type: literal('MultiPoint'), coordinates: array(position).check(minLength(1)) }),
-  object({ type: literal('LineString'), coordinates: line }),
-  object({ type: literal('MultiLineString'), coordinates: array(line).check(minLength(1)) }),
-  object({ type: literal('Polygon'), coordinates: polygon }),
-  object({ type: literal('MultiPolygon'), coordinates: array(polygon).check(minLength(1)) }),
-])
-
+// 원본 속성, 외부 스타일, 좌표계 지정은 뷰어에 전달하지 않는다.
 const feature = object({ type: literal('Feature'), geometry })
 const geoData = union([object({ type: literal('FeatureCollection'), features: array(feature).check(minLength(1)) }), feature, geometry])
 
 function csvPoints(source: string) {
-  const first = source.split(/\r?\n/, 1)[0] ?? ''
-  const separator = [',', ';', '\t', '|'].sort((a, b) => first.split(b).length - first.split(a).length)[0]!
-  const [header, ...rows] = readDelimited(source, separator, { uncompressedBytes: 1024 ** 2, rows: 10000, columns: 256 })
-  const names = header?.map(value => value.trim()) ?? []
-  const x = colOf(names, XY_NAMES.x), y = colOf(names, XY_NAMES.y)
+  const { rows, x, y } = readCoordinateTable(source, 1024 ** 2)
 
   return {
     type: 'FeatureCollection',

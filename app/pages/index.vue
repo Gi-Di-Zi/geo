@@ -84,10 +84,11 @@ async function show(id: string) {
       <div class="intro">
         <header class="hero">
           <h1>내 공간 파일을<br>지도에서 확인하세요</h1>
-          <p class="lead">확장자와 도구를 고르고 2D 지도나 3D로 살펴보세요. 같은 파일을 여러 지도에서 비교할 수 있습니다.</p>
+          <p class="lead">확장자와 도구를 고르고 2D 지도나 3D로 살펴보세요. 두 시점의 파일을 비교해 바뀐 곳을 찾을 수도 있습니다.</p>
           <nav class="go" aria-label="데이터 도구">
             <NuxtLink to="/viz/upload" class="btn-go main">공간 파일 시각화</NuxtLink>
             <NuxtLink to="/link" class="btn-go">주소·코드 찾기</NuxtLink>
+            <NuxtLink to="/compare" class="btn-go">공간 파일 비교</NuxtLink>
           </nav>
           <NuxtLink :to="mapProject.base" class="map-link">
             <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="5" cy="6" r="3" /><circle cx="19" cy="18" r="3" /><path d="M8 6h9a3 3 0 1 1 0 6H7a3 3 0 1 0 0 6h9" /></svg>

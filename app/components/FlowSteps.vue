@@ -181,6 +181,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', closeMenus))
   .main-nav { padding-inline: 10px; gap: 0 8px; }
   .home { font-size: .875rem; }
   .home svg { display: none; }
-  .project { font-size: .875rem; }
+  .projects { gap: 4px; }
+  .project { font-size: .8125rem; letter-spacing: -.04em; }
 }
 </style>

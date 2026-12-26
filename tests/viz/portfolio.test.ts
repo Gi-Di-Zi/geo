@@ -57,16 +57,17 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 대표 예시와 
         await expect(page.getByRole('region', { name: '할 수 있는 것' }).getByRole('link').first()).toHaveAttribute('href', '/viz/upload')
         await expect(data.getByRole('link', { name: '공간 파일 시각화' })).toHaveAttribute('href', '/viz/upload')
         await expect(data.getByRole('link', { name: '주소·코드 찾기' })).toHaveAttribute('href', '/link')
+        await expect(data.getByRole('link', { name: '공간 파일 비교' })).toHaveAttribute('href', '/compare')
         await expect(page.getByRole('link', { name: '분석 지도 열기' })).toHaveAttribute('href', '/map')
       }
 
       const nav = page.getByRole('navigation', { name: '프로젝트', exact: true })
       const tools = nav.getByRole('list', { name: '데이터 도구' })
 
-      await expect(tools.getByRole('link')).toHaveText(['공간 파일 시각화', '주소·코드 변환'])
+      await expect(tools.getByRole('link')).toHaveText(['공간 파일 시각화', '주소·코드 변환', '공간 파일 비교'])
       await expect(page.locator('a[href="/workbench"], a[href="/geo-workbench.html"]')).toHaveCount(0)
 
-      for (const [label, path] of [['공간 파일 시각화', '/viz/upload'], ['주소·코드 변환', '/link']] as const) {
+      for (const [label, path] of [['공간 파일 시각화', '/viz/upload'], ['주소·코드 변환', '/link'], ['공간 파일 비교', '/compare']] as const) {
         const link = tools.getByRole('link', { name: label, exact: true })
 
         await expect(link).toBeInViewport()

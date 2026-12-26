@@ -1,0 +1,224 @@
+<script setup lang="ts">
+import { changeLabel, changeTypes, locationText, matches, type Change, type ChangeType } from '#shared/compare/changes'
+import { csvReport, geoReport } from '#shared/compare/export'
+
+const props = defineProps<{ items: Change[]; basemap: boolean; tolerance: number }>()
+
+const counts = computed(() => {
+  const result = { added: 0, removed: 0, moved: 0, edited: 0, same: 0, review: 0 }
+
+  for (const item of props.items) {
+    result[item.kind]++
+
+    if (item.kind === 'moved' && matches(item, 'edited')) result.edited++
+  }
+
+  return result
+})
+
+const total = computed(() => props.items.length - counts.value.same - counts.value.review)
+const reviewCount = computed(() => counts.value.review)
+const noMatch = computed(() => total.value > 0 && !props.items.some(item => item.before && item.after))
+const filter = ref<ChangeType | 'changes'>(total.value ? 'changes' : reviewCount.value ? 'review' : 'same')
+const search = ref('')
+const selected = ref<number>()
+const page = ref(0)
+const size = 30
+const work = ref<HTMLElement>()
+const detail = ref<HTMLElement>()
+const list = ref<HTMLElement>()
+
+const visible = computed(() => {
+  const term = search.value.trim().toLowerCase()
+
+  return props.items.filter(item => matches(item, filter.value) && item.key.toLowerCase().includes(term))
+})
+
+const current = computed(() => selected.value === undefined ? undefined : visible.value[selected.value])
+const rows = computed(() => visible.value.slice(page.value * size, (page.value + 1) * size))
+const pages = computed(() => Math.ceil(visible.value.length / size))
+
+const attributes = computed(() => {
+  const item = current.value
+
+  if (!item) return []
+  const names = new Set([...item.fields, ...item.before?.fields.keys() ?? [], ...item.after?.fields.keys() ?? []])
+
+  return [...names].map(name => ({
+    name, changed: item.fields.includes(name),
+    before: JSON.stringify(item.before?.fields.get(name)) ?? '—',
+    after: JSON.stringify(item.after?.fields.get(name)) ?? '—',
+  }))
+})
+
+watch(visible, () => {
+  selected.value = undefined
+  page.value = 0
+})
+
+function select(index: number, fromTable = false) {
+  selected.value = index
+  page.value = Math.floor(index / size)
+
+  nextTick(() => {
+    detail.value?.scrollTo(0, 0)
+
+    if (fromTable) work.value?.scrollIntoView({ block: 'start' })
+  })
+}
+
+function paginate(by: number) {
+  page.value += by
+  list.value?.scrollIntoView({ block: 'nearest' })
+}
+
+function download(format: 'csv' | 'geojson') {
+  const csv = format === 'csv'
+  const content = csv ? csvReport(visible.value, props.tolerance) : geoReport(visible.value, props.tolerance)
+  const url = URL.createObjectURL(new Blob([content], { type: csv ? 'text/csv;charset=utf-8' : 'application/geo+json' }))
+  const link = document.createElement('a')
+
+  link.href = url
+  link.download = 'compare-' + filter.value + '.' + format
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+function distance(item: Change) {
+  return item.distance !== null && item.distance > 0 ? item.distance.toLocaleString('ko-KR', { maximumFractionDigits: 2 }) + ' m' : ''
+}
+</script>
+
+<template>
+  <section aria-label="비교 결과">
+    <div class="filters" role="group" aria-label="변경 유형">
+      <button type="button" :aria-pressed="filter === 'changes'" @click="filter = 'changes'">
+        변경 전체 <b>{{ total }}</b>
+      </button>
+      <button v-for="(type, kind) in changeTypes" :key="kind" type="button" :aria-pressed="filter === kind" @click="filter = kind">
+        <i :style="{ background: type.color }" />{{ type.title }}
+        <b>{{ counts[kind] }}</b>
+      </button>
+    </div>
+    <p class="small muted info" role="status">
+      <strong v-if="noMatch" class="reason">두 파일에서 연결된 항목이 없습니다. 추가·삭제 목록을 사용하기 전에 선택한 식별자를 확인하세요. </strong>
+      <strong v-if="!total">확정된 변경이 없습니다. </strong>
+      <span v-if="reviewCount">확인 필요 {{ reviewCount }}건은 원본 항목별로 표시하며 변경 수에서 뺐습니다. </span>
+      <template v-if="!noMatch && total">위치와 속성이 모두 바뀌면 각 유형에 표시하고 변경 전체에서는 한 번만 셉니다.</template>
+    </p>
+    <div class="actions">
+      <input v-model="search" type="search" placeholder="식별자 검색" aria-label="식별자 검색">
+      <strong>목록 {{ visible.length.toLocaleString('ko-KR') }}건</strong>
+      <div class="exports">
+        <span class="small muted">현재 목록</span>
+        <button type="button" class="btn" :disabled="!visible.length" @click="download('csv')">CSV 내려받기</button>
+        <button type="button" class="btn" :disabled="!visible.length" @click="download('geojson')">GeoJSON 내려받기</button>
+      </div>
+    </div>
+    <div ref="work" class="work">
+      <CompareMap :items="visible" :active="selected" :basemap @select="select" />
+      <aside ref="detail" aria-label="항목 상세" aria-live="polite">
+        <template v-if="current">
+          <header>
+            <h2>{{ current.key || '식별자 없음' }}</h2>
+            <span :style="{ color: changeTypes[current.kind].color }">{{ changeLabel(current) }}</span>
+          </header>
+          <p v-if="current.reason" class="small reason">{{ current.reason }} · 이전과 이후를 연결할 수 없습니다.</p>
+          <p v-if="current.distance !== null" class="small">직선 이동 거리 {{ distance(current) || '0 m' }}</p>
+          <table class="values">
+            <thead><tr><th>항목</th><th>이전</th><th>이후</th></tr></thead>
+            <tbody>
+              <tr><th>원본 순번</th><td>{{ current.before?.row ?? '—' }}</td><td>{{ current.after?.row ?? '—' }}</td></tr>
+              <tr :class="{ changed: current.kind === 'moved' }">
+                <th>위치·형상</th><td>{{ locationText(current.before) }}</td><td>{{ locationText(current.after) }}</td>
+              </tr>
+              <tr v-for="field in attributes" :key="field.name" :class="{ changed: field.changed }">
+                <th>{{ field.name }}</th><td>{{ field.before }}</td><td>{{ field.after }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </template>
+        <template v-else>
+          <h2>항목 상세</h2>
+          <p class="small muted">{{ visible.length ? '지도에서 도형을 누르거나 아래 목록에서 식별자를 선택하면 이전과 이후의 값이 표시됩니다.' : '조건에 맞는 항목이 없습니다. 변경 유형이나 검색어를 바꿔 보세요.' }}</p>
+          <dl class="legend small">
+            <dt>겹쳐 보기</dt><dd>이전 위치는 빈 점과 점선, 이후 위치는 채운 점과 실선으로 표시합니다.</dd>
+            <dt>좌우 비교</dt><dd>가운데 경계선을 움직여 같은 위치의 두 시점을 비교하세요.</dd>
+          </dl>
+        </template>
+      </aside>
+    </div>
+    <div ref="list" class="list">
+      <table>
+        <thead><tr><th>식별자</th><th>구분</th><th>변경 내용</th></tr></thead>
+        <tbody>
+          <tr v-for="(row, i) in rows" :key="i" :class="{ active: selected === page * size + i }" @click="select(page * size + i, true)">
+            <td><button type="button" :aria-pressed="selected === page * size + i">{{ row.key || '식별자 없음' }}</button></td>
+            <td><strong :style="{ color: changeTypes[row.kind].color }">{{ changeLabel(row) }}</strong></td>
+            <td>{{ [row.reason, distance(row), ...row.fields].filter(Boolean).join(' · ') || locationText(row.after ?? row.before) }}</td>
+          </tr>
+          <tr v-if="!visible.length"><td colspan="3">해당 항목이 없습니다.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <nav v-if="pages > 1" aria-label="비교 목록 페이지">
+      <button type="button" class="btn" :disabled="page === 0" @click="paginate(-1)">이전</button>
+      <span>{{ page + 1 }} / {{ pages }}</span>
+      <button type="button" class="btn" :disabled="page + 1 >= pages" @click="paginate(1)">다음</button>
+    </nav>
+  </section>
+</template>
+
+<style scoped>
+.filters, .actions, .exports, header, nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.filters button, input { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: white; min-height: 42px; font: inherit; font-size: var(--fs-0); border: 1px solid var(--rule); border-radius: var(--r-control); color: var(--ink); }
+.filters button { flex: auto; justify-content: center; cursor: pointer; }
+.filters button[aria-pressed=true] { border-color: var(--link); background: #edf4ff; color: #1649a4; box-shadow: inset 0 0 0 1px var(--link); }
+.filters i { width: 10px; height: 10px; border-radius: 50%; }
+.filters b { font-variant-numeric: tabular-nums; }
+.info { margin: 10px 0 18px; }
+.info span, .reason { color: #7140a0; }
+.actions { margin-bottom: 12px; font-size: var(--fs-0); gap: 12px; }
+input { width: min(200px, 100%); }
+.exports { margin-left: auto; }
+button.btn { min-height: 38px; }
+button:disabled { color: var(--ink-2); cursor: default; background: var(--stage); }
+.work { display: grid; gap: 14px; grid-template-columns: minmax(0, 1.7fr) minmax(320px, 1fr); scroll-margin-top: 96px; }
+aside, .list { background: white; border: 1px solid var(--rule); border-radius: var(--r-tile); overflow: auto; }
+aside { min-width: 0; height: 450px; padding: 18px; overflow-wrap: anywhere; }
+h2 { font-size: var(--fs-2); overflow-wrap: anywhere; }
+aside p { margin-top: 8px; }
+header { justify-content: space-between; font-weight: 700; }
+.legend { margin-top: 24px; border-top: 1px solid var(--rule); }
+dt { margin-top: 16px; font-weight: 700; }
+dd { margin: 4px 0 0; color: var(--ink-2); }
+.list { margin-top: 16px; }
+table { width: 100%; border-collapse: collapse; text-align: left; font-size: var(--fs-0); table-layout: fixed; overflow-wrap: anywhere; }
+th, td { padding: 10px; border-bottom: 1px solid var(--rule); }
+thead { background: var(--paper); }
+.values { margin-top: 12px; }
+.values th, .values td { padding: 8px 4px; }
+.values th:first-child { width: 27%; }
+.changed { background: #fff4dc; }
+.list th:first-child { width: 27%; }
+.list th:nth-child(2) { width: 25%; }
+.list button { color: var(--link); border: 0; padding: 4px; background: none; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; max-width: 100%; }
+.list tbody tr:has(button) { cursor: pointer; }
+.list tbody tr:hover, .active { background: #edf4ff; }
+nav { margin-top: 16px; justify-content: center; }
+@media (max-width: 830px) {
+  .work { grid-template-columns: minmax(0, 1fr); }
+  aside { height: auto; max-height: 340px; padding: 14px; }
+  .legend { display: none; }
+  .exports { margin: 0; }
+}
+@media (max-width: 530px) {
+  .exports span { display: none; }
+  .exports { gap: 5px; }
+  .exports .btn { padding-inline: 8px; }
+  th, td { padding: 8px 5px; }
+  input { width: 55%; }
+  .filters button:first-child { flex-basis: 100%; }
+  .filters button { padding-inline: 7px; gap: 5px; }
+}
+</style>

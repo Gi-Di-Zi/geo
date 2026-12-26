@@ -46,7 +46,7 @@ test('검색·AI 수집 정책과 사이트맵은 공개 페이지와 개인 요
 
   assert.ok(!urls.includes(publicUrl('/workbench')))
 
-  for (const path of ['/', '/viz/upload', '/notes', '/privacy', '/help', '/map', '/link/reference', '/viz/tools/gdal', '/viz/vector-2d/shp/view']) {
+  for (const path of ['/', '/viz/upload', '/compare', '/notes', '/privacy', '/help', '/map', '/link/reference', '/viz/tools/gdal', '/viz/vector-2d/shp/view']) {
     assert.ok(urls.includes(publicUrl(path)), path)
   }
 

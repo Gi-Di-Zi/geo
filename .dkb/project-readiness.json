@@ -37,6 +37,22 @@
       ]
     },
     {
+      "id": "screen.compare",
+      "title": "공간 파일 비교",
+      "platform": "web",
+      "documentId": "legacy:wiki/qa-standards.md",
+      "criterion": "두 파일을 식별자로 연결하고 중복과 누락을 따로 표시한다. 변경 유형별 지도와 목록에서 이전과 이후를 비교하고 현재 목록을 CSV와 GeoJSON으로 받을 수 있다.",
+      "files": [
+        "app/pages/compare.vue",
+        "app/components/CompareFile.vue",
+        "app/components/CompareResults.vue",
+        "app/components/CompareMap.client.vue",
+        "shared/compare/changes.ts",
+        "tests/compare.test.ts",
+        "tests/viz/compare.test.ts"
+      ]
+    },
+    {
       "id": "screen.reference",
       "title": "참고 자료 검색과 갱신",
       "platform": "web",
@@ -53,7 +69,7 @@
       "title": "홈과 주요 도구 이동",
       "platform": "web",
       "documentId": "legacy:wiki/qa-standards.md",
-      "criterion": "PC와 모바일에서 주소·코드 변환과 공간 파일 시각화가 항상 보인다. 데이터 활용 예시에서 분석 지도와 시각화 예시로, 개발자 도구에서 외부 도구로 이동할 수 있다.",
+      "criterion": "PC와 모바일에서 공간 파일 시각화, 주소·코드 변환, 공간 파일 비교가 이 순서로 항상 보인다. 데이터 활용 예시에서 분석 지도와 시각화 예시로, 개발자 도구에서 외부 도구로 이동할 수 있다.",
       "files": [
         "app/pages/index.vue",
         "app/components/FlowSteps.vue",

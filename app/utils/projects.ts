@@ -10,6 +10,7 @@ export const notesProject = { id: 'notes', name: '개념 정리노트', base: '/
 export const dataTools = [
   { to: '/viz/upload', name: '공간 파일 시각화' },
   { to: linkProject.base, name: '주소·코드 변환' },
+  { to: '/compare', name: '공간 파일 비교' },
 ]
 
 /** 기존 시각화 경로로 바로 가는 대표 예시. 새 페이지나 별도 데이터는 만들지 않는다. */
