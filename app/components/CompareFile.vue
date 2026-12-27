@@ -1,94 +1,180 @@
 <script setup lang="ts">
-import { readDataset, type Dataset } from '#shared/compare/input'
+import { readDataset } from '#shared/compare/input'
+import { byTime, maxBytes, maxPeriods, maxRows, type TimelineFile } from '#shared/compare/timeline'
 
-const props = defineProps<{ label: string }>()
-const file = defineModel<Dataset>()
-const field = defineModel<string>('field', { required: true })
-const loading = ref(false)
-const error = ref('')
+const files = defineModel<TimelineFile[]>({ required: true })
+const loading = defineModel<boolean>('loading', { required: true })
+const timeField = defineModel<string>('timeField', { required: true })
+const error = defineModel<string>('error', { required: true })
 const over = ref(false)
 const input = ref<HTMLInputElement>()
+const single = computed(() => files.value.length === 1 ? files.value[0] : undefined)
+const first = computed(() => files.value[0])
 
-async function load(files: FileList | null) {
-  over.value = false
-  const selected = files?.[0]
+const common = computed(() => first.value?.data.keys.filter(key =>
+  files.value.every(item => item.data.keys.some(option => option.value === key.value))) ?? [])
 
-  if (!selected || loading.value) return
-  file.value = undefined
-  field.value = ''
+function applyField(event: Event) {
+  if (!(event.target instanceof HTMLSelectElement)) return
+
+  for (const file of files.value) file.field = event.target.value
+}
+
+function move(index: number, offset: number) {
+  const list = [...files.value]
+  const item = list.splice(index, 1)[0]
+
+  if (item) list.splice(index + offset, 0, item)
+  files.value = list
+}
+
+function remove(id: number) {
+  files.value = files.value.filter(item => item.id !== id)
+  timeField.value = ''
   error.value = ''
+}
 
-  if (files.length !== 1) {
-    error.value = '파일을 하나씩 넣어 주세요.'
+async function load(list: FileList | null) {
+  over.value = false
+
+  if (!list?.length || loading.value) return
+  const selected = Array.from(list)
+
+  if (input.value) input.value.value = ''
+  error.value = ''
+  const existing = files.value
+
+  if (existing.length + selected.length > maxPeriods || [...existing, ...selected].reduce((sum, file) => sum + file.size, 0) > maxBytes) {
+    error.value = '파일은 총 ' + maxPeriods + '개, 합계 ' + maxBytes / 1024 ** 2 + 'MiB까지 선택할 수 있습니다.'
 
     return
   }
 
   loading.value = true
+  const batch: TimelineFile[] = []
+  let count = existing.reduce((sum, item) => sum + item.data.rows.length, 0)
+  let id = Math.max(0, ...existing.map(item => item.id))
 
   try {
-    const data = await readDataset(selected)
-    const key = data.keys.find(option => /^(id|fid|objectid|gid|고유번호|식별자|GeoJSON 객체 ID)$/i.test(option.label))
+    for (const file of selected) {
+      const data = await readDataset(file)
 
-    field.value = key?.value ?? ''
-    file.value = data
+      count += data.rows.length
+
+      if (count > maxRows) throw new Error('전체 항목 수가 ' + maxRows.toLocaleString('ko-KR') + '개를 넘었습니다.')
+      const matched = data.keys.find(key => key.value === existing[0]?.field)
+      const suggested = data.keys.find(key => /^(id|fid|objectid|gid|고유번호|식별자|GeoJSON 객체 ID)$/i.test(key.label))
+
+      // 시점 이름과 식별자만 바뀐다. 도형과 속성 데이터는 반응형으로 감싸지 않는다.
+      batch.push(shallowReactive({
+        id: ++id, data, size: file.size, label: file.name.replace(/\.[^.]+$/, ''),
+        field: matched?.value ?? suggested?.value ?? '',
+      }))
+    }
+
+    files.value = [...existing, ...batch.sort(byTime)]
+    timeField.value = ''
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '파일을 읽지 못했습니다.'
+    error.value = (selected[batch.length]?.name ?? '') + ' · ' + (cause instanceof Error ? cause.message : '파일을 읽지 못했습니다.')
   } finally {
     loading.value = false
-
-    if (input.value) input.value.value = ''
   }
 }
 </script>
 
 <template>
-  <section class="file" :aria-label="label">
-    <h2>{{ label }}</h2>
-    <label class="drop" :class="{ over, loaded: file }" @dragover.prevent="over = true" @dragleave.self="over = false" @drop.prevent="load($event.dataTransfer?.files ?? null)">
-      <input ref="input" class="sr-only" type="file" accept=".geojson,.json,.csv" :aria-label="label + ' 선택'" :disabled="loading" @change="load(input?.files ?? null)">
+  <section class="file" aria-label="시계열 자료">
+    <label class="drop" :class="{ over }" @dragover.prevent="over = true" @dragleave.self="over = false" @drop.prevent="load($event.dataTransfer?.files ?? null)">
+      <input ref="input" class="sr-only" type="file" multiple accept=".geojson,.json,.csv" aria-label="비교 파일 선택" :disabled="loading" @change="load(input?.files ?? null)">
       <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M19 3H7a2 2 0 0 0-2 2v22a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V11zM19 3v8h8" />
-        <path v-if="file" d="m11 19 3 3 7-7" />
-        <path v-else d="M16 23V13m-4 4 4-4 4 4" />
+        <path d="M19 3H7a2 2 0 0 0-2 2v22a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V11zM19 3v8h8M16 23V13m-4 4 4-4 4 4" />
       </svg>
-      <strong>{{ loading ? '읽는 중…' : file?.name ?? '파일을 끌어 놓거나 선택하세요' }}</strong>
-      <span class="small muted">{{ file ? file.rows.length.toLocaleString('ko-KR') + '개 항목' : 'GeoJSON · JSON · CSV' }}</span>
-      <span class="btn">{{ file ? '다른 파일 선택' : '파일 선택' }}</span>
+      <div>
+        <strong>{{ loading ? '읽는 중…' : files.length ? '다른 시점의 파일을 더 넣을 수 있습니다' : '파일을 끌어 놓거나 한 번에 선택하세요' }}</strong>
+        <p class="small muted">위경도 CSV · 2D GeoJSON · JSON</p>
+      </div>
+      <span class="btn">{{ files.length ? '파일 추가' : '파일 선택' }}</span>
     </label>
-    <p v-if="error" class="small problem" role="alert">{{ label }} · {{ error }}</p>
-    <label v-if="file" class="key">
-      <span>식별자</span>
-      <select v-model="field" :aria-label="label + ' 식별자'">
-        <option disabled value="">항목을 연결할 열 선택</option>
-        <option v-for="option in file.keys" :key="option.value" :value="option.value">{{ option.label }}</option>
-      </select>
-    </label>
+    <p v-if="error" class="small problem" role="alert">{{ error }}</p>
+    <fieldset v-if="first" :disabled="loading" @input="error = ''">
+      <div class="head">
+        <h2>선택한 파일 {{ files.length }}개</h2>
+        <label v-if="files.length > 1 && common.length">공통 식별자
+          <select :value="files.every(item => item.field === first?.field) ? first.field : ''" @change="applyField">
+            <option disabled value="">모든 파일에 적용</option>
+            <option v-for="option in common" :key="option.value" :value="option.value">{{ option.label }}</option>
+          </select>
+        </label>
+        <button type="button" class="btn" @click="files = []; timeField = ''; error = ''">모두 빼기</button>
+      </div>
+      <p v-if="single" class="small muted">한 파일에 여러 시점이 있으면 날짜나 연도 열을 선택하세요. 시점마다 파일이 다르면 파일을 추가하세요.</p>
+      <p v-else class="small muted">함께 선택한 파일은 이름순으로 정렬됩니다. 오래된 시점부터 순서와 이름을 확인하세요.</p>
+      <ol>
+        <li v-for="(item, i) in files" :key="item.id">
+          <div class="name">
+            <b>{{ i + 1 }}</b>
+            <div><strong>{{ item.data.name }}</strong><p class="small muted">{{ item.data.rows.length.toLocaleString('ko-KR') }}개 항목</p></div>
+          </div>
+          <label v-if="single">시점 열
+            <select v-model="timeField">
+              <option value="">열 선택</option>
+              <option v-for="option in item.data.keys" :key="option.value" :value="option.value" :disabled="item.field === option.value">{{ option.label }}</option>
+            </select>
+          </label>
+          <label v-else>시점 이름
+            <input v-model="item.label" :aria-label="(i + 1) + '번째 시점 이름'" type="text">
+          </label>
+          <label>식별자
+            <select v-model="item.field" :aria-label="(i + 1) + '번째 파일 식별자'">
+              <option disabled value="">열 선택</option>
+              <option v-for="option in item.data.keys" :key="option.value" :value="option.value" :disabled="!!single && timeField === option.value">{{ option.label }}</option>
+            </select>
+          </label>
+          <div class="buttons">
+            <template v-if="!single">
+              <button class="btn" type="button" :aria-label="item.data.name + ' 위로'" :disabled="i === 0" @click="move(i, -1)">↑</button>
+              <button class="btn" type="button" :aria-label="item.data.name + ' 아래로'" :disabled="i === files.length - 1" @click="move(i, 1)">↓</button>
+            </template>
+            <button class="btn" type="button" :aria-label="item.data.name + ' 빼기'" @click="remove(item.id)">빼기</button>
+          </div>
+        </li>
+      </ol>
+    </fieldset>
   </section>
 </template>
 
 <style scoped>
-.file { display: grid; gap: 12px; min-width: 0; align-content: start; }
-h2 { font-size: var(--fs-2); }
+.file { display: grid; gap: 14px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.drop, .head, .name, .buttons { display: flex; gap: 12px; align-items: center; }
 .drop {
-  display: grid; justify-items: center; align-content: center; gap: 6px; padding: 18px; min-height: 202px;
-  text-align: center; border: 1.5px dashed #869aaf; border-radius: var(--r-tile); background: var(--paper); cursor: pointer;
+  justify-content: center; gap: 18px; padding: 26px 16px; min-height: 144px;
+  border: 1.5px dashed #869aaf; border-radius: var(--r-tile); background: var(--paper); cursor: pointer;
 }
-.drop.loaded { background: #f0f6ff; border-style: solid; border-color: #a1bdec; }
 .drop.over, .drop:hover, .drop:focus-within { background: #e7f0ff; border-color: var(--link); }
 .drop:focus-within { outline: 2px solid var(--link); outline-offset: 2px; }
 .drop > * { pointer-events: none; }
-.drop svg { width: 34px; color: var(--link); margin-bottom: 4px; }
-.drop strong, .problem { overflow-wrap: anywhere; }
-.drop .btn { margin-top: 6px; }
-.key { display: flex; align-items: center; gap: 12px; font-size: var(--fs-0); font-weight: 600; }
-select { flex: 1; min-width: 0; height: 42px; padding: 0 10px; color: var(--ink); background: white; border: 1px solid var(--rule); border-radius: var(--r-control); font: inherit; }
-.problem { color: #a3262e; }
-@media (max-width: 660px) {
-  .drop { min-height: 122px; gap: 3px 12px; grid-template-columns: auto minmax(0, 1fr); justify-items: start; text-align: left; padding: 12px; }
-  .drop svg { grid-row: 1/4; align-self: center; width: 27px; }
-  .drop .btn { margin-top: 3px; }
-  .file { gap: 8px; }
-  h2 { font-size: var(--fs-1); }
+.drop svg { width: 36px; color: var(--link); flex: none; }
+.drop .btn { flex: none; padding: 8px 16px; font-weight: 600; }
+fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+h2 { font-size: var(--fs-1); margin-right: auto; }
+.head { flex-wrap: wrap; margin: 8px 0; }
+.head label { display: flex; align-items: center; }
+.head select { width: 10rem; }
+ol { margin: 12px 0 0; list-style: none; padding: 0; border-top: 1px solid var(--rule); }
+li { display: grid; grid-template-columns: 1.5fr 1fr 1fr auto; gap: 14px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+li > *, .name div { min-width: 0; overflow-wrap: anywhere; }
+.name b { flex: none; display: grid; place-items: center; width: 28px; height: 28px; background: #edf4ff; color: #1649a4; border-radius: 50%; }
+fieldset label { display: grid; gap: 4px; font-size: var(--fs-0); font-weight: 600; }
+select, input[type=text] { min-width: 0; width: 100%; height: 40px; padding: 0 8px; color: var(--ink); background: white; border: 1px solid #8998a7; border-radius: var(--r-control); font: inherit; }
+.buttons { gap: 4px; align-self: end; }
+.buttons button { min-width: 38px; min-height: 40px; padding: 4px 8px; }
+button:disabled { color: #8998a7; cursor: default; }
+.problem { color: #a3262e; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  li { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .name { grid-column: 1 / -1; }
+  .buttons { grid-column: 1 / -1; justify-self: end; }
+  .buttons button { min-width: 44px; }
+  .drop { flex-direction: column; text-align: center; gap: 6px; padding: 16px 8px; }
 }
 </style>

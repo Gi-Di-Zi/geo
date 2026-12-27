@@ -94,6 +94,8 @@ const files = [
   'app/pages/viz/upload.vue',
   'app/pages/compare.vue',
   'app/components/CompareFile.vue',
+  'app/components/CompareTimeline.vue',
+  'shared/compare/timeline.ts',
   'app/components/CompareMap.client.vue',
   'app/components/CompareResults.vue',
   'shared/spatial-file.ts',

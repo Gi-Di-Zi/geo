@@ -4,6 +4,7 @@ import test from 'node:test'
 import { changeLabel, compareFiles, matches } from '../shared/compare/changes.ts'
 import { featureId, fileLimit, parseDataset, readDataset } from '../shared/compare/input.ts'
 import { csvReport, geoReport } from '../shared/compare/export.ts'
+import { byTime, changesAt, maxPeriods, timeline, timelineExtent } from '../shared/compare/timeline.ts'
 import { readDelimited } from '../shared/link/delimited.ts'
 
 const table = (data: string) => parseDataset('sheet.CSV', 'id,경도,위도,name\n' + data)
@@ -85,15 +86,17 @@ test('파일 크기와 행 수, 좌표, 열 이름, 도형, 좌표계와 식별�
 
 test('CSV는 수식 식별자를 보호하고 GeoJSON은 삭제된 도형과 변경 전후 속성을 보존한다', () => {
   const result = compare('=1+1,127,37,"""a"""\na,126,38,old', 'a,127,38,new\nb,126,39,added')
-  const csv = csvReport(result, 2)
+  const csv = csvReport(result, 2, { before: '2024', after: '2025' })
   const rows = readDelimited(csv.slice(1), ',', { rows: 3, columns: 20, uncompressedBytes: 4096 })
 
   assert.equal(csv.charCodeAt(0), 0xfeff)
   assert.equal(rows[1]?.[0], "'=1+1")
   assert.equal(rows[1]?.[9], JSON.stringify({ id: '=1+1', name: '"a"' }))
-  const report = JSON.parse(geoReport(result, 2))
+  const report = JSON.parse(geoReport(result, 2, { before: '2024', after: '2025' }))
 
-  assert.equal(rows[1]?.at(-1), '2')
+  assert.deepEqual(rows[1]?.slice(-3), ['2', '2024', '2025'])
+  assert.equal(report.features[0].properties.before_time, '2024')
+  assert.equal(report.features[0].properties.after_time, '2025')
   assert.equal(report.features[0].properties.tolerance_m, 2)
   assert.equal(report.type, 'FeatureCollection')
   assert.deepEqual(report.features[0].geometry.coordinates, [127, 37])
@@ -102,4 +105,47 @@ test('CSV는 수식 식별자를 보호하고 GeoJSON은 삭제된 도형과 변
   assert.deepEqual(report.features[1].properties.before_geometry.coordinates, [126, 38])
   assert.equal(report.features[1].properties.after.name, 'new')
   assert.equal(report.features[2].properties.before, null)
+})
+
+const source = (id: number, label: string, values: string) => ({
+  id, label, size: values.length, data: table(values), field: 'p:id',
+})
+
+test('시계열은 숫자 순서로 정렬한 목록과 수동 순서를 지키고 첫 시점을 추가로 세지 않는다', () => {
+  const files = [
+    source(1, '10월', 'a,127,37,기존'),
+    source(2, '2월', 'a,127,37,기존'),
+    source(3, '7월', 'a,128,38,변경'),
+  ]
+
+  const frames = timeline(files.sort(byTime), '')
+  const [first, middle, last] = frames
+
+  assert.ok(first && middle && last)
+  assert.deepEqual(frames.map(frame => frame.label), ['2월', '7월', '10월'])
+  assert.deepEqual(timelineExtent(frames), [127, 37, 128, 38])
+  const initial = changesAt(undefined, first, 0)[0]!
+
+  assert.equal(initial.kind, 'initial')
+  assert.equal(matches(initial, 'changes'), false)
+  assert.equal(changesAt(middle, last, 0)[0]?.kind, 'moved')
+  assert.equal(changesAt(first, last, 0)[0]?.kind, 'same')
+  assert.equal(timeline(files.reverse(), '')[0]?.label, '10월')
+  assert.throws(() => timeline([files[0]!, files[0]!], ''), /중복/)
+})
+
+test('파일 안의 시점 열을 나눌 때 원본과 원본 순번을 보존하고 시간 자체를 속성 변경으로 세지 않는다', () => {
+  const item = source(1, '기록', 'A,127,37,2026-11\nA,127,37,2026-2\nB,126,37,2026-2\nA,127,37,2026-8')
+  const frames = timeline([item], 'p:name')
+
+  assert.deepEqual(frames.map(frame => frame.label), ['2026-2', '2026-8', '2026-11'])
+  assert.equal(frames[0]?.data.rows[0]?.row, 3)
+  assert.deepEqual(changesAt(frames[0], frames[1]!, 0).map(row => row.kind), ['same', 'removed'])
+  assert.equal(item.data.rows[0]?.fields.get('name'), '2026-11')
+  assert.throws(() => timeline([item], 'p:id'), /식별자와 다른/)
+  assert.throws(() => timeline([source(1, '기록', 'A,126,37,\nA,127,37,2')], 'p:name'), /원본 순번 2/)
+  assert.throws(() => timeline([source(1, '기록', 'A,126,37,1')], 'p:name'), /두 개 이상/)
+  const rows = Array.from({ length: maxPeriods + 1 }, (_, i) => 'A,126,37,' + i)
+
+  assert.throws(() => timeline([source(1, '기록', rows.join('\n'))], 'p:name'), /최대/)
 })

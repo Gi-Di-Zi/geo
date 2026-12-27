@@ -9,6 +9,7 @@ export const changeTypes = {
   edited: { title: '속성', color: '#1D5BD6' },
   review: { title: '확인 필요', color: '#7140A0' },
   same: { title: '동일', color: '#546475' },
+  initial: { title: '첫 시점', color: '#235b99' },
 }
 
 export type ChangeType = keyof typeof changeTypes
@@ -126,7 +127,7 @@ export function changeLabel(change: Change) {
 }
 
 export function matches(change: Change, filter: ChangeType | 'changes') {
-  if (filter === 'changes') return change.kind !== 'same' && change.kind !== 'review'
+  if (filter === 'changes') return change.kind !== 'initial' && change.kind !== 'same' && change.kind !== 'review'
 
   if (filter === 'edited') return change.fields.length > 0
 

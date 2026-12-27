@@ -84,7 +84,7 @@ async function show(id: string) {
       <div class="intro">
         <header class="hero">
           <h1>내 공간 파일을<br>지도에서 확인하세요</h1>
-          <p class="lead">확장자와 도구를 고르고 2D 지도나 3D로 살펴보세요. 두 시점의 파일을 비교해 바뀐 곳을 찾을 수도 있습니다.</p>
+          <p class="lead">변환한 파일을 내려받거나 2D 지도와 3D 화면에서 살펴보세요. 타임라인으로 여러 시점의 변화를 비교할 수도 있습니다.</p>
           <nav class="go" aria-label="데이터 도구">
             <NuxtLink to="/viz/upload" class="btn-go main">공간 파일 시각화</NuxtLink>
             <NuxtLink to="/link" class="btn-go">주소·코드 찾기</NuxtLink>

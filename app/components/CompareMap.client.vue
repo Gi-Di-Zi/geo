@@ -7,7 +7,7 @@ import View from 'ol/View'
 import GeoJSON from 'ol/format/GeoJSON'
 import LineString from 'ol/geom/LineString'
 import { createEmpty, extend, isEmpty } from 'ol/extent'
-import { fromLonLat } from 'ol/proj'
+import { fromLonLat, transformExtent } from 'ol/proj'
 import { defaults as controls } from 'ol/control'
 import TileLayer from 'ol/layer/Tile'
 import VectorLayer from 'ol/layer/Vector'
@@ -16,10 +16,11 @@ import VectorSource from 'ol/source/Vector'
 import { Circle, Fill, Stroke, Style } from 'ol/style'
 import { changeTypes, type Change } from '#shared/compare/changes'
 
-const props = defineProps<{ items: Change[]; active: number | undefined; basemap: boolean }>()
+const props = defineProps<{ items: Change[]; active: number | undefined; basemap: boolean; bounds: number[]; first: boolean }>()
 const emit = defineEmits<{ select: [index: number] }>()
 const target = ref<HTMLDivElement>()
-const split = ref(false)
+const divided = ref(false)
+const split = computed(() => !props.first && divided.value)
 const divider = ref(50)
 const view = new View({ center: fromLonLat([127, 37]), zoom: 7, maxZoom: 20 })
 const format = new GeoJSON({ featureProjection: 'EPSG:3857' })
@@ -68,10 +69,11 @@ const right = layer(latest, false)
 let map: OlMap | undefined
 
 function fit(index?: number) {
-  const extent = createEmpty()
+  const extent = index === undefined ? transformExtent(props.bounds, 'EPSG:4326', 'EPSG:3857') : createEmpty()
 
   for (const source of [previous, latest]) {
-    const bounds = index === undefined ? source.getExtent() : source.getFeatureById(index)?.getGeometry()?.getExtent()
+    if (index === undefined) break
+    const bounds = source.getFeatureById(index)?.getGeometry()?.getExtent()
 
     if (bounds) extend(extent, bounds)
   }
@@ -112,7 +114,6 @@ function renderData() {
   previous.addFeatures(before)
   latest.addFeatures(after)
   moves.addFeatures(lines)
-  fit()
 }
 
 watch(() => props.items, renderData)
@@ -141,6 +142,7 @@ onMounted(() => {
     if (hit) emit('select', hit.index)
   })
   renderData()
+  fit()
 })
 
 onBeforeUnmount(() => map?.dispose())
@@ -150,9 +152,9 @@ onBeforeUnmount(() => map?.dispose())
   <section aria-label="변경 지도" class="map" :class="{ split }" :style="{ '--split': divider + '%' }">
     <div ref="target" class="viewport" tabindex="0" aria-label="지도 확대와 이동" />
     <div class="tools">
-      <div class="seg" role="group" aria-label="지도 비교 방식">
-        <button type="button" :aria-pressed="!split" @click="split = false">겹쳐 보기</button>
-        <button type="button" :aria-pressed="split" @click="split = true">좌우 비교</button>
+      <div v-if="!first" class="seg" role="group" aria-label="지도 비교 방식">
+        <button type="button" :aria-pressed="!split" @click="divided = false">겹쳐 보기</button>
+        <button type="button" :aria-pressed="split" @click="divided = true">좌우 비교</button>
       </div>
       <button type="button" class="btn" @click="fit()">전체 보기</button>
     </div>

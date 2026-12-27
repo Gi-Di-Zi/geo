@@ -58,6 +58,7 @@ const mine = computed(() => !!jobId.value)
 
 // ?embed=1: 다른 화면 안에 넣어 보일 때(MCP App 결과 지도) 위쪽 단계 막대를 숨긴다
 const embed = computed(() => mounted.value && route.query.embed === '1')
+const filesOnly = computed(() => mine.value && !embed.value && route.query.result === 'download' && !job.value?.job.service)
 
 type JobState = { job: Job; report: Report | null; live: string; now: number; deleteAt?: string | null }
 
@@ -167,7 +168,7 @@ const { basemap } = useBasemap()
 
 // OSM은 요청한 사이트를 확인한다. 결과 지도가 열린 동안에도 경로, 작업 번호와 쿼리는 보내지 않는다.
 useHead(() => ({
-  meta: step.value === 'view' && mine.value && mapReady.value && job.value?.job.id === jobId.value
+  meta: step.value === 'view' && mine.value && !filesOnly.value && mapReady.value && job.value?.job.id === jobId.value
     && basemap.value === 'osm' && !('q' in route.query || 'search' in route.query)
     ? [{ name: 'referrer', content: 'strict-origin' }] : [],
 }))
@@ -181,10 +182,10 @@ useHead(() => {
 </script>
 
 <template>
-  <div class="format-page" :class="{ 'map-step': step === 'view' }" :style="{ '--c': cat.color }">
+  <div class="format-page" :class="{ 'map-step': step === 'view' && (!filesOnly || !mapReady) }" :style="{ '--c': cat.color }">
     <!-- 도구(레시피)는 전처리·변환 단계 본문 카드, 시각화 단계 지도 위 도구 메뉴에서 고른다 -->
     <FlowSteps v-if="!embed" :spec="spec.closed ? undefined : spec" :step>
-      <NuxtLink v-if="mine" :to="{ path: '/viz/upload', query: { format: cat.id + '/' + spec.id, viewer: job?.job.intent?.viewer } }" class="btn back">다른 파일 보기</NuxtLink>
+      <NuxtLink v-if="mine" :to="{ path: '/viz/upload', query: { format: cat.id + '/' + spec.id, viewer: job?.job.intent?.viewer, result: filesOnly ? 'download' : undefined } }" class="btn back">다른 파일 보기</NuxtLink>
       <NuxtLink v-else-if="step === 'view'" to="/viz" class="btn back">← 다른 데이터</NuxtLink>
     </FlowSteps>
 
@@ -194,29 +195,34 @@ useHead(() => {
       <p class="pager"><NuxtLink :to="{ path: '/', query: { type: cat.id } }" class="btn">← 확장자 다시 고르기</NuxtLink></p>
     </div>
     <template v-else-if="step === 'view'">
-      <h1 class="sr-only">{{ spec.name }} {{ spec.extensions[0] }} 시각화</h1>
-      <section v-if="!embed && mine && mapReady && job?.job.recipe" class="job-results" aria-label="내 파일 결과 내려받기">
+      <h1 v-if="filesOnly && mapReady" class="wrap download-title">파일 다운로드</h1>
+      <h1 v-else class="sr-only">{{ spec.name }} {{ spec.extensions[0] }} 시각화</h1>
+      <section v-if="!embed && mine && mapReady && job?.job.recipe" class="job-results" :class="{ files: filesOnly }" aria-label="내 파일 결과 내려받기">
         <strong>{{ shown.title }}</strong>
-        <a v-if="basemap === 'osm'" class="small muted" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a>
+        <p v-if="filesOnly" class="filename">{{ job.job.name }}</p>
+        <a v-if="!filesOnly && basemap === 'osm'" class="small muted" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a>
         <span v-if="removal" class="small keep" title="이 서버는 업로드 원본과 결과를 보관하지 않습니다">서버에 보관하지 않음 · {{ removal }}에 지움 — 바로 내려받으세요</span>
         <span v-if="service" class="small" :class="{ gone: !service.live }">{{ service.live ? `임시 서비스 · 만료 ${service.expires} (남은 ${service.hours}시간 ${service.minutes}분)` : `임시 서비스 이용 기간 종료 (${service.state}) — 서비스 URL 이용 불가` }}</span>
-        <details v-if="downloads.length || sites.length" class="save">
+        <details v-if="downloads.length || sites.length" class="save" :open="filesOnly">
           <summary class="btn">결과 내려받기</summary>
           <div class="save-menu">
-            <a v-for="output in downloads" :key="output.id" class="btn" :href="`/api/jobs/${job.job.id}/download/${encodeURIComponent(output.id)}`" download @click="refreshSoon">{{ output.label }} 내려받기</a>
+            <!-- 첨부 파일 여부와 파일명은 서버가 정한다. 만료 오류가 결과 파일로 저장되지 않게 한다. -->
+            <a v-for="output in downloads" :key="output.id" class="btn" :href="`/api/jobs/${job.job.id}/download/${encodeURIComponent(output.id)}`" @click="refreshSoon">{{ output.label }} 내려받기</a>
             <span v-if="sites.length" class="sites" :class="{ first: job.job.intent?.form === 'html' }" title="결과 + 지도 페이지(index.html) + 라이브러리를 한 폴더 zip으로. 정적 호스팅에 올리면 그대로 열림">
               <span class="small">HTML 지도</span>
               <a v-for="v in sites" :key="v.id" class="btn" :href="`/api/jobs/${job.job.id}/site?viewer=${v.id}`" download @click="refreshSoon">{{ v.name }}</a>
             </span>
           </div>
         </details>
+        <p v-else-if="filesOnly" role="status">내려받을 파일이 없습니다.</p>
+        <NuxtLink v-if="filesOnly" :to="{ path: route.path, query: { job: jobId } }">지도에서 보기 →</NuxtLink>
       </section>
       <CompareStage
-        v-if="!mine || (mapReady && service?.live !== false)"
+        v-if="!mine || (mapReady && !filesOnly && service?.live !== false)"
         :spec :recipe="shown" :color="cat.color" :base="mine ? `/api/jobs/${jobId}/files/` : undefined"
         @select="recipeId = $event"
       />
-      <section v-else class="pending">
+      <section v-else-if="!mapReady || !filesOnly" class="pending">
         <p v-if="service && !service.live" class="prose">임시 공간 서비스의 이용 기간(발행 후 48시간)이 끝나 지도를 그릴 수 없음. 내려받은 파일은 영향 없음 — 계속 쓰려면 파일 방식으로 다시 변환.</p>
         <JobProgress v-else-if="job" :spec :job="job.job" :report="job.report" :live="job.live" :now="job.now" />
         <p v-else-if="jobError" class="prose">{{ jobError }}</p>
@@ -271,6 +277,16 @@ useHead(() => {
   width: min(20rem, 100vw - 2 * var(--gutter)); max-height: 45dvh; overflow: auto;
   padding: 12px; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-panel);
 }
+.download-title { font-size: var(--fs-4); max-width: 44rem; padding-block: 32px 20px; }
+.files { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin: 0 auto; max-width: 44rem; padding-block: 24px; border-radius: var(--r-panel); }
+.filename { overflow-wrap: anywhere; }
+.files .save { margin: 0; }
+.files .save summary { padding: 8px 0; border: 0; color: var(--ink); font-weight: 700; }
+.files .save-menu { position: static; width: 100%; max-height: none; padding: 0; border: 0; }
+.files .save-menu .btn { padding: 10px 14px; color: var(--link); overflow-wrap: anywhere; }
+.files .save-menu > a:first-of-type { background: var(--link); color: white; }
+.files .sites { margin-block: 10px; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
+.files .sites span { grid-column: 1 / -1; }
 .job-results .gone { color: #B42318; }
 .job-results .keep { color: #8A5300; }
 .job-results .sites { display: grid; align-items: center; gap: 6px; }

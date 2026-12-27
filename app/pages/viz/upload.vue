@@ -7,7 +7,7 @@ import { temporaryUploadNotice } from '#shared/upload-retention'
 import { MAX_UPLOAD_BYTES, fileUploadRecipes, SERVICE_HOURS } from '#shared/conversion'
 import { forms, priorities, readIntent, recommend, type Delivery } from '#shared/recommend'
 
-useHead(pageHead('/viz/upload', '공간 파일 시각화', '공간 파일의 확장자와 처리 도구, 지도를 선택하세요. 내 파일을 2D 지도나 3D로 확인하고 결과 파일과 HTML 지도를 내려받을 수 있습니다.'))
+useHead(pageHead('/viz/upload', '공간 파일 시각화', '공간 파일의 확장자와 도구를 선택한 뒤 결과 파일을 내려받거나 2D 지도와 3D 화면에서 확인하세요.'))
 
 const router = useRouter()
 const route = useRoute()
@@ -26,6 +26,8 @@ const formatId = ref('')
 const method = ref<string>()
 const preferred = ref<ViewerId>()
 const priority = ref<Priority>('balanced')
+const download = ref(false)
+const action = computed(() => download.value ? '파일 다운로드' : '지도에서 보기')
 const delivery = ref<Delivery>('file')
 const form = ref<Form>('files')
 const serviceOn = ref(false)
@@ -39,13 +41,15 @@ const input = ref<HTMLInputElement>()
 // 예시에서 고른 형식과 MCP에서 전달한 목적을 이어받는다. 실제 파일 후보가 우선이다.
 function applyQuery() {
   const q = route.query
+
+  download.value = q.result === 'download'
   const intent = readIntent({ viewer: String(q.viewer ?? ''), priority: String(q.priority ?? ''), delivery: String(q.delivery ?? ''), form: String(q.form ?? '') })
 
   if (!file.value) formatId.value = supported.find(f => keyOf(f) === q.format) ? String(q.format) : ''
   preferred.value = intent?.viewer
   priority.value = intent?.priority ?? 'balanced'
   form.value = intent?.form ?? 'files'
-  delivery.value = serviceOn.value && intent?.delivery === 'service' ? 'service' : 'file'
+  delivery.value = !download.value && serviceOn.value && intent?.delivery === 'service' ? 'service' : 'file'
 }
 
 onMounted(async () => {
@@ -54,7 +58,7 @@ onMounted(async () => {
 
   serviceOn.value = settings?.service === true
 
-  if (serviceOn.value && route.query.delivery === 'service') delivery.value = 'service'
+  if (!download.value && serviceOn.value && route.query.delivery === 'service') delivery.value = 'service'
 
   if (settings?.ephemeral === true && settings.downloadGraceMinutes > 0 && settings.resultMinutes > 0) {
     retention.value = temporaryUploadNotice(settings.downloadGraceMinutes, settings.resultMinutes)
@@ -90,6 +94,10 @@ const facts = computed(() => ({
   blocked: found.value?.blocked, schema: found.value?.schema,
 }))
 
+watch(download, enabled => {
+  if (enabled) delivery.value = 'file'
+})
+
 watch([format, delivery], () => { method.value = undefined })
 
 // 도구를 먼저 고를 수 있게 모든 후보를 구한 뒤 그 도구가 그릴 수 있는 지도만 허용한다.
@@ -97,14 +105,14 @@ const tools = computed(() => recommend(format.value, { priority: priority.value,
 
 const tool = computed(() => {
   const plan = tools.value
-  const suggested = plan.byViewer.find(v => v.viewer === preferred.value)?.method
+  const suggested = download.value ? undefined : plan.byViewer.find(v => v.viewer === preferred.value)?.method
 
   return plan.candidates.find(c => c.method === (method.value ?? suggested) && c.fit !== 'unsupported') ?? plan.recommended
 })
 
 const canShow = (id: ViewerId) => tool.value?.viewers.some(v => v.viewer === id)
 const viewer = computed(() => viewers.find(v => v.id === preferred.value && canShow(v.id)) ?? viewers.find(v => canShow(v.id)))
-const plan = computed(() => recommend(format.value, { viewer: viewer.value?.id, priority: priority.value, delivery: delivery.value }, facts.value, serviceOn.value))
+const plan = computed(() => download.value ? tools.value : recommend(format.value, { viewer: viewer.value?.id, priority: priority.value, delivery: delivery.value }, facts.value, serviceOn.value))
 const chosen = computed(() => plan.value.candidates.find(c => c.method === tool.value?.method))
 
 // 같은 도구의 예시 결과가 공개된 경우에만 지도에 바로 연결한다.
@@ -125,7 +133,7 @@ const example = computed(() => {
 const srsOk = computed(() => !found.value?.srs || /^EPSG:\d{4,6}$/.test(srs.value.trim()))
 
 const canStart = computed(() => sent.value === null && !!found.value?.picks.includes(format.value) && srsOk.value
-  && !plan.value.blocked && !!viewer.value && !!chosen.value?.primary && chosen.value.fit !== 'unsupported')
+  && !plan.value.blocked && (download.value || !!viewer.value) && !!chosen.value?.primary && chosen.value.fit !== 'unsupported')
 
 function selectViewer(id: ViewerId) {
   method.value = tool.value?.method
@@ -192,16 +200,19 @@ let request: XMLHttpRequest | undefined
 
 onBeforeUnmount(() => request?.abort())
 
-// 실제 전송은 사용자가 지도를 요청할 때 한 번만 한다. 진행률은 브라우저의 전송량을 사용한다.
+// 실제 전송은 결과를 요청할 때 한 번만 한다. 진행률은 브라우저의 전송량을 사용한다.
 function send() {
   const spec = format.value, target = viewer.value, selected = chosen.value
 
-  if (!canStart.value || !file.value || !target || !selected) return
+  const filesOnly = download.value
+
+  if (!canStart.value || !file.value || (!filesOnly && !target) || !selected) return
   const body = new FormData()
 
   body.append('format', keyOf(spec))
   body.append('method', selected.method)
-  body.append('viewer', target.id)
+
+  if (!filesOnly && target) body.append('viewer', target.id)
   body.append('priority', priority.value)
   body.append('delivery', delivery.value)
 
@@ -220,7 +231,12 @@ function send() {
   x.onload = () => {
     const res = response.safeParse(x.response).data
 
-    if (x.status === 200 && res?.id) return router.push({ path: stepPath(spec, 'view'), query: { job: res.id, viewer: target.id } })
+    if (x.status === 200 && res?.id) {
+      const query = filesOnly ? { job: res.id, result: 'download' } : { job: res.id, viewer: target?.id }
+
+      return router.push({ path: stepPath(spec, 'view'), query })
+    }
+
     error.value = res?.statusMessage ?? res?.message ?? `업로드 실패 (${x.status})`
     sent.value = null
   }
@@ -239,12 +255,26 @@ function send() {
     <div class="wrap body">
       <header>
         <h1>공간 파일 시각화</h1>
-        <p class="muted">확장자와 도구, 지도를 고르세요. 파일을 먼저 넣으면 형식을 자동으로 찾습니다.</p>
+        <p class="muted">변환한 파일을 내려받거나 지도에서 확인하세요. 파일을 먼저 넣으면 형식을 자동으로 찾습니다.</p>
       </header>
 
       <fieldset class="workspace" :disabled="sent !== null">
         <legend class="sr-only">공간 파일 시각화 설정</legend>
-        <section class="settings" aria-label="지도 설정">
+        <section class="settings" aria-label="시각화 설정">
+          <div class="field">
+            <h2 id="result-mode">결과 선택</h2>
+            <div class="choices modes" role="radiogroup" aria-labelledby="result-mode">
+              <label>
+                <input v-model="download" type="radio" name="result" :value="false">
+                지도에서 보기
+              </label>
+              <label>
+                <input v-model="download" type="radio" name="result" :value="true">
+                파일 다운로드
+              </label>
+            </div>
+            <p v-if="download" class="small muted">변환이 끝나면 결과 목록에서 필요한 파일을 선택해 내려받습니다.</p>
+          </div>
           <div class="field">
             <label for="format">확장자 선택</label>
             <select id="format" :value="keyOf(format)" @change="selectFormat">
@@ -257,7 +287,7 @@ function send() {
             <p v-if="'note' in format.upload" class="small muted">{{ format.upload.note }}</p>
           </div>
 
-          <div v-if="serviceOn" class="field">
+          <div v-if="serviceOn && !download" class="field">
             <label for="delivery">제공 방식</label>
             <select id="delivery" v-model="delivery">
               <option value="file">결과 파일</option>
@@ -278,7 +308,7 @@ function send() {
             <p v-if="tools.conflict" class="small warning" role="alert">{{ tools.conflict }}</p>
           </div>
 
-          <div v-if="tool" class="field">
+          <div v-if="tool && !download" class="field">
             <h2 id="viewers">지도 선택</h2>
             <div class="choices" role="group" aria-labelledby="viewers">
               <button v-for="v in viewers" :key="v.id" type="button" :aria-pressed="viewer?.id === v.id"
@@ -289,7 +319,7 @@ function send() {
             <p class="small muted">{{ viewer?.summary }}</p>
           </div>
 
-          <div class="background">
+          <div v-if="!download" class="background">
             <label for="basemap">배경지도</label>
             <select id="basemap" v-model="basemap">
               <option v-for="(label, id) in basemapLabels" :key="id" :value="id" :disabled="id !== 'osm' && !hasKey">{{ label }}</option>
@@ -342,7 +372,7 @@ function send() {
           </div>
           <p v-if="error || plan.blocked" role="alert" class="error">{{ error || plan.blocked }}</p>
           <FilePreview
-            v-if="file && file.size <= 1024 ** 2 && found?.picks.includes(format) && !found.srs && viewer
+            v-if="!download && file && file.size <= 1024 ** 2 && found?.picks.includes(format) && !found.srs && viewer
               && (keyOf(format) === 'vector-2d/geojson' || keyOf(format) === 'attribute/csv')"
             :file :viewer :color="category.color" :csv="format.id === 'csv'"
           />
@@ -356,18 +386,19 @@ function send() {
             <span v-if="!srsOk" class="small error">EPSG:번호 형식으로 입력하세요.</span>
           </div>
           <p class="small muted">파일 한 개, 최대 {{ MAX_UPLOAD_BYTES / 1024 ** 2 }}MiB · ZIP 해제 후 200MiB까지<br>SHP는 관련 파일과 함께 ZIP으로 묶어 주세요.</p>
-          <div v-if="chosen?.primary && viewer" class="result" aria-live="polite">
-            <strong>{{ format.extensions[0] }} → {{ chosen.title }} → {{ viewer.name }}</strong>
-            <p class="small">표시 형식 · {{ kindLabels[chosen.primary.kind] }}</p>
+          <div v-if="chosen?.primary && (download || viewer)" class="result" aria-live="polite">
+            <strong>{{ format.extensions[0] }} → {{ chosen.title }} → {{ download ? kindLabels[chosen.primary.kind] : viewer?.name }}</strong>
+            <p v-if="download" class="small">다운로드 · {{ chosen.primary.label }}<span v-for="extra in chosen.extras" :key="extra.id"> · {{ extra.label }}</span></p>
+            <p v-else class="small">표시 형식 · {{ kindLabels[chosen.primary.kind] }}</p>
             <p v-for="w in [...chosen.warnings, ...plan.notes.slice(1)]" :key="w" class="small warning">{{ w }}</p>
           </div>
-          <p class="small muted" role="status">‘지도에서 보기’를 누르면 서버에 파일을 보냅니다. {{ retention }} 결과 링크를 아는 사람도 파일을 열 수 있습니다. 민감한 자료는 올리지 마세요. <NuxtLink to="/privacy#files">파일 보관·삭제 안내</NuxtLink></p>
-          <button class="btn start" type="button" :disabled="!canStart" @click="send">지도에서 보기</button>
+          <p class="small muted" role="status">‘{{ action }}’를 누르면 서버에 파일을 보냅니다. {{ retention }} 결과 링크를 아는 사람도 파일을 열 수 있습니다. 민감한 자료는 올리지 마세요. <NuxtLink to="/privacy#files">파일 보관·삭제 안내</NuxtLink></p>
+          <button class="btn start" type="button" :disabled="!canStart" @click="send">{{ action }}</button>
           <template v-if="sent !== null">
             <progress aria-label="업로드" :value="sent" max="1" />
-            <p role="status">{{ sent < 1 ? '올리는 중 ' + Math.round(sent * 100) + '%' : '지도 준비 중…' }}</p>
+            <p role="status">{{ sent < 1 ? '올리는 중 ' + Math.round(sent * 100) + '%' : download ? '파일 준비 중…' : '지도 준비 중…' }}</p>
           </template>
-          <NuxtLink v-if="example" class="example" :to="example" target="_blank">같은 형식의 공개 예시 보기 ↗</NuxtLink>
+          <NuxtLink v-if="example && !download" class="example" :to="example" target="_blank">같은 형식의 공개 예시 보기 ↗</NuxtLink>
           <NuxtLink v-else class="example" :to="{ path: '/viz', query: { type: category.id } }" target="_blank">{{ category.name }} 시각화 예시 둘러보기 ↗</NuxtLink>
         </section>
       </fieldset>
@@ -390,6 +421,12 @@ select, input[list], .choices button {
   border: 1px solid var(--rule); border-radius: var(--r-control); min-height: 44px; text-overflow: ellipsis;
 }
 .choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.modes label {
+  display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 10px; background: white;
+  border-radius: var(--r-control); border: 1px solid var(--rule); cursor: pointer; font-size: var(--fs-0);
+}
+.modes input { margin: 0; flex: none; accent-color: var(--link); }
+.modes label:has(:checked) { background: #edf4ff; color: #1649a4; border-color: var(--link); }
 .choices button, summary, select { cursor: pointer; }
 .choices button { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; text-align: left; font-weight: 600; }
 .choices small { margin-left: auto; color: var(--ink-2); font-weight: 400; }

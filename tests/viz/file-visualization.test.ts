@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { chromium, expect } from '@playwright/test'
@@ -191,5 +192,88 @@ test('위경도 CSV와 GeoJSON 원본을 서버에 보내지 않고 선택한 �
   await input.setInputFiles(file('projected.csv', 'x,y\n200000,450000'))
   await expect(page.getByLabel('원본 좌표계')).toBeVisible()
   await expect(show).toHaveCount(0)
+  assert.deepEqual(errors, [])
+})
+
+test('파일 다운로드를 선택하면 지도를 열지 않고 결과를 받으며 같은 작업을 지도에서 다시 볼 수 있다', async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 320, height: 850 } })
+  const recipe = fileUploadRecipes(geojson).find(r => r.id === 'gdal')
+
+  assert.ok(recipe)
+  const center = [126.98, 37.56]
+  const points = JSON.stringify({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: center } }] })
+  const id = 'a0000000-0000-4000-8000-000000000003'
+  const bodies: string[] = []
+  const errors: string[] = []
+  let polls = 0, tiles = 0
+
+  page.on('pageerror', e => errors.push(e.message))
+  await page.route('https://**/*', route => {
+    if (route.request().url().includes('tile.openstreetmap.org')) tiles++
+
+    return route.request().url().startsWith(base + '/') ? route.continue() : route.abort()
+  })
+  await page.route('**/api/jobs/capabilities', route => route.fulfill({ json: { service: true, ephemeral: true, downloadGraceMinutes: 10, resultMinutes: 30 } }))
+  await page.route('**/api/jobs', route => {
+    bodies.push(route.request().postDataBuffer()?.toString() ?? '')
+
+    return route.fulfill({ json: { id } })
+  })
+  await page.route('**/api/jobs/' + id, route => route.fulfill({ json: {
+    job: {
+      id, name: 'layer.geojson', method: 'gdal', state: ++polls === 1 ? 'running' : 'done',
+      createdAt: new Date().toISOString(), intent: { primary: 'features', form: 'files' }, recipe: { ...recipe, view: { center, zoom: 12 } },
+    },
+    report: null, live: '', now: Date.now(),
+  } }))
+  await page.route('**/api/jobs/' + id + '/download/features', route => route.fulfill({
+    contentType: 'application/octet-stream',
+    headers: { 'Content-Disposition': `attachment; filename="features.geojson"; filename*=UTF-8''layer.geojson` },
+    body: points,
+  }))
+  await page.route('**/api/jobs/' + id + '/files/**', route => route.fulfill({ contentType: 'application/geo+json', body: points }))
+  await page.goto(base + '/viz/upload?format=vector-2d/geojson&delivery=service', { waitUntil: 'networkidle' })
+  await expect(page.getByRole('radio', { name: '지도에서 보기' })).toBeChecked()
+  await expect(page.getByLabel('제공 방식')).toHaveValue('service')
+  await page.getByRole('radio', { name: '파일 다운로드' }).check()
+  await expect(page.getByLabel('제공 방식')).toHaveCount(0)
+  await expect(page.getByRole('group', { name: '지도 선택' })).toHaveCount(0)
+  await expect(page.getByLabel('배경지도')).toHaveCount(0)
+  const start = page.getByRole('button', { name: '파일 다운로드', exact: true })
+
+  await expect(start).toBeDisabled()
+  await page.getByRole('button', { name: /GDAL/ }).click()
+  await page.getByLabel('파일 선택', { exact: true }).setInputFiles(file('layer.geojson', points))
+  await expect(start).toBeEnabled()
+  assert.equal(bodies.length, 0)
+  await start.click()
+  await expect(page).toHaveURL(base + '/viz/vector-2d/geojson/view?job=' + id + '&result=download')
+  const result = page.getByRole('region', { name: '내 파일 결과 내려받기' })
+  const link = result.getByRole('link', { name: /GeoJSON 내려받기/ })
+
+  await expect(link).toBeVisible({ timeout: 12000 })
+  await expect(link).toHaveAttribute('href', '/api/jobs/' + id + '/download/features')
+  await expect(page.locator('canvas')).toHaveCount(0)
+  assert.equal(tiles, 0)
+  assert.equal(bodies.length, 1)
+  assert.ok(bodies[0]?.includes('name="delivery"\r\n\r\nfile\r\n'))
+  assert.ok(!bodies[0]?.includes('name="viewer"'))
+  const pending = page.waitForEvent('download')
+
+  await link.click()
+  const saved = await pending
+
+  assert.equal(saved.suggestedFilename(), 'layer.geojson')
+  assert.equal(await readFile(await saved.path(), 'utf8'), points)
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+
+  if (process.env.VIZ_SCREENSHOTS_DIR) await page.screenshot({ path: process.env.VIZ_SCREENSHOTS_DIR + '/download.png', fullPage: true })
+  await result.getByRole('link', { name: '지도에서 보기' }).click()
+  await expect(page.locator('summary[title="뷰어 전환"]')).toBeVisible()
+  await expect(page).toHaveURL(base + '/viz/vector-2d/geojson/view?job=' + id)
+  assert.equal(bodies.length, 1)
   assert.deepEqual(errors, [])
 })
