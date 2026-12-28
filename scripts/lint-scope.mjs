@@ -87,6 +87,7 @@ const files = [
   'server/utils/ephemeral.ts',
   'server/api/jobs/capabilities.get.ts',
   'app/pages/index.vue',
+  'app/components/HomeToolArt.vue',
   'shared/seoul-example.ts',
   'app/components/SeoulExample.vue',
   'app/utils/overview.ts',
@@ -167,6 +168,7 @@ const files = [
   'tests/link/reference-updates.test.ts',
   'tests/link/location-resolve.test.ts',
   'tests/link/jobs.test.ts',
+  'tests/link/web.test.ts',
 ]
 
 const options = process.argv.slice(2)

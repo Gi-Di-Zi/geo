@@ -39,7 +39,7 @@ async function openView(page: Page, label: '동네 추천' | '모임 장소' | '
   await expect(topic).toHaveValue(id)
 }
 
-test('홈·시각화 탐색은 데스크톱과 모바일에서 세 도구와 대표 예시·외부 도구 연결을 보여 준다', { timeout: 60_000 }, async t => {
+test('홈은 상단 메뉴 없이 네 카드를 표시하고 하위 화면은 도구와 예시 메뉴를 유지한다', { timeout: 60_000 }, async t => {
   const browser = await launch(); t.after(() => browser.close())
   const page = await browser.newPage()
   const faults: string[] = []
@@ -50,48 +50,9 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 세 도구와 대
 
     for (const path of ['/', '/viz']) {
       assert.equal((await page.goto(base + path))?.status(), 200)
-      await expect(page.locator('h1')).toContainText(path === '/' ? '내 공간 파일을' : '공간 데이터 시각화')
-
-      if (path === '/') {
-        const data = page.getByRole('navigation', { name: '데이터 도구', exact: true })
-
-        const actions = data.getByRole('link')
-
-        await expect(actions).toHaveCount(3)
-
-        for (const [i, [name, path]] of [['공간 파일 시각화', '/viz/upload'], ['주소·코드 변환', '/link'], ['공간 파일 비교', '/compare']].entries()) {
-          const action = actions.nth(i)
-
-          await expect(action).toHaveAccessibleName(name!)
-          await expect(action).toHaveAttribute('href', path!)
-          await expect(action).toBeInViewport({ ratio: 1 })
-        }
-
-        await expect(page.getByRole('button', { name: /펼쳐 보기/ })).toHaveCount(0)
-        await expect(page.getByRole('heading', { name: '처리 구성' })).toHaveCount(0)
-        await expect(page.getByRole('link', { name: '분석 지도 열기' })).toHaveAttribute('href', '/map')
-      }
-
+      await expect(page.locator('h1')).toHaveText(path === '/' ? '공간 데이터 도구' : '공간 데이터 시각화')
+      await expect(page.locator('a[href="/workbench"], a[href="/geo-workbench.html"], a[href="/map?tab=analysis"]')).toHaveCount(0)
       const nav = page.getByRole('navigation', { name: '프로젝트', exact: true })
-      const tools = nav.getByRole('list', { name: '데이터 도구' })
-
-      await expect(tools.getByRole('link')).toHaveText(['공간 파일 시각화', '주소·코드 변환', '공간 파일 비교'])
-      await expect(page.locator('a[href="/workbench"], a[href="/geo-workbench.html"]')).toHaveCount(0)
-
-      for (const [label, path] of [['공간 파일 시각화', '/viz/upload'], ['주소·코드 변환', '/link'], ['공간 파일 비교', '/compare']] as const) {
-        const link = tools.getByRole('link', { name: label, exact: true })
-
-        await expect(link).toBeInViewport()
-        await expect(link).toHaveAttribute('href', path)
-        await expect(link).not.toContainText('개발 중')
-      }
-
-      assert.equal(await tools.locator('li').evaluateAll(items => new Set(items.map(item => item.getBoundingClientRect().top)).size), 1)
-      await expect(nav.getByRole('link', { name: /분석 지도/ })).toHaveCount(0)
-      await expect(page.locator('a[href="/map?tab=analysis"]')).toHaveCount(0)
-      await expect(nav).not.toContainText(/지도 실험실|공간 분석/)
-      await expect(nav.getByText('배우기')).toHaveCount(0)
-
       const section = page.getByRole('region', { name: path === '/' ? '대표 예시' : '대표 예시로 시작하기', exact: true })
 
       for (const example of examples) {
@@ -100,6 +61,57 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 세 도구와 대
         await expect(link.locator('img')).toBeVisible()
         await expect.poll(() => link.locator('img').evaluate(img => img instanceof HTMLImageElement ? img.naturalWidth : 0)).toBeGreaterThan(0)
       }
+
+      const tools = [['공간 파일 시각화', '/viz/upload'], ['주소-코드 찾기', '/link'], ['공간 파일 비교', '/compare']] as const
+
+      if (path === '/') {
+        const data = page.getByRole('navigation', { name: '데이터 도구', exact: true })
+        const cards = data.getByRole('link')
+        const expected = [...tools, ['데이터 활용 예시', '/#examples'] as const]
+
+        await expect(nav).toHaveCount(0)
+        await expect(page.locator('.flow-bar, .menu-trigger, .projects')).toHaveCount(0)
+        await expect(data.getByRole('button')).toHaveCount(0)
+        await expect(cards).toHaveCount(4)
+        await expect(data.locator('svg.art')).toHaveCount(4)
+
+        for (const [i, [name, href]] of expected.entries()) {
+          const card = cards.nth(i)
+
+          await expect(card).toHaveAccessibleName(name)
+          await expect(card.locator('strong')).toHaveText(name)
+          await expect(card).toHaveAttribute('href', href)
+          await expect(card).toBeInViewport({ ratio: 1 })
+        }
+
+        const rows = await cards.evaluateAll(items => new Set(items.map(item => item.getBoundingClientRect().top)).size)
+
+        assert.equal(rows, width > 960 ? 1 : 2)
+        await expect(page.getByRole('button', { name: /펼쳐 보기/ })).toHaveCount(0)
+        await expect(page.getByRole('heading', { name: '처리 구성' })).toHaveCount(0)
+        await expect(page.getByRole('link', { name: '분석 지도 열기' })).toHaveAttribute('href', '/map')
+        await expect(page.locator('a[href="/qgis"]')).toHaveText('QGIS 플러그인')
+        await expect(page.locator('a[href="/ai"]')).toHaveText('AI 대화에서 쓰기 (MCP)')
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, width + 'px 홈 카드')
+        continue
+      }
+
+      const links = nav.getByRole('list', { name: '데이터 도구' })
+
+      await expect(links.getByRole('link')).toHaveText(tools.map(([name]) => name))
+
+      for (const [label, target] of tools) {
+        const link = links.getByRole('link', { name: label, exact: true })
+
+        await expect(link).toBeInViewport()
+        await expect(link).toHaveAttribute('href', target)
+        await expect(link).not.toContainText('개발 중')
+      }
+
+      assert.equal(await links.locator('li').evaluateAll(items => new Set(items.map(item => item.getBoundingClientRect().top)).size), 1)
+      await expect(nav.getByRole('link', { name: /분석 지도/ })).toHaveCount(0)
+      await expect(nav).not.toContainText(/지도 실험실|공간 분석/)
+      await expect(nav.getByText('배우기')).toHaveCount(0)
 
       const menu = nav.getByRole('button', { name: '데이터 활용 예시' })
 
@@ -114,7 +126,7 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 세 도구와 대
     }
   }
 
-  // 세 도구는 접히지 않으며 자료를 탐색해도 대표 예시가 계속 보인다.
+  // 카드의 표시 순서로 이동하고 네 번째 카드에서 예시를 바로 연다.
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 900 })
     await page.goto(base, { waitUntil: 'networkidle' })
@@ -123,9 +135,15 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 세 도구와 대
 
     await data.getByRole('link').first().focus()
     await page.keyboard.press('Tab')
-    await expect(data.getByRole('link', { name: '주소·코드 변환' })).toBeFocused()
+    await expect(data.getByRole('link', { name: '주소-코드 찾기' })).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(data.getByRole('link', { name: '공간 파일 비교' })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(data.getByRole('link', { name: '데이터 활용 예시' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(base + '/#examples')
+    await expect(page.getByRole('heading', { name: '데이터 활용 예시', exact: true })).toBeInViewport()
+    await expect(sample).toBeInViewport()
     await expect(sample.getByLabel('자치구 선택').locator('option')).toHaveCount(25)
     await sample.getByLabel('자치구 선택').selectOption({ label: '강남구' })
     await expect(sample.locator('output')).toHaveText('6,883,602건')
@@ -137,6 +155,10 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 세 도구와 대
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, width + 'px 홈 지도')
   }
 
+  await page.getByRole('navigation', { name: '시작', exact: true }).getByRole('link', { name: '처리 단계 보기' }).click()
+  await expect(page).toHaveURL(base + '/viz#examples')
+  await expect(page.getByRole('heading', { name: '대표 예시로 시작하기' })).toBeInViewport()
+
   // 외부 도구 연결: 버튼 하나 → QGIS(베타)·AI(MCP) 두 갈래, Esc로 닫힘
   await page.getByRole('button', { name: '외부 도구 연결' }).click()
   const qgis = page.getByRole('link', { name: /QGIS 연결/ })
@@ -145,9 +167,6 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 세 도구와 대
   await expect(page.getByRole('link', { name: /AI 연결 \(MCP\)/ })).toHaveAttribute('href', '/ai')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('link', { name: /QGIS 연결/ })).toBeHidden()
-  await page.getByRole('navigation', { name: '시작', exact: true }).getByRole('link', { name: '처리 단계 보기' }).click()
-  await expect(page).toHaveURL(base + '/viz#examples')
-  await expect(page.getByRole('heading', { name: '대표 예시로 시작하기' })).toBeInViewport()
   assert.deepEqual(faults, [])
 })
 
@@ -1161,8 +1180,9 @@ test('데이터 활용 예시의 분석 주제 하나로 서울 통계와 추천
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   const field = (name: string) => page.getByRole('textbox', { name, exact: true })
 
-  await button('데이터 활용 예시').click()
-  await nav.getByRole('link', { name: /분석 지도/ }).click()
+  await page.getByRole('link', { name: '데이터 활용 예시', exact: true }).click()
+  await expect(page).toHaveURL(base + '/#examples')
+  await page.getByRole('link', { name: '분석 지도 열기' }).click()
   await expect(page).toHaveURL(base + '/map')
   await expect(page.getByRole('heading', { level: 1, name: '분석 지도' })).toBeAttached()
   const topic = page.getByRole('combobox', { name: '분석 주제', exact: true })
@@ -1442,7 +1462,7 @@ test('홈 지도 자료를 못 읽어도 도구는 열리고 다시 시도할 �
 
   await page.route('**/seoul-areas-dining-*.json', route => ++attempts === 1 ? route.abort() : route.continue())
   await page.goto(base, { waitUntil: 'networkidle' })
-  await expect(page.getByRole('navigation', { name: '데이터 도구', exact: true }).getByRole('link')).toHaveCount(3)
+  await expect(page.getByRole('navigation', { name: '데이터 도구', exact: true }).getByRole('link')).toHaveCount(4)
   await page.getByRole('button', { name: '다시 시도', exact: true }).click()
   await expect(page.getByLabel('자치구 선택').locator('option')).toHaveCount(25)
   assert.equal(attempts, 2)

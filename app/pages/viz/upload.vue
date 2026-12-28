@@ -422,7 +422,7 @@ function send() {
           </div>
           <SheetImport v-if="table" :source="table" @ready="prepare" />
           <p v-if="error || plan.blocked" role="alert" class="error">{{ error || plan.blocked }}</p>
-          <NuxtLink v-if="!table && file && error.includes('좌표 열')" class="small" to="/link">주소만 있다면 주소·코드 변환에서 한 건씩 검색하세요 →</NuxtLink>
+          <NuxtLink v-if="!table && file && error.includes('좌표 열')" class="small" to="/link">주소만 있다면 {{ linkProject.name }}에서 한 건씩 검색하세요 →</NuxtLink>
           <FileQuality v-if="file && checked" :check="checked" :name="file.name" />
           <p v-if="qualityNote" class="small warning">{{ qualityNote }}</p>
           <p v-if="checked && !checked.rows.length" class="error" role="alert">표시할 항목이 없습니다. 좌표와 파일 형식을 확인하세요.</p>

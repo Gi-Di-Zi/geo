@@ -50,8 +50,8 @@ onBeforeUnmount(() => {
   <div>
     <FlowSteps />
     <div class="wrap reference-page">
-      <NuxtLink to="/link" class="back">← 주소·코드 변환</NuxtLink>
-      <header><p class="eyebrow">공식 자료와 업데이트</p><h1>기준자료</h1><p class="lead">주소·코드 변환이 쓰는 기준자료와 업데이트 상태입니다.</p></header>
+      <NuxtLink to="/link" class="back">← {{ linkProject.name }}</NuxtLink>
+      <header><p class="eyebrow">공식 자료와 업데이트</p><h1>기준자료</h1><p class="lead">주소와 코드를 찾는 데 쓰는 기준자료와 업데이트 상태입니다.</p></header>
       <section class="update-panel" aria-labelledby="update-heading" :aria-busy="data?.state === 'checking'">
         <div class="update-top"><h2 id="update-heading">자동 업데이트</h2><span class="badge">매일 자동 확인</span></div>
         <dl v-if="data" class="times">

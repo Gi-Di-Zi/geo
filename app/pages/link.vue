@@ -4,7 +4,7 @@ import { linkConversionKeys } from '#shared/link/types'
 import type { LinkBatch, LinkOptions, LinkResult, LinkConversionKey } from '#shared/link/types'
 import { formatLocation, parseLocation, transformLocation } from '#shared/link/location'
 
-useHead(pageHead('/link', '주소·코드 변환', 'PNU, 지번, 도로명주소, 좌표로 주소와 행정구역 코드를 찾고 필지 경계를 내려받을 수 있습니다.'))
+useHead(pageHead('/link', '주소-코드 찾기', 'PNU, 지번, 도로명주소, 좌표로 주소와 행정구역 코드를 찾고 필지 경계를 내려받을 수 있습니다.'))
 
 useHead({ meta: [{ name: 'referrer', content: 'no-referrer' }] })
 
@@ -272,8 +272,7 @@ onBeforeUnmount(() => { live = false; generation++; clearTimeout(linkedTimer) })
     <FlowSteps />
     <div class="wrap link-page">
       <header>
-        <p class="eyebrow">국내 주소·코드 변환</p>
-        <h1>주소·코드 변환</h1>
+        <h1>{{ linkProject.name }}</h1>
         <p class="lead">주소를 검색하거나 코드를 입력해 확인 가능한 주소와 행정구역 정보를 살펴보세요.</p>
         <p class="input-hint">주소나 좌표 열이 있는 엑셀·CSV는 <NuxtLink to="/viz/upload?format=attribute/csv">공간 파일 시각화</NuxtLink>에서 지도에 표시할 수 있습니다. 속성 표 전체는 <NuxtLink to="/qgis">QGIS 플러그인</NuxtLink>(베타)으로 열 단위로 바꿉니다.</p>
       </header>
@@ -342,7 +341,7 @@ onBeforeUnmount(() => { live = false; generation++; clearTimeout(linkedTimer) })
 .availability { margin-top: 16px; padding: 12px 16px; border-radius: var(--r-control); background: #edf4ff; font-size: var(--fs-0); }
 .availability p { margin-top: 4px; color: #774207; }
 
-.link-page { max-width: 960px; padding-top: 44px; padding-bottom: 64px; }.eyebrow { color: var(--ink-2); font-size: var(--fs-0); font-weight: 600; }h1 { margin-top: 6px; font-size: var(--fs-5); }.lead { margin-top: 10px; color: var(--ink-2); }
+.link-page { max-width: 960px; padding-top: 44px; padding-bottom: 64px; }h1 { font-size: var(--fs-5); }.lead { margin-top: 10px; color: var(--ink-2); }
 .converter { margin-top: 28px; padding: 26px; border: 1px solid var(--rule); border-radius: var(--r-panel); background: var(--surface); }
 textarea, select, .xy-fields input { width: 100%; padding: 10px 12px; border: 1px solid var(--rule); border-radius: var(--r-control); color: var(--ink); background: var(--surface); font: inherit; }.xy-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }.xy-fields label { display: grid; gap: 6px; }textarea { display: block; line-height: 1.7; resize: vertical; field-sizing: content; min-height: 46px; max-height: 14em; }.input-hint { margin-top: 7px; color: var(--ink-2); font-size: var(--fs-0); }.result small.input-hint { display: block; }
 .search-row { display: flex; gap: 10px; align-items: flex-start; }.search-row textarea { flex: 1; min-width: 0; }.search-row .primary { flex: none; }.tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }.detected { display: block; margin-top: 4px; color: var(--ink-2); font-family: var(--font); font-size: .75rem; }.primary { min-height: 44px; padding-inline: 24px; background: var(--ink); color: white; font-weight: 600; }.btn:disabled { opacity: .5; cursor: default; }
