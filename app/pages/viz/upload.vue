@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { object, optional, string } from 'zod/mini'
 import { decodeSpatial, fileLimit, inspectSpatial, type SpatialCheck } from '#shared/spatial-quality'
+import { tableGeoJSON } from '#shared/table-location'
 import { sniff, type Sniff } from '#shared/sniff'
 import { kindLabels, viewers } from '#shared/viewers'
 import type { Form, FormatSpec, Priority, StatusEntry, ViewerId } from '#shared/types'
@@ -20,6 +21,17 @@ const groups = categories.map(category => ({
   category,
   items: supported.filter(f => f.category === category.id),
 }))
+
+const source = shallowRef<File>()
+const excel = computed(() => /\.xlsx$/i.test(source.value?.name ?? ''))
+
+const table = computed(() => {
+  const original = source.value
+
+  if (!original?.size || original.size > (excel.value ? fileLimit : MAX_UPLOAD_BYTES)) return
+
+  if (excel.value || (/\.csv$/i.test(original.name) && original.size <= fileLimit)) return original
+})
 
 const file = shallowRef<File>()
 const found = shallowRef<Sniff>()
@@ -84,7 +96,7 @@ function applyQuery() {
   download.value = q.result === 'download'
   const intent = readIntent({ viewer: String(q.viewer ?? ''), priority: String(q.priority ?? ''), delivery: String(q.delivery ?? ''), form: String(q.form ?? '') })
 
-  if (!file.value) formatId.value = supported.find(f => keyOf(f) === q.format) ? String(q.format) : ''
+  if (!source.value) formatId.value = supported.find(f => keyOf(f) === q.format) ? String(q.format) : ''
   preferred.value = intent?.viewer
   priority.value = intent?.priority ?? 'balanced'
   form.value = intent?.form ?? 'files'
@@ -124,7 +136,8 @@ const SRS_LIST = [
 ]
 
 // 같은 확장자도 유형마다 처리 방법이 다르므로 카탈로그의 유형과 형식을 함께 선택한다.
-const format = computed(() => supported.find(f => keyOf(f) === formatId.value) ?? found.value?.picks[0] ?? formatOf('vector-2d', 'geojson')!)
+const formatKey = computed(() => formatId.value === 'xlsx' ? 'attribute/csv' : formatId.value)
+const format = computed(() => supported.find(f => keyOf(f) === formatKey.value) ?? found.value?.picks[0] ?? formatOf('vector-2d', 'geojson')!)
 const category = computed(() => categoryOf(format.value.category)!)
 const accept = computed(() => 'accept' in format.value.upload ? format.value.upload.accept.join(', ') : '')
 
@@ -195,6 +208,7 @@ function selectFormat(event: Event) {
 }
 
 function clearFile() {
+  source.value = undefined
   file.value = undefined
   found.value = undefined
   resetCheck()
@@ -219,17 +233,46 @@ async function take(files?: FileList | null) {
     return
   }
 
-  file.value = next
-  found.value = undefined
-  resetCheck()
-  error.value = ''
-  srs.value = ''
+  clearFile()
+  source.value = next
+
+  if (excel.value) formatId.value = 'xlsx'
+
+  if (excel.value && next.size > fileLimit) {
+    error.value = '엑셀은 최대 2MiB까지 선택할 수 있습니다.'
+
+    return
+  }
 
   if (!next.size || next.size > MAX_UPLOAD_BYTES) {
     error.value = next.size ? `파일이 너무 큽니다. 최대 ${bytes(MAX_UPLOAD_BYTES)}까지 올릴 수 있습니다.` : '빈 파일입니다. 다른 파일을 선택하세요.'
 
     return
   }
+
+  if (/\.(xls|xlsm)$/i.test(next.name)) {
+    error.value = '엑셀에서 .xlsx 형식으로 다시 저장한 뒤 선택하세요.'
+
+    return
+  }
+
+  if (table.value) {
+    if (!excel.value) formatId.value = 'attribute/csv'
+
+    return
+  }
+
+  await prepare(next)
+}
+
+async function prepare(next?: File) {
+  file.value = next
+  found.value = undefined
+  resetCheck()
+  error.value = ''
+  srs.value = ''
+
+  if (!next) return
 
   try {
     const result = await sniff(next, next.name, formats)
@@ -238,7 +281,7 @@ async function take(files?: FileList | null) {
     await checkFile(next, result)
 
     if (file.value !== next) return
-    const selected = result.picks.find(f => keyOf(f) === formatId.value)
+    const selected = result.picks.find(f => keyOf(f) === formatKey.value)
 
     if (!selected && result.picks.length) formatId.value = ''
     found.value = result
@@ -248,6 +291,16 @@ async function take(files?: FileList | null) {
   } catch {
     if (file.value === next) error.value = '파일을 읽지 못했습니다. 파일을 확인하고 다시 선택하세요.'
   }
+}
+
+function savePoints() {
+  if (!file.value || !checked.value?.rows.length) return
+  const link = document.createElement('a')
+
+  link.href = URL.createObjectURL(tableGeoJSON(checked.value.rows))
+  link.download = file.value.name.replace(/\.csv$/i, '') + '.geojson'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
 
 const response = object({ id: optional(string()), statusMessage: optional(string()), message: optional(string()) })
@@ -320,28 +373,35 @@ function send() {
           <label class="drop" :class="{ over }" @dragenter.prevent="over = true" @dragover.prevent="over = true" @dragleave.self="over = false" @drop.prevent="take($event.dataTransfer?.files)">
             <input ref="input" type="file" class="sr-only" aria-label="파일 선택" @change="take(input?.files)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /></svg>
-            <strong>{{ file?.name ?? '파일을 끌어 놓거나 선택하세요' }}</strong>
-            <span class="small muted">{{ file ? bytes(file.size) : category.name + ' · ' + accept }}</span>
-            <span class="btn">{{ file ? '다른 파일 선택' : '파일 선택' }}</span>
+            <strong>{{ source?.name ?? '파일을 끌어 놓거나 선택하세요' }}</strong>
+            <span v-if="source" class="small muted">{{ bytes(source.size) }}</span>
+            <span v-else class="small muted">{{ formatId === 'xlsx' ? 'Excel (.xlsx)' : formatId ? accept : '엑셀(.xlsx) · CSV · GeoJSON · SHP 등' }}</span>
+            <span class="btn">{{ source ? '다른 파일 선택' : '파일 선택' }}</span>
           </label>
-          <div v-if="file" class="inspection" aria-live="polite">
+          <div v-if="source" class="inspection" aria-live="polite">
             <button type="button" class="btn clear" @click="clearFile">파일 빼기</button>
             <template v-if="found?.picks.length">
-              <strong>{{ category.name }} · {{ format.name }}</strong>
+              <strong v-if="excel">엑셀 · 선택한 시트를 CSV로 처리</strong>
+              <strong v-else>{{ category.name }} · {{ format.name }}</strong>
               <p v-if="found.picks.length > 1" class="small">가능한 형식이 {{ found.picks.length }}개입니다. 확장자 선택에서 확인하세요.</p>
               <p class="small muted">{{ found.facts.join(' · ') }}</p>
               <p v-for="warning in found.warns" :key="warning" class="small warning">{{ warning }}</p>
             </template>
-            <span v-else-if="!error">파일을 확인하고 있습니다.</span>
+            <span v-else-if="!error && file">파일을 확인하고 있습니다.</span>
           </div>
+          <SheetImport v-if="table" :source="table" @ready="prepare" />
           <p v-if="error || plan.blocked" role="alert" class="error">{{ error || plan.blocked }}</p>
-          <NuxtLink v-if="file && error.includes('좌표 열')" class="small" to="/link">주소만 있다면 주소·코드 변환에서 한 건씩 검색하세요 →</NuxtLink>
+          <NuxtLink v-if="!table && file && error.includes('좌표 열')" class="small" to="/link">주소만 있다면 주소·코드 변환에서 한 건씩 검색하세요 →</NuxtLink>
           <FileQuality v-if="file && checked" :check="checked" :name="file.name" />
           <p v-if="qualityNote" class="small warning">{{ qualityNote }}</p>
           <p v-if="checked && !checked.rows.length" class="error" role="alert">표시할 항목이 없습니다. 좌표와 파일 형식을 확인하세요.</p>
           <label v-if="filtered" class="small approval">
             <input v-model="approved" type="checkbox"> 오류 항목을 제외하고 정상 {{ checked?.rows.length }}건만 서버에 전송
           </label>
+          <template v-if="table && checked?.rows.length">
+            <button type="button" class="btn local" @click="savePoints">정상 {{ checked.rows.length }}건 GeoJSON 저장</button>
+            <p class="small muted">서버에 보내지 않고 좌표와 나머지 열을 저장합니다. <NuxtLink to="/compare" target="_blank">공간 파일 비교</NuxtLink>에서 다시 열 수 있습니다.</p>
+          </template>
           <FilePreview
             v-if="!download && file && checked?.rows.length && found?.picks.includes(format) && !found.srs && viewer
               && (keyOf(format) === 'vector-2d/geojson' || keyOf(format) === 'attribute/csv')"
@@ -356,7 +416,9 @@ function send() {
             </datalist>
             <span v-if="!srsOk" class="small error">EPSG:번호 형식으로 입력하세요.</span>
           </div>
-          <p class="small muted">파일 한 개, 최대 {{ MAX_UPLOAD_BYTES / 1024 ** 2 }}MiB · ZIP 해제 후 200MiB까지<br>SHP는 관련 파일과 함께 ZIP으로 묶어 주세요.</p>
+          <p v-if="formatId === 'xlsx'" class="small muted">엑셀 원본과 선택한 시트의 CSV는 각각 최대 2MiB입니다. 시트당 데이터 1만 행, 256열까지 읽습니다.</p>
+          <p v-else-if="table" class="small muted">좌표 열 지정과 주소 조회는 2MiB, 1만 행까지 지원합니다.</p>
+          <p v-else class="small muted">파일 한 개, 최대 {{ MAX_UPLOAD_BYTES / 1024 ** 2 }}MiB · ZIP 해제 후 200MiB까지<br>SHP는 관련 파일과 함께 ZIP으로 묶어 주세요.</p>
         </section>
 
         <section class="settings" aria-label="시각화 설정">
@@ -376,14 +438,17 @@ function send() {
           </div>
           <div class="field">
             <label for="format">확장자 선택</label>
-            <select id="format" :value="keyOf(format)" @change="selectFormat">
+            <select id="format" :value="formatId === 'xlsx' ? 'xlsx' : keyOf(format)" @change="selectFormat">
+              <option value="xlsx" :disabled="!!source && !excel">.xlsx · 엑셀 (시트 선택)</option>
               <optgroup v-for="group in groups" :key="group.category.id" :label="group.category.name">
-                <option v-for="f in group.items" :key="keyOf(f)" :value="keyOf(f)" :disabled="!!found?.picks.length && !found.picks.includes(f)">
+                <option v-for="f in group.items" :key="keyOf(f)" :value="keyOf(f)" :disabled="table ? excel || keyOf(f) !== 'attribute/csv' : !!found?.picks.length && !found.picks.includes(f)">
                   {{ f.extensions[0] }} · {{ f.name }} ({{ group.category.name }})
                 </option>
               </optgroup>
             </select>
-            <p v-if="'note' in format.upload" class="small muted">{{ format.upload.note }}</p>
+            <p v-if="formatId === 'xlsx'" class="small muted">첫 행에 열 이름을 적은 엑셀 파일을 선택하세요. 선택한 시트를 CSV로 바꿔 처리합니다.</p>
+            <p v-else-if="format.id === 'csv'" class="small muted">UTF-8 또는 CP949로 저장하세요. 주소만 있으면 ‘주소로 위치 찾기’를 사용하세요. 평면 좌표는 원본 좌표계를 선택하세요.</p>
+            <p v-else-if="'note' in format.upload" class="small muted">{{ format.upload.note }}</p>
           </div>
 
           <div v-if="serviceOn && !download" class="field">
@@ -457,6 +522,7 @@ function send() {
             <p v-else class="small">표시 형식 · {{ kindLabels[chosen.primary.kind] }}</p>
             <p v-for="w in [...chosen.warnings, ...plan.notes.slice(1)]" :key="w" class="small warning">{{ w }}</p>
           </div>
+          <p v-if="table && file && table !== file" class="small warning">선택한 표의 좌표와 주소 등 나머지 열이 함께 CSV로 전송됩니다. 원본 파일은 보내지 않습니다.</p>
           <p class="small muted" role="status">‘{{ action }}’를 누르면 서버에 파일을 보냅니다. {{ retention }} 결과 링크를 아는 사람도 파일을 열 수 있습니다. 민감한 자료는 올리지 마세요. <NuxtLink to="/privacy#files">파일 보관·삭제 안내</NuxtLink></p>
           <button class="btn start" type="button" :disabled="!canStart" @click="send">{{ action }}</button>
           <template v-if="sent !== null">
@@ -519,6 +585,7 @@ details { border-top: 1px solid var(--rule); padding-top: 16px; }
 .over * { pointer-events: none; }
 .drop svg { width: 32px; height: 32px; fill: none; stroke: var(--link); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .drop .btn { margin-top: 6px; }
+.local { justify-content: center; min-height: 44px; }
 .clear { float: right; margin: 0 0 4px 8px; }
 
 .warning { color: #8A5300; }

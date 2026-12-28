@@ -1,3 +1,7 @@
+import { candidates } from '../shared/compare/sheets.ts'
+import { readWorkbook } from '../shared/sheets.ts'
+import { coordinateFile, groupAddresses, tableGeoJSON } from '../shared/table-location.ts'
+import ExcelJS from 'exceljs-community'
 import type { JSONType } from 'zod/mini'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -214,4 +218,63 @@ test('시점 열로 나눌 때 오류 행의 소속과 시점 누락을 확인�
   assert.deepEqual(frames.map(frame => frame.data.issues.length), [0, 1, 0])
   assert.equal(changesAt(frames[0], frames[1]!, 0)[0]?.kind, 'review')
   assert.throws(() => timeline([source(1, '자료', 'A,127,37,1\nA,127,,2\nA,127,37,3')], 'p:name'), /정상 좌표/)
+})
+
+test('엑셀에서 숨긴 시트·행·열과 수식을 빼고 날짜와 자릿수를 유지한다', async () => {
+  const book = new ExcelJS.Workbook()
+  const sheet = book.addWorksheet('2025')
+
+  sheet.addRows([
+    ['id', 'lon', 'lat', '날짜', '숨김', '합계'],
+    [1, 127, 37, new Date('2025-05-06'), '비공개', { formula: '1+1', result: 2 }],
+    [2, 128, 36, undefined, '비공개', '숨김'],
+    ['003', 128, null],
+  ])
+  sheet.getCell('A2').numFmt = '000'
+  sheet.getRow(3).hidden = true
+  sheet.getColumn(5).hidden = true
+  book.addWorksheet('비공개', { state: 'veryHidden' }).addRow(['비공개'])
+  book.addWorksheet('안내').addRows([['내용'], ['설명']])
+  const file = new File([await book.xlsx.writeBuffer()], '시설.xlsx')
+  const result = await readWorkbook(file)
+
+  assert.deepEqual(result.map(item => item.name), ['2025', '안내'])
+  assert.deepEqual(result[0]?.rows[1], ['001', '127', '37', '2025-05-06', ''])
+  assert.ok(!JSON.stringify(result).includes('비공개'))
+  const [valid, note] = await candidates([file])
+
+  assert.equal(valid?.label, '2025')
+  assert.match(note?.reason ?? '', /경도/)
+  assert.ok(valid?.data)
+  const data = await readDataset(valid.data, valid.name)
+
+  assert.equal(data.rows[0]?.fields.get('id'), '001')
+  assert.equal(data.issues[0]?.row, 4)
+  await assert.rejects(readWorkbook(new File(['x'], '잘못된.xlsx')), /엑셀/)
+  await assert.rejects(readWorkbook(new File([new Uint8Array(fileLimit + 1)], '큰.xlsx')), /2MiB/)
+})
+
+test('수동 좌표 열과 주소 열의 원본 속성, 미확인 행과 중복 검색어를 구분한다', async () => {
+  const rows = [['id', '가로', '세로', '주소'], ['001', '127', '37', '중앙로 12, 4층'], ['002', '128', '38', '중앙로 12 (상가)'], ['003', '129', '39', '']]
+
+  assert.throws(() => coordinateFile('a.xlsx', rows, 1, 1), /다르게/)
+  assert.throws(() => coordinateFile('a.xlsx', [['id', 'id'], ['1', '2']], 0, 1), /중복/)
+  const manual = await readDataset(coordinateFile('a.xlsx', rows, 1, 2))
+
+  assert.equal(manual.rows[0]?.fields.get('주소'), '중앙로 12, 4층')
+  assert.deepEqual(manual.rows[2]?.geometry.coordinates, [129, 39])
+  const groups = groupAddresses(rows, 3)
+
+  assert.equal(groups.length, 1)
+  assert.deepEqual(groups[0]?.rows, [1, 2])
+  assert.equal(groups[0]?.query?.text, '중앙로 12')
+  const matched = await readDataset(coordinateFile('a.xlsx', rows, -1, -1, new Map([[1, ['126', '36']], [2, ['126', '36']]])))
+
+  assert.deepEqual(matched.rows[0]?.geometry.coordinates, [126, 36])
+  assert.deepEqual(matched.issues.map(item => item.row), [4])
+  const saved = parseDataset('다시.geojson', await tableGeoJSON(matched.rows).text())
+
+  assert.equal(saved.rows[1]?.fields.get('id'), '002')
+  assert.equal(saved.rows.length, 2)
+  assert.throws(() => groupAddresses([['주소'], ...Array.from({ length: 21 }, (_, i) => ['중앙로 ' + i])], 0), /20개/)
 })

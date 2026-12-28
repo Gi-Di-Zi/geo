@@ -275,7 +275,7 @@ onBeforeUnmount(() => { live = false; generation++; clearTimeout(linkedTimer) })
         <p class="eyebrow">국내 주소·코드 변환</p>
         <h1>주소·코드 변환</h1>
         <p class="lead">주소를 검색하거나 코드를 입력해 확인 가능한 주소와 행정구역 정보를 살펴보세요.</p>
-        <p class="input-hint">좌표 열이 있는 CSV는 <NuxtLink to="/viz/upload?format=attribute/csv">공간 파일 시각화</NuxtLink>에서 지도에 표시할 수 있습니다. 속성 표 전체는 <NuxtLink to="/qgis">QGIS 플러그인</NuxtLink>(베타)으로 열 단위로 바꿉니다.</p>
+        <p class="input-hint">주소나 좌표 열이 있는 엑셀·CSV는 <NuxtLink to="/viz/upload?format=attribute/csv">공간 파일 시각화</NuxtLink>에서 지도에 표시할 수 있습니다. 속성 표 전체는 <NuxtLink to="/qgis">QGIS 플러그인</NuxtLink>(베타)으로 열 단위로 바꿉니다.</p>
       </header>
       <aside v-if="limited.length" class="availability" aria-label="조회 가능 범위">
         <strong>카카오 주소 검색</strong>에서 주소를 선택하면 제공된 우편번호와 법정동코드를 확인할 수 있습니다.

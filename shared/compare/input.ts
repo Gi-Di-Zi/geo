@@ -17,7 +17,7 @@ export class NoValidLocations extends Error {
 
   constructor(name: string, check: SpatialCheck) {
     const first = check.issues[0]!
-    const unit = /\.csv$/i.test(name) ? '행' : '번째 객체'
+    const unit = /\.(csv|xlsx)$/i.test(name) ? '행' : '번째 객체'
 
     super(first.row + unit + ' · ' + first.reason)
     this.nameOfFile = name
@@ -57,14 +57,14 @@ export function parseDataset(name: string, source: string): Dataset {
   return { name, rows, keys, issues }
 }
 
-export async function readDataset(file: File) {
-  if (!/\.(csv|geojson|json)$/i.test(file.name)) throw new Error('CSV, GeoJSON 또는 JSON 파일을 선택하세요.')
+export async function readDataset(file: File, name = file.name) {
+  if (!/\.(csv|geojson|json)$/i.test(file.name)) throw new Error('엑셀(.xlsx), CSV 또는 GeoJSON(.geojson, .json) 파일을 선택하세요.')
 
   if (!file.size || file.size > fileLimit) throw new Error('비어 있지 않은 2MiB 이하 파일을 선택하세요.')
   const source = await decodeSpatial(file)
 
   try {
-    return parseDataset(file.name, source)
+    return parseDataset(name, source)
   } catch (error) {
     if (error instanceof SyntaxError) throw new Error('JSON 문법을 확인하세요.')
     throw error

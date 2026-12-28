@@ -1,3 +1,4 @@
+import ExcelJS from 'exceljs-community'
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -329,4 +330,116 @@ test('모바일에서 파일을 먼저 고르고 오류 목록과 정상 항목�
   assert.ok(!sent[0]?.includes('비공개'))
 
   if (process.env.VIZ_SCREENSHOTS_DIR) await page.screenshot({ path: process.env.VIZ_SCREENSHOTS_DIR + '/quality-upload.png', fullPage: true })
+})
+
+test('엑셀 시트를 바꾸면 좌표 열과 검사 결과가 바뀌고 선택한 표만 전송한다', async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 320, height: 840 } })
+  const book = new ExcelJS.Workbook()
+
+  book.addWorksheet('시설').addRows([['id', '경도', '위도'], ['이전값', 128, 38]])
+  book.addWorksheet('두번째').addRows([['id', '가로', '세로'], ['001', 127, 37], ['002', 126, 36]])
+  book.addWorksheet('숨김', { state: 'hidden' }).addRow(['비공개'])
+  const sent: string[] = []
+
+  await page.route('**/*', route => route.request().url().startsWith(base + '/') ? route.continue() : route.abort())
+  await page.route('**/api/jobs', route => {
+    sent.push(route.request().postDataBuffer()?.toString() ?? '')
+
+    return route.fulfill({ status: 422, json: { message: '시험 완료' } })
+  })
+  await page.goto(base + '/viz/upload', { waitUntil: 'networkidle' })
+  await page.getByLabel('확장자 선택').selectOption('xlsx')
+  await page.getByLabel('파일 선택', { exact: true }).setInputFiles({
+    name: '목록.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from(await book.xlsx.writeBuffer()),
+  })
+  await expect(page.getByText('전체 1건 · 정상 1건 · 오류 0건')).toBeVisible()
+  const sheet = page.getByLabel('엑셀 시트')
+
+  await expect(sheet.locator('option')).toHaveText(['시설', '두번째'])
+  await expect(page.getByText(/엑셀 원본과 선택한 시트의 CSV는 각각 최대 2MiB/)).toBeVisible()
+  await sheet.selectOption({ label: '두번째' })
+  const submit = page.getByRole('button', { name: '지도에서 보기' })
+
+  await expect(submit).toBeDisabled()
+  await page.getByLabel('경도 (X)').selectOption({ label: '가로' })
+  await page.getByLabel('위도 (Y)').selectOption({ label: '세로' })
+  await expect(page.getByText('전체 2건 · 정상 2건 · 오류 0건')).toBeVisible()
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+  await page.getByRole('button', { name: /원본 미리보기/ }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  assert.deepEqual(sent, [])
+
+  if (process.env.VIZ_SCREENSHOTS_DIR) await page.screenshot({ path: process.env.VIZ_SCREENSHOTS_DIR + '/sheet-mobile.png', fullPage: true })
+  await submit.click()
+  await expect.poll(() => sent.length).toBe(1)
+  assert.match(sent[0]!, /127,37,001/)
+  assert.match(sent[0]!, /attribute\/csv/)
+  assert.doesNotMatch(sent[0]!, /비공개|이전값|\.xlsx/)
+  const csv = file('large.csv', 'id,lon,lat\n' + 'a,127,37\n'.repeat(10001))
+
+  await page.getByLabel('파일 선택', { exact: true }).setInputFiles(csv)
+  await expect(page.getByText(/좌표·도형 검사 미완료/)).toBeVisible()
+  await expect(submit).toBeEnabled()
+  assert.equal(sent.length, 1)
+})
+
+test('주소로 위치를 찾을 때 전송 전 확인, 중복 제거, 직접 입력과 GeoJSON 저장을 지원한다', async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const queries: string[] = []
+
+  await page.route('**/*', route => route.request().url().startsWith(base + '/') ? route.continue() : route.abort())
+  await page.route('**/api/jobs', route => {
+    queries.push('업로드')
+
+    return route.abort()
+  })
+  await page.route('https://api.poesis.kr/**', route => {
+    queries.push(new URL(route.request().url()).searchParams.get('q') ?? '')
+
+    return route.fulfill({ json: { error: '', results: [{ ko_common: '서울특별시 중구', ko_doro: '중앙로 10', ko_jibeon: '가동 1', postcode5: '00000' }] } })
+  })
+  await page.route('https://photon.komoot.io/**', route => {
+    queries.push(new URL(route.request().url()).searchParams.get('q') ?? '')
+
+    return route.fulfill({ json: { features: [{
+      properties: { countrycode: 'KR', street: '중앙로', housenumber: '10', postcode: '00000' },
+      geometry: { type: 'Point', coordinates: [127, 37] },
+    }] } })
+  })
+  await page.goto(base + '/viz/upload', { waitUntil: 'networkidle' })
+  const input = page.getByLabel('파일 선택', { exact: true })
+
+  await input.setInputFiles(file('목록.csv', 'id,주소\n001,서울 중구 중앙로 10 101호\n002,서울 중구 중앙로 10 202호\n003,미지정'))
+  const lookup = page.getByRole('button', { name: '주소 조회 · 1건' })
+
+  await expect(lookup).toBeVisible()
+  assert.deepEqual(queries, [])
+  await lookup.click()
+  await expect(page.getByText('전체 3건 · 정상 2건 · 오류 1건')).toBeVisible()
+  await expect(page.getByRole('button', { name: '지도에서 보기' })).toBeDisabled()
+  await page.getByRole('button', { name: '직접 입력' }).click()
+  await page.getByLabel('경도', { exact: true }).fill('128')
+  await page.getByLabel('위도', { exact: true }).fill('38')
+  await expect(page.getByText('전체 3건 · 정상 3건 · 오류 0건')).toBeVisible()
+  const pending = page.waitForEvent('download')
+
+  await page.getByRole('button', { name: '정상 3건 GeoJSON 저장' }).click()
+  const saved = await pending
+  const result = await readFile(await saved.path(), 'utf8')
+
+  assert.match(result, /"coordinates":\[128,38\]/)
+  assert.match(result, /"id":"001"/)
+  assert.deepEqual(queries, ['서울 중구 중앙로 10', '서울특별시 중구 중앙로 10'])
+
+  if (process.env.VIZ_SCREENSHOTS_DIR) await page.screenshot({ path: process.env.VIZ_SCREENSHOTS_DIR + '/addresses.png', fullPage: true })
+  await input.setInputFiles(file('빈표.csv', 'id,주소\nA,주소 없음'))
+  await expect(page.getByRole('button', { name: /GeoJSON 저장/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '지도에서 보기' })).toBeDisabled()
 })

@@ -22,7 +22,7 @@ function download() {
       <span>전체 {{ total.toLocaleString('ko-KR') }}건 · 정상 {{ check.rows.length.toLocaleString('ko-KR') }}건 · 오류 {{ check.issues.length.toLocaleString('ko-KR') }}건</span>
     </div>
     <template v-if="check.issues.length">
-      <p v-for="item in check.issues.slice(0, 3)" :key="item.row">{{ item.row }}{{ /\.csv$/i.test(name) ? '행' : '번째 객체' }} · {{ item.reason }}</p>
+      <p v-for="item in check.issues.slice(0, 3)" :key="item.row">{{ item.row }}{{ /\.(csv|xlsx)$/i.test(name) ? '행' : '번째 객체' }} · {{ item.reason }}</p>
       <button class="btn" type="button" :aria-label="name + ' 오류 목록 CSV 받기'" @click="download">오류 목록 CSV 받기</button>
     </template>
   </section>

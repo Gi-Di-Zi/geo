@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { NoValidLocations, readDataset } from '#shared/compare/input'
+import { candidates, type Candidate } from '#shared/compare/sheets'
 import { byTime, maxBytes, maxPeriods, maxRows, type TimelineFile } from '#shared/compare/timeline'
 
 const files = defineModel<TimelineFile[]>({ required: true })
@@ -7,6 +8,8 @@ const loading = defineModel<boolean>('loading', { required: true })
 const timeField = defineModel<string>('timeField', { required: true })
 const error = defineModel<string>('error', { required: true })
 const over = ref(false)
+const pending = shallowRef<Candidate[]>([])
+const selectedSheets = ref<number[]>([])
 const rejected = shallowRef<NoValidLocations>()
 const input = ref<HTMLInputElement>()
 const single = computed(() => files.value.length === 1 ? files.value[0] : undefined)
@@ -39,6 +42,7 @@ async function load(list: FileList | null) {
   over.value = false
 
   if (!list?.length || loading.value) return
+  pending.value = []
   rejected.value = undefined
   const selected = Array.from(list)
 
@@ -53,13 +57,48 @@ async function load(list: FileList | null) {
   }
 
   loading.value = true
+
+  try {
+    const items = await candidates(selected)
+
+    if (items.length > selected.length || (items.length > 1 && items.some(item => item.reason))) {
+      pending.value = items
+      selectedSheets.value = items.flatMap((item, i) => item.data ? [i] : [])
+
+      return
+    }
+
+    await append(items)
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '파일을 열지 못했습니다.'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function append(items: Candidate[]) {
+  const existing = files.value
+  const bytes = existing.reduce((sum, file) => sum + file.size, 0) + items.reduce((sum, item) => sum + (item.data?.size ?? 0), 0)
+
+  if (existing.length + items.length > maxPeriods || bytes > maxBytes) {
+    error.value = '시트를 포함해 총 60개, 20MiB까지 비교할 수 있습니다.'
+
+    return
+  }
+
+  error.value = ''
+  rejected.value = undefined
+  loading.value = true
   const batch: TimelineFile[] = []
   let count = existing.reduce((sum, item) => sum + item.data.rows.length + item.data.issues.length, 0)
   let id = Math.max(0, ...existing.map(item => item.id))
 
   try {
-    for (const file of selected) {
-      const data = await readDataset(file)
+    for (const item of items) {
+      const file = item.data
+
+      if (!file) throw new Error(item.reason)
+      const data = await readDataset(file, item.name)
 
       count += data.rows.length + data.issues.length
 
@@ -69,16 +108,17 @@ async function load(list: FileList | null) {
 
       // 시점 이름과 식별자만 바뀐다. 도형과 속성 데이터는 반응형으로 감싸지 않는다.
       batch.push(shallowReactive({
-        id: ++id, data, size: file.size, label: file.name.replace(/\.[^.]+$/, ''),
+        id: ++id, data, size: file.size, label: item.label,
         field: matched?.value ?? suggested?.value ?? '',
       }))
     }
 
+    pending.value = []
     files.value = [...existing, ...batch.sort(byTime)]
     timeField.value = ''
   } catch (cause) {
     if (cause instanceof NoValidLocations) rejected.value = cause
-    error.value = (selected[batch.length]?.name ?? '') + ' · ' + (cause instanceof Error ? cause.message : '파일을 읽지 못했습니다.')
+    error.value = (items[batch.length]?.name ?? '') + ' · ' + (cause instanceof Error ? cause.message : '파일을 읽지 못했습니다.')
   } finally {
     loading.value = false
   }
@@ -88,19 +128,31 @@ async function load(list: FileList | null) {
 <template>
   <section class="file" aria-label="시계열 자료">
     <label class="drop" :class="{ over }" @dragover.prevent="over = true" @dragleave.self="over = false" @drop.prevent="load($event.dataTransfer?.files ?? null)">
-      <input ref="input" class="sr-only" type="file" multiple accept=".geojson,.json,.csv" aria-label="비교 파일 선택" :disabled="loading" @change="load(input?.files ?? null)">
+      <input ref="input" class="sr-only" type="file" multiple accept=".geojson,.json,.csv,.xlsx" aria-label="비교 파일 선택" :disabled="loading" @change="load(input?.files ?? null)">
       <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M19 3H7a2 2 0 0 0-2 2v22a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V11zM19 3v8h8M16 23V13m-4 4 4-4 4 4" />
       </svg>
       <div>
         <strong>{{ loading ? '읽는 중…' : files.length ? '다른 시점의 파일을 더 넣을 수 있습니다' : '파일을 끌어 놓거나 한 번에 선택하세요' }}</strong>
-        <p class="small muted">위경도 CSV · 2D GeoJSON · JSON</p>
+        <p class="small muted">위경도 엑셀(.xlsx) · CSV · 2D GeoJSON · JSON</p>
       </div>
       <span class="btn">{{ files.length ? '파일 추가' : '파일 선택' }}</span>
     </label>
+    <fieldset v-if="pending.length" class="sheets" :disabled="loading">
+      <legend>비교할 시트와 파일 선택</legend>
+      <p class="small muted">각 시트를 한 시점으로 추가합니다. 날짜 열로 나누려면 시트 하나만 선택하세요. 숨긴 행과 열은 제외하며 수식은 빈칸으로 읽습니다.</p>
+      <label v-for="(item, i) in pending" :key="i">
+        <input v-model="selectedSheets" type="checkbox" :value="i" :disabled="!item.data">
+        {{ item.name }}<span v-if="item.reason" class="problem">{{ item.reason }}</span>
+      </label>
+      <div class="buttons">
+        <button type="button" class="btn" :disabled="!selectedSheets.length" @click="append(pending.filter((_, i) => selectedSheets.includes(i)))">선택한 {{ selectedSheets.length }}개 추가</button>
+        <button type="button" class="btn" @click="pending = []; error = ''">취소</button>
+      </div>
+    </fieldset>
     <p v-if="error" class="small problem" role="alert">{{ error }}</p>
     <FileQuality v-if="rejected && error" :check="rejected.check" :name="rejected.nameOfFile" />
-    <NuxtLink v-if="error.includes('경도와 위도 열')" class="small" to="/link">주소·코드로 한 건씩 검색하기 →</NuxtLink>
+    <NuxtLink v-if="error.includes('경도와 위도 열') || pending.some(item => item.reason)" class="small" to="/viz/upload" target="_blank">공간 파일 시각화에서 좌표나 주소 열을 지정하고 GeoJSON으로 저장하기 →</NuxtLink>
     <fieldset v-if="first" :disabled="loading" @input="error = ''">
       <div class="head">
         <h2>선택한 파일 {{ files.length }}개</h2>
@@ -150,6 +202,10 @@ async function load(list: FileList | null) {
 </template>
 
 <style scoped>
+.sheets { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.sheets legend { font-weight: 700; }
+.sheets label { display: flex; flex-wrap: wrap; align-items: center; min-height: 40px; gap: 8px; border-bottom: 1px solid var(--rule); }
+.sheets input { flex: none; }
 .quality { grid-column: 1 / -1; min-width: 0; }
 .file { display: grid; gap: 14px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .drop, .head, .name, .buttons { display: flex; gap: 12px; align-items: center; }

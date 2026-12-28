@@ -1,3 +1,4 @@
+import ExcelJS from 'exceljs-community'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
@@ -269,4 +270,47 @@ test('시점 파일의 좌표 오류와 제외할 열을 확인한 뒤 변경분
   await compare.click()
   await expect(filters.getByRole('button', { name: /변경 전체/ })).toHaveText('변경 전체 2')
   assert.deepEqual(posts, [])
+})
+
+test('엑셀 한 파일에서 비교할 시트만 골라 여러 시점을 탐색한다', async t => {
+  const browser = await chromium.launch(process.env.VIZ_BROWSER_PATH ? { executablePath: process.env.VIZ_BROWSER_PATH } : { channel: 'chrome' })
+
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 320, height: 820 } })
+  const book = new ExcelJS.Workbook()
+  const faults: string[] = []
+
+  for (const year of [2026, 2024, 2023, 2025]) book.addWorksheet(String(year)).addRows([['id', 'x', 'y', '연도'], ['001', 127, 37, year]])
+  book.addWorksheet('안내').addRows([['설명'], ['제외']])
+  book.addWorksheet('숨김', { state: 'hidden' }).addRows([['id', 'x', 'y'], ['002', 128, 37]])
+  page.on('pageerror', error => faults.push(error.message))
+  await page.route('**/*', route => {
+    if (route.request().method() === 'POST') faults.push('전송 시도')
+
+    return route.request().url().startsWith(base + '/') && route.request().method() === 'GET' ? route.continue() : route.abort()
+  })
+  await page.goto(base + '/compare', { waitUntil: 'networkidle' })
+  const input = page.getByLabel('비교 파일 선택')
+
+  await input.setInputFiles({ name: '목록.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from(await book.xlsx.writeBuffer()) })
+  await expect(page.getByRole('checkbox', { name: /안내/ })).toBeDisabled()
+  await expect(page.getByRole('checkbox', { name: /숨김/ })).toHaveCount(0)
+  await page.getByRole('checkbox', { name: /2023/ }).uncheck()
+  await checkWidth(page)
+  await screenshot(page, 'sheet-compare')
+  await page.getByRole('button', { name: '선택한 3개 추가' }).click()
+  await expect(page.getByLabel('1번째 시점 이름')).toHaveValue('2024')
+  await expect(page.getByLabel('3번째 시점 이름')).toHaveValue('2026')
+  await input.setInputFiles(file('손상.xlsx', '손상'))
+  await expect(page.getByRole('alert')).toContainText('엑셀 파일')
+  await expect(page.getByLabel('3번째 시점 이름')).toHaveValue('2026')
+  await page.getByLabel('배경지도 표시').uncheck()
+  await page.getByRole('button', { name: '비교하기' }).click()
+  const slider = page.getByRole('slider', { name: '시점 선택' })
+
+  await expect(slider).toHaveAttribute('aria-valuetext', '2024')
+  await slider.press('End')
+  await expect(slider).toHaveAttribute('aria-valuetext', '2026')
+  await checkWidth(page)
+  assert.deepEqual(faults, [])
 })

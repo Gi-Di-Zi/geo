@@ -145,7 +145,7 @@ function checkFeatures(source: string): SpatialCheck {
 export function inspectSpatial(name: string, source: string) {
   const text = source.replace(/^\uFEFF/, '')
 
-  return /\.csv$/i.test(name) ? checkTable(text) : checkFeatures(text)
+  return /\.(csv|xlsx)$/i.test(name) ? checkTable(text) : checkFeatures(text)
 }
 
 export function issueCsv(issues: SpatialIssue[]) {
