@@ -145,6 +145,20 @@ export function matches(change: Change, filter: ChangeType | 'changes') {
   return change.kind === filter
 }
 
+export function countChanges(items: Change[]) {
+  const result = { added: 0, removed: 0, moved: 0, edited: 0, same: 0, review: 0, initial: 0, changed: 0 }
+
+  for (const item of items) {
+    result[item.kind]++
+
+    if (matches(item, 'changes')) result.changed++
+
+    if (item.kind === 'moved' && matches(item, 'edited')) result.edited++
+  }
+
+  return result
+}
+
 export function locationText(entry: Entry | undefined) {
   if (!entry) return '—'
   const g = entry.geometry

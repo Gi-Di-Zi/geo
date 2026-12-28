@@ -15,6 +15,17 @@ const { basemap } = useBasemap()
 const modal = ref<HTMLDialogElement>()
 const url = ref('')
 const failed = ref(false)
+const previewColor = ref('')
+
+const palette = [
+  { label: '기본', value: '' },
+  { label: '파랑', value: '#165bdc' },
+  { label: '빨강', value: '#da2525' },
+  { label: '초록', value: '#007a50' },
+  { label: '보라', value: '#843cca' },
+  { label: '검정', value: '#15202b' },
+]
+
 const output: Output = { id: 'preview', kind: 'geojson', path: '', label: '원본 도형', why: '위경도 도형 미리보기' }
 
 function release() {
@@ -50,10 +61,16 @@ function open() {
     <dialog ref="modal" :aria-label="partial ? '정상 항목 미리보기' : '원본 미리보기'" @close="release">
       <header>
         <strong>{{ viewer.name }}</strong>
+        <label class="paint small">
+          미리보기 색상
+          <select v-model="previewColor">
+            <option v-for="choice in palette" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+          </select>
+        </label>
         <a v-if="basemap === 'osm'" class="small" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a>
         <button type="button" class="btn close" @click="modal?.close()">닫기</button>
       </header>
-      <ViewerTile v-if="url" :meta="viewer" :path="url" :output :use="{ output: output.id }" :color :elsewhere="[]" active :selecting="false" />
+      <ViewerTile v-if="url" :key="previewColor" :meta="viewer" :path="url" :output :use="{ output: output.id }" :color="previewColor || color" :elsewhere="[]" active :selecting="false" />
       <div class="zoom">
         <button type="button" class="btn" aria-label="확대" @click="move({ zoom: Math.min(19, camera.zoom + 1) })">+</button>
         <button type="button" class="btn" aria-label="축소" @click="move({ zoom: Math.max(0, camera.zoom - 1) })">−</button>
@@ -74,6 +91,12 @@ dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
 dialog::backdrop { background: rgb(15 26 34 / 50%); }
 header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; }
 .close { margin-left: auto; }
+.paint { display: flex; align-items: center; gap: 8px; }
+select { padding: 6px 8px; font: inherit; min-height: 40px; background: white; border: 1px solid var(--rule); border-radius: var(--r-control); color: var(--ink); }
+@media (max-width: 600px) {
+  .paint { order: 3; }
+  header a { order: 4; }
+}
 .zoom { position: absolute; top: 50%; right: 10px; display: grid; gap: 4px; }
 .zoom button { justify-content: center; min-width: 44px; min-height: 44px; font-size: 20px; }
 </style>

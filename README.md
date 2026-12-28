@@ -12,7 +12,7 @@
 |---|---|
 | [공간 파일 시각화](https://geospatial.kro.kr/viz/upload) | 파일 판별·좌표 검사 → 도구 선택 → 파일 다운로드 또는 지도에서 보기. 결과 파일과 적용 코드, HTML 지도를 받을 수 있습니다. 공개 사이트는 파일 방식만 제공하며, 원본과 결과는 임시 보관 후 삭제합니다. |
 | [국내 주소·코드 변환](https://geospatial.kro.kr/link) | PNU·법정동·행정동코드·지번·도로명주소·좌표를 서로 변환. 필지 경계·건물 유무·토지 속성까지 |
-| [공간 파일 비교](https://geospatial.kro.kr/compare) | 여러 시점의 위경도 엑셀·CSV·GeoJSON을 타임라인에서 탐색하고 변경 지도와 속성 표를 확인하고 CSV·GeoJSON으로 저장합니다. 브라우저에서 파일당 2MiB, 1만 개까지 처리합니다. |
+| [공간 파일 비교](https://geospatial.kro.kr/compare) | 여러 시점의 위경도 엑셀·CSV·GeoJSON을 타임라인에서 비교합니다. 지도와 표에서 확인한 결과를 엑셀 보고서·CSV·GeoJSON으로 저장할 수 있습니다. 브라우저에서 파일당 2MiB, 1만 개까지 처리합니다. |
 | [공간 데이터 시각화 예시](https://geospatial.kro.kr/viz) | 8개 데이터 유형, 26개 확장자의 실제 공개 원본과 72개 처리 경로. 경로마다 실행한 명령·로그·시간·결과 크기를 남기고, 결과를 웹 뷰어 4종에서 나란히 비교 |
 | [분석 지도](https://geospatial.kro.kr/map) | 서울 주거·상권 통계, 산책로와 실시간 도로 혼잡도, 장소 추천과 경로 탐색 |
 | [개념 정리노트](https://geospatial.kro.kr/notes) | 좌표계·벡터·래스터·3D·BIM 개념을 질문 단위로 정리. 항목마다 출처 |
@@ -21,6 +21,10 @@
 | CityGML → 3D Tiles (도쿄역) | 변환 단계: 방식·도구 고르기와 실행 기록 |
 |---|---|
 | ![MapLibre + Deck.gl로 본 도쿄역 일대 CityGML 건물 3D Tiles](docs/images/view-citygml.jpg) | ![CSV를 GDAL·GeoPandas·GeoServer·martin으로 바꾸는 방식 비교와 실행 요약](docs/images/convert.jpg) |
+
+## 내 파일 없이 시작하기
+
+첫 화면에서 서울 자치구별 주말 외식 추정 결제 건수를 살펴볼 수 있습니다. **이 자료로 시각화**로 선택한 분기의 GeoJSON을 열거나 **두 분기 비교하기**로 2026년 1분기와 2분기의 변화를 확인하세요. 비교 결과는 현재 목록을 기준으로 엑셀 보고서에도 저장할 수 있습니다.
 
 ## 공간 파일 시각화
 

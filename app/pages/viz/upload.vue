@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { object, optional, string } from 'zod/mini'
 import { decodeSpatial, fileLimit, inspectSpatial, type SpatialCheck } from '#shared/spatial-quality'
+import { quarterFile } from '#shared/seoul-example'
 import { tableGeoJSON } from '#shared/table-location'
 import { sniff, type Sniff } from '#shared/sniff'
 import { kindLabels, viewers } from '#shared/viewers'
@@ -23,6 +24,8 @@ const groups = categories.map(category => ({
 }))
 
 const source = shallowRef<File>()
+const exampleSource = shallowRef<File>()
+const fetching = ref(false)
 const excel = computed(() => /\.xlsx$/i.test(source.value?.name ?? ''))
 
 const table = computed(() => {
@@ -105,6 +108,8 @@ function applyQuery() {
 
 onMounted(async () => {
   applyQuery()
+
+  if (route.query.example === 'seoul') void openExample()
   const settings = await $fetch('/api/jobs/capabilities').catch(() => null)
 
   serviceOn.value = settings?.service === true
@@ -207,7 +212,29 @@ function selectFormat(event: Event) {
   if (event.target instanceof HTMLSelectElement) formatId.value = event.target.value
 }
 
+async function openExample() {
+  if (fetching.value || source.value) return
+  fetching.value = true
+  error.value = ''
+
+  try {
+    const overview = await loadOverview()
+
+    if (source.value) return
+    const sample = quarterFile(overview, route.query.quarter === '1' ? 1 : 2)
+
+    await take([sample])
+
+    if (source.value === sample) exampleSource.value = sample
+  } catch {
+    if (!source.value) error.value = '체험 자료를 읽지 못했습니다. 다시 시도하거나 내 파일을 선택하세요.'
+  } finally {
+    fetching.value = false
+  }
+}
+
 function clearFile() {
+  exampleSource.value = undefined
   source.value = undefined
   file.value = undefined
   found.value = undefined
@@ -218,7 +245,7 @@ function clearFile() {
   if (input.value) input.value.value = ''
 }
 
-async function take(files?: FileList | null) {
+async function take(files?: FileList | File[] | null) {
   over.value = false
 
   if (!files?.length || sent.value !== null) return
@@ -297,8 +324,8 @@ function savePoints() {
   if (!file.value || !checked.value?.rows.length) return
   const link = document.createElement('a')
 
-  link.href = URL.createObjectURL(tableGeoJSON(checked.value.rows))
-  link.download = file.value.name.replace(/\.csv$/i, '') + '.geojson'
+  link.href = URL.createObjectURL(exampleSource.value ?? tableGeoJSON(checked.value.rows))
+  link.download = exampleSource.value?.name ?? file.value.name.replace(/\.csv$/i, '') + '.geojson'
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
@@ -378,6 +405,10 @@ function send() {
             <span v-else class="small muted">{{ formatId === 'xlsx' ? 'Excel (.xlsx)' : formatId ? accept : '엑셀(.xlsx) · CSV · GeoJSON · SHP 등' }}</span>
             <span class="btn">{{ source ? '다른 파일 선택' : '파일 선택' }}</span>
           </label>
+          <button v-if="!source" class="btn local" type="button" :disabled="fetching" @click="openExample">
+            {{ fetching ? '체험 자료 불러오는 중…' : '파일 없이 서울 자치구 자료로 체험하기' }}
+          </button>
+          <p v-if="exampleSource" class="small muted">서울시 상권분석서비스의 주말 외식 추정 결제 건수를 자치구별로 합친 체험 자료입니다. 원본 미리보기로 경계를 확인해 보세요.</p>
           <div v-if="source" class="inspection" aria-live="polite">
             <button type="button" class="btn clear" @click="clearFile">파일 빼기</button>
             <template v-if="found?.picks.length">
@@ -398,6 +429,7 @@ function send() {
           <label v-if="filtered" class="small approval">
             <input v-model="approved" type="checkbox"> 오류 항목을 제외하고 정상 {{ checked?.rows.length }}건만 서버에 전송
           </label>
+          <button v-if="exampleSource && checked?.rows.length" type="button" class="btn local" @click="savePoints">체험 자료 GeoJSON 저장</button>
           <template v-if="table && checked?.rows.length">
             <button type="button" class="btn local" @click="savePoints">정상 {{ checked.rows.length }}건 GeoJSON 저장</button>
             <p class="small muted">서버에 보내지 않고 좌표와 나머지 열을 저장합니다. <NuxtLink to="/compare" target="_blank">공간 파일 비교</NuxtLink>에서 다시 열 수 있습니다.</p>

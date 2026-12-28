@@ -8,6 +8,7 @@ import type { Coordinate } from 'ol/coordinate.js'
 import { fromLonLat } from 'ol/proj.js'
 import { z } from 'zod'
 import { nationalData } from './national-data.ts'
+import { overviewFile, overviewSchema } from '../shared/seoul-example.ts'
 import { regions, seoulFile } from '../shared/directions/regions.ts'
 import { activityTable, destinations, quarter } from './destination-data.ts'
 import { localName } from '../shared/directions/search.ts'
@@ -358,3 +359,27 @@ const destinationsByDistrict = Object.fromEntries(Object.keys(districts).map(cod
 }))
 
 await writeFile('public/' + seoulFile, JSON.stringify({ ...boundaries, districts, boroughs, targets: destinationsByDistrict }))
+
+// 홈과 체험 파일에는 자치구별 두 분기 합계와 화면용 경계만 쓴다.
+// 같은 425개 행정동을 비교하기 위해 누락된 지표를 0으로 합산하지 않는다.
+const overview = [...boroughBorders].map(([name, polygon]) => {
+  let first = 0, second = 0
+
+  for (const district of Object.values(districts)) {
+    if (district.borough !== name) continue
+
+    if (!district.social) throw new Error(name + ' 외식업 분기 자료 누락')
+    first += district.social.previous
+    second += district.social.weekends
+  }
+
+  const center = polygon.getInteriorPoint().getCoordinates().slice(0, 2)
+  const simplified = polygon.simplify(0.0004)
+
+  if (!(simplified instanceof Polygon)) throw new Error(name + ' 자치구 경계 형식 오류')
+  const ring = simplified.getCoordinates()[0]!.map(point => point.map(n => Number(n.toFixed(5))))
+
+  return { name, center, ring, sales: [first, second] }
+})
+
+await writeFile('public/' + overviewFile, JSON.stringify(overviewSchema.parse(overview.sort((a, b) => a.name.localeCompare(b.name, 'ko')))))

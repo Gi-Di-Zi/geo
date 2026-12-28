@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { quarterFile } from '#shared/seoul-example'
+import { readDataset } from '#shared/compare/input'
 import { maxPeriods, maxRows, timeline, type Frame, type TimelineFile } from '#shared/compare/timeline'
 
-useHead(pageHead('/compare', '공간 파일 비교', '여러 시점의 CSV와 GeoJSON을 식별자로 연결하고 타임라인을 따라 추가, 삭제, 위치와 속성 변화를 지도에서 비교하세요.'))
+useHead(pageHead('/compare', '공간 파일 비교', '여러 시점의 엑셀·CSV·GeoJSON을 식별자로 연결해 타임라인에서 위치와 속성 변화를 비교하고 엑셀 보고서로 저장하세요.'))
 
+const route = useRoute()
 const files = shallowRef<TimelineFile[]>([])
 const timeField = ref('')
 const loading = ref(false)
@@ -24,6 +27,36 @@ const start = ref<HTMLButtonElement>()
 
 const ready = computed(() => !loading.value && (!issueCount.value || approved.value) && (files.value.length > 1 || !!timeField.value)
   && files.value.every(item => item.field && item.field !== timeField.value))
+
+onMounted(() => {
+  if (route.query.example === 'seoul') void openExample()
+})
+
+async function openExample() {
+  if (files.value.length || loading.value) return
+  loading.value = true
+  error.value = ''
+
+  try {
+    const areas = await loadOverview()
+    const examples: TimelineFile[] = []
+
+    for (const quarter of [1, 2] as const) {
+      const file = quarterFile(areas, quarter)
+      const data = await readDataset(file)
+
+      examples.push(shallowReactive({ id: quarter, label: '2026년 ' + quarter + '분기', field: 'p:자치구', data, size: file.size }))
+    }
+
+    files.value = examples
+    basemap.value = false
+    frames.value = timeline(examples, '')
+  } catch {
+    error.value = '체험 자료를 불러오지 못했습니다. 다시 시도하거나 내 파일을 선택하세요.'
+  } finally {
+    loading.value = false
+  }
+}
 
 function compare() {
   if (!ready.value) return
@@ -68,6 +101,7 @@ function edit() {
       <template v-else>
         <form @submit.prevent="compare">
           <CompareFile v-model="files" v-model:loading="loading" v-model:time-field="timeField" v-model:error="error" />
+          <button v-if="!files.length" type="button" class="btn sample" :disabled="loading" @click="openExample">파일 없이 서울 두 분기 비교하기</button>
           <p class="guide small">파일당 2MiB, 1만 개 항목까지 읽습니다. 전체 한도는 20MiB, {{ maxRows.toLocaleString('ko-KR') }}개 항목, {{ maxPeriods }}개 시점입니다.</p>
           <label v-if="issueCount" class="approve">
             <input v-model="approved" type="checkbox"> 오류 {{ issueCount }}건을 제외하고 정상 항목만 비교
@@ -99,6 +133,7 @@ function edit() {
 </template>
 
 <style scoped>
+.sample { margin-top: 12px; min-height: 44px; }
 .page { padding-block: 32px 8px; }
 .setup { max-width: 68rem; }
 .heading, .submit, .settings, .tolerance { display: flex; align-items: center; justify-content: space-between; gap: 18px; }

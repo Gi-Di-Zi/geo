@@ -179,6 +179,13 @@ test('위경도 CSV와 GeoJSON 원본을 서버에 보내지 않고 선택한 �
 
       return el.getContext('2d')?.getImageData(el.width / 2, el.height / 2, 1, 1).data[3] ?? 0
     })).toBeGreaterThan(0)
+    await modal.getByLabel('미리보기 색상').selectOption({ label: '빨강' })
+    await expect.poll(() => layer.evaluate(el => {
+      if (!(el instanceof HTMLCanvasElement)) return []
+      const pixel = el.getContext('2d')?.getImageData(el.width / 2, el.height / 2, 1, 1)
+
+      return pixel ? Array.from(pixel.data.slice(0, 3)) : []
+    })).toEqual([218, 37, 37])
     assert.equal(await modal.evaluate(el => el.scrollWidth > el.clientWidth), false)
     await page.keyboard.press('Escape')
     await expect(modal).toHaveCount(0)

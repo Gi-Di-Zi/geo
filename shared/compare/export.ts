@@ -1,4 +1,4 @@
-import { changeLabel, type Change } from './changes.ts'
+import { changeLabel, changeTypes, countChanges, type Change } from './changes.ts'
 import type { Period } from './timeline.ts'
 import type { Entry } from './input.ts'
 
@@ -46,4 +46,65 @@ export function geoReport(items: Change[], tolerance: number, period: Period) {
       },
     })),
   })
+}
+
+function checkedCell(text: string) {
+  if (text.length > 32767) throw new Error('엑셀 셀에 담기 어려운 긴 값이 있습니다. CSV나 GeoJSON으로 저장하세요.')
+
+  return text
+}
+
+export async function excelReport(items: Change[], tolerance: number, period: Period, filter: string, search: string) {
+  if (items.length > 10000) throw new Error('엑셀 보고서는 1만 건까지 지원합니다. 목록을 좁히거나 CSV로 저장하세요.')
+  const { default: ExcelJS } = await import('exceljs-community')
+  const book = new ExcelJS.Workbook()
+  const summary = book.addWorksheet('비교 요약')
+  const list = book.addWorksheet('항목별 변경', { views: [{ state: 'frozen', ySplit: 1, xSplit: 1 }] })
+  const counts = countChanges(items)
+
+  summary.columns = [{ width: 26 }, { width: 68 }]
+  summary.addRows([
+    ['공간 파일 비교', '현재 목록 기준'],
+    ['기준 시점', checkedCell(period.before || '첫 시점')],
+    ['선택 시점', checkedCell(period.after)],
+    ['유형 필터', filter],
+    ['식별자 검색', checkedCell(search || '전체')],
+    ['점 이동 허용 오차 (m)', tolerance],
+    ['비교 제외 열', checkedCell(period.ignored?.join(', ') || '없음')],
+    ['목록 (건)', items.length],
+    ['변경 전체 (건)', counts.changed],
+    ['추가', counts.added], ['삭제', counts.removed],
+    ['위치·형상', counts.moved], ['속성', counts.edited],
+    ['동일', counts.same], ['확인 필요', counts.review], ['첫 시점', counts.initial],
+    ['집계 기준', '위치와 속성이 함께 바뀐 항목은 변경 전체에서 한 번만 셉니다.'],
+  ])
+  summary.getColumn(2).alignment = { wrapText: true, vertical: 'middle' }
+  list.columns = [24, 23, 36, 14, 14, 21, 28, 32, 32].map(width => ({ width }))
+  list.addRow(['식별자', '구분', '확인 사유', '이전 순번', '이후 순번', '점 이동 거리 (m)', '변경 속성', '이전 값', '이후 값'])
+
+  for (const sheet of [summary, list]) {
+    const heading = sheet.getRow(1)
+
+    heading.height = 26
+    heading.font = { bold: true, color: { argb: 'FFFFFFFF' } }
+    heading.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF153B69' } }
+    heading.alignment = { vertical: 'middle' }
+  }
+
+  for (const item of items) {
+    const values = (entry?: Entry) => checkedCell(item.fields.map(field => JSON.stringify(entry?.fields.get(field)) ?? '—').join('\n'))
+
+    // ExcelJS의 문자열 셀을 사용해 식별자의 앞자리 0을 유지하고 수식은 실행하지 않는다.
+    const row = list.addRow([
+      checkedCell(item.key), changeLabel(item), checkedCell(item.reason), item.before?.row, item.after?.row, item.distance,
+      checkedCell(item.fields.join('\n')), values(item.before), values(item.after),
+    ])
+
+    row.alignment = { wrapText: true, vertical: 'top' }
+    row.getCell(2).font = { bold: true, color: { argb: 'FF' + changeTypes[item.kind].color.slice(1) } }
+  }
+
+  list.autoFilter = 'A1:I' + list.rowCount
+
+  return new Blob([await book.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
 }

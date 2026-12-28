@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { changeLabel, compareFiles, matches } from '../shared/compare/changes.ts'
 import { featureId, fileLimit, parseDataset, readDataset } from '../shared/compare/input.ts'
-import { csvReport, geoReport } from '../shared/compare/export.ts'
+import { csvReport, excelReport, geoReport } from '../shared/compare/export.ts'
 import { byTime, changesAt, maxPeriods, timeline, timelineExtent } from '../shared/compare/timeline.ts'
 import { inspectSpatial, issueCsv } from '../shared/spatial-quality.ts'
 import { readDelimited } from '../shared/link/delimited.ts'
@@ -277,4 +277,30 @@ test('수동 좌표 열과 주소 열의 원본 속성, 미확인 행과 중복 
   assert.equal(saved.rows[1]?.fields.get('id'), '002')
   assert.equal(saved.rows.length, 2)
   assert.throws(() => groupAddresses([['주소'], ...Array.from({ length: 21 }, (_, i) => ['중앙로 ' + i])], 0), /20개/)
+})
+
+test('엑셀 보고서에서 이동·속성 중복 집계와 식별자, 필터 및 확인 필요 사유를 검증한다', async () => {
+  const items = compare('001,127,37,이전\n=2+3,127,37,점\n,127,37,점', '001,127.1,37,이후\n=2+3,127,37,점')
+  const period = { before: '1분기', after: '2분기', ignored: ['기준일'] }
+  const result = await excelReport(items, 0, period, '전체', '')
+  const book = new ExcelJS.Workbook()
+
+  await book.xlsx.load(await result.arrayBuffer())
+  const summary = book.getWorksheet('비교 요약')!
+  const list = book.getWorksheet('항목별 변경')!
+
+  assert.equal(summary.getCell('B7').text, '기준일')
+  assert.equal(summary.getCell('B8').value, 3)
+  assert.equal(summary.getCell('B9').value, 1)
+  assert.equal(summary.getCell('B12').value, 1)
+  assert.equal(summary.getCell('B13').value, 1)
+  assert.equal(summary.getCell('B15').value, 1)
+  assert.equal(list.getCell('A2').value, '001')
+  assert.equal(list.getCell('B2').value, '위치·형상 + 속성')
+  assert.equal(list.getCell('I2').value, '"이후"')
+  assert.equal(list.getCell('A3').value, '=2+3')
+  assert.equal(list.getCell('A3').type, ExcelJS.ValueType.String)
+  assert.match(list.getCell('C4').text, /식별자/)
+  await assert.rejects(excelReport(items, 0, period, '전체', 'a'.repeat(32768)), /엑셀 셀/)
+  await assert.rejects(excelReport(Array(10001).fill(items[0]), 0, period, '전체', ''), /1만 건/)
 })

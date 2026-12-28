@@ -1,26 +1,17 @@
 <script setup lang="ts">
-import { changeLabel, changeTypes, locationText, matches, type Change, type ChangeType } from '#shared/compare/changes'
+import { changeLabel, changeTypes, countChanges, locationText, matches, type Change, type ChangeType } from '#shared/compare/changes'
 import type { Period } from '#shared/compare/timeline'
-import { csvReport, geoReport } from '#shared/compare/export'
+import { csvReport, excelReport, geoReport } from '#shared/compare/export'
 
 const props = defineProps<{ items: Change[]; basemap: boolean; tolerance: number; period: Period; bounds: number[]; series: boolean }>()
 const emit = defineEmits<{ inspect: [] }>()
 const first = computed(() => !props.period.before)
 const { initial, ...categories } = changeTypes
 
-const counts = computed(() => {
-  const result = { added: 0, removed: 0, moved: 0, edited: 0, same: 0, review: 0, initial: 0 }
-
-  for (const item of props.items) {
-    result[item.kind]++
-
-    if (item.kind === 'moved' && matches(item, 'edited')) result.edited++
-  }
-
-  return result
-})
-
-const total = computed(() => props.items.length - counts.value.initial - counts.value.same - counts.value.review)
+const counts = computed(() => countChanges(props.items))
+const total = computed(() => counts.value.changed)
+const exporting = ref(false)
+const exportError = ref('')
 const reviewCount = computed(() => counts.value.review)
 const noMatch = computed(() => total.value > 0 && !props.items.some(item => item.before && item.after))
 const filter = ref<ChangeType | 'changes' | 'all'>(props.series ? 'all' : total.value ? 'changes' : reviewCount.value ? 'review' : 'same')
@@ -58,6 +49,7 @@ const attributes = computed(() => {
 })
 
 watch(visible, () => {
+  exportError.value = ''
   selected.value = undefined
   page.value = 0
 })
@@ -80,19 +72,37 @@ function paginate(by: number) {
   list.value?.scrollIntoView({ block: 'nearest' })
 }
 
-function download(format: 'csv' | 'geojson') {
+async function download(format: 'csv' | 'geojson' | 'xlsx') {
   emit('inspect')
-  const csv = format === 'csv'
-  const content = csv ? csvReport(visible.value, props.tolerance, props.period) : geoReport(visible.value, props.tolerance, props.period)
-  const url = URL.createObjectURL(new Blob([content], { type: csv ? 'text/csv;charset=utf-8' : 'application/geo+json' }))
-  const link = document.createElement('a')
-
-  link.href = url
+  exportError.value = ''
   const range = [props.period.before, props.period.after].filter(Boolean).join('_').replace(/[^가-힣a-z0-9._-]/gi, '-').slice(0, 68)
+  const kind = first.value ? 'initial' : filter.value
+  const label = kind === 'all' ? '전체' : kind === 'changes' ? '변경 전체' : changeTypes[kind].title
 
-  link.download = 'compare-' + range + '-' + (first.value ? 'initial' : filter.value) + '.' + format
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  try {
+    let blob: Blob
+
+    if (format === 'xlsx') {
+      exporting.value = true
+      blob = await excelReport(visible.value, props.tolerance, props.period, label, search.value.trim())
+    } else {
+      const csv = format === 'csv'
+      const content = csv ? csvReport(visible.value, props.tolerance, props.period) : geoReport(visible.value, props.tolerance, props.period)
+
+      blob = new Blob([content], { type: csv ? 'text/csv;charset=utf-8' : 'application/geo+json' })
+    }
+
+    const link = document.createElement('a')
+
+    link.href = URL.createObjectURL(blob)
+    link.download = 'compare-' + range + '-' + kind + '.' + format
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+  } catch (cause) {
+    exportError.value = cause instanceof Error && cause.message.startsWith('엑셀') ? cause.message : '파일을 저장하지 못했습니다. 목록을 좁혀 다시 시도하세요.'
+  } finally {
+    exporting.value = false
+  }
 }
 
 function distance(item: Change) {
@@ -158,10 +168,12 @@ function distance(item: Change) {
       <strong>목록 {{ visible.length.toLocaleString('ko-KR') }}건</strong>
       <div class="exports">
         <span class="small muted">현재 목록</span>
+        <button type="button" class="btn" :disabled="!visible.length || exporting" @click="download('xlsx')">{{ exporting ? '보고서 만드는 중…' : '엑셀 보고서 저장' }}</button>
         <button type="button" class="btn" :disabled="!visible.length" @click="download('csv')">CSV 내려받기</button>
         <button type="button" class="btn" :disabled="!visible.length" @click="download('geojson')">GeoJSON 내려받기</button>
       </div>
     </div>
+    <p v-if="exportError" role="alert" class="reason small">{{ exportError }}</p>
     <div ref="list" class="list">
       <table>
         <thead><tr><th>식별자</th><th>구분</th><th>변경 내용</th></tr></thead>

@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises'
+import ExcelJS from 'exceljs-community'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { chromium, expect, type Page } from '@playwright/test'
@@ -37,7 +39,7 @@ async function openView(page: Page, label: '동네 추천' | '모임 장소' | '
   await expect(topic).toHaveValue(id)
 }
 
-test('홈·시각화 탐색은 데스크톱과 모바일에서 대표 예시와 두 도구 펼침·외부 도구 연결을 보여 준다', { timeout: 60_000 }, async t => {
+test('홈·시각화 탐색은 데스크톱과 모바일에서 세 도구와 대표 예시·외부 도구 연결을 보여 준다', { timeout: 60_000 }, async t => {
   const browser = await launch(); t.after(() => browser.close())
   const page = await browser.newPage()
   const faults: string[] = []
@@ -53,11 +55,20 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 대표 예시와 
       if (path === '/') {
         const data = page.getByRole('navigation', { name: '데이터 도구', exact: true })
 
-        await expect(data.getByRole('link').first()).toHaveText('공간 파일 시각화')
-        await expect(page.getByRole('region', { name: '할 수 있는 것' }).getByRole('link').first()).toHaveAttribute('href', '/viz/upload')
-        await expect(data.getByRole('link', { name: '공간 파일 시각화' })).toHaveAttribute('href', '/viz/upload')
-        await expect(data.getByRole('link', { name: '주소·코드 찾기' })).toHaveAttribute('href', '/link')
-        await expect(data.getByRole('link', { name: '공간 파일 비교' })).toHaveAttribute('href', '/compare')
+        const actions = data.getByRole('link')
+
+        await expect(actions).toHaveCount(3)
+
+        for (const [i, [name, path]] of [['공간 파일 시각화', '/viz/upload'], ['주소·코드 변환', '/link'], ['공간 파일 비교', '/compare']].entries()) {
+          const action = actions.nth(i)
+
+          await expect(action).toHaveAccessibleName(name!)
+          await expect(action).toHaveAttribute('href', path!)
+          await expect(action).toBeInViewport({ ratio: 1 })
+        }
+
+        await expect(page.getByRole('button', { name: /펼쳐 보기/ })).toHaveCount(0)
+        await expect(page.getByRole('heading', { name: '처리 구성' })).toHaveCount(0)
         await expect(page.getByRole('link', { name: '분석 지도 열기' })).toHaveAttribute('href', '/map')
       }
 
@@ -103,21 +114,27 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 대표 예시와 
     }
   }
 
-  // 두 도구 펼침: 주소·코드 변환 띠를 누르면 그쪽이 펼쳐지고(제목으로 초점) 시각화는 띠로 접힌다, 다시 누르면 반대로
+  // 세 도구는 접히지 않으며 자료를 탐색해도 대표 예시가 계속 보인다.
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 900 })
-    // 띠 버튼은 서버가 그린 HTML에 이미 있으므로 화면이 살아난(hydration) 뒤에 누른다
     await page.goto(base, { waitUntil: 'networkidle' })
-    const featured = page.getByRole('region', { name: '대표 예시', exact: true })
-    await page.getByRole('button', { name: /국내 주소·코드 변환/ }).click()
-    const linkTitle = page.getByRole('heading', { name: '주소·코드를 서로 잇고, 필지까지' })
-    await expect(linkTitle).toBeVisible()
-    await expect(linkTitle).toBeFocused()
-    await expect(featured).toBeHidden()
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `/ 연계 펼침: ${width}px 가로 넘침`)
-    await page.getByRole('button', { name: /공간 데이터 시각화/ }).click()
-    await expect(featured).toBeVisible()
-    await expect(linkTitle).toBeHidden()
+    const data = page.getByRole('navigation', { name: '데이터 도구', exact: true })
+    const sample = page.getByRole('region', { name: '서울 주말 외식 결제' })
+
+    await data.getByRole('link').first().focus()
+    await page.keyboard.press('Tab')
+    await expect(data.getByRole('link', { name: '주소·코드 변환' })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(data.getByRole('link', { name: '공간 파일 비교' })).toBeFocused()
+    await expect(sample.getByLabel('자치구 선택').locator('option')).toHaveCount(25)
+    await sample.getByLabel('자치구 선택').selectOption({ label: '강남구' })
+    await expect(sample.locator('output')).toHaveText('6,883,602건')
+    await sample.getByRole('button', { name: '1분기' }).click()
+    await expect(sample.locator('output')).toHaveText('6,596,050건')
+    await expect(sample.getByRole('link', { name: '이 자료로 시각화' })).toHaveAttribute('href', '/viz/upload?example=seoul&quarter=1')
+    await expect(sample.getByRole('link', { name: '두 분기 비교하기' })).toHaveAttribute('href', '/compare?example=seoul')
+    await expect(page.getByRole('region', { name: '대표 예시', exact: true })).toBeVisible()
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, width + 'px 홈 지도')
   }
 
   // 외부 도구 연결: 버튼 하나 → QGIS(베타)·AI(MCP) 두 갈래, Esc로 닫힘
@@ -128,7 +145,7 @@ test('홈·시각화 탐색은 데스크톱과 모바일에서 대표 예시와 
   await expect(page.getByRole('link', { name: /AI 연결 \(MCP\)/ })).toHaveAttribute('href', '/ai')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('link', { name: /QGIS 연결/ })).toBeHidden()
-  await page.getByRole('navigation', { name: '시작', exact: true }).getByRole('link', { name: '대표 예시 3개' }).click()
+  await page.getByRole('navigation', { name: '시작', exact: true }).getByRole('link', { name: '처리 단계 보기' }).click()
   await expect(page).toHaveURL(base + '/viz#examples')
   await expect(page.getByRole('heading', { name: '대표 예시로 시작하기' })).toBeInViewport()
   assert.deepEqual(faults, [])
@@ -198,6 +215,8 @@ test('홈 본문에서 노트 목록과 다섯 질문으로 직접 이동하고 
     await page.setViewportSize({ width, height: 844 })
     await page.goto(base)
     const all = notebook.getByRole('link', { name: '개념 정리노트', exact: true })
+    await expect(all).toBeVisible()
+    await all.scrollIntoViewIfNeeded()
     await expect(all).toBeInViewport()
     await expect(all).toHaveAttribute('href', '/notes')
     await all.click()
@@ -1346,4 +1365,85 @@ test('상권 점수에서 모임 장소로, 산책로와 실시간 혼잡도에�
   }
 
   assert.deepEqual(errors, [])
+})
+
+test('홈 체험 자료는 선택한 분기 파일을 열고 두 분기를 자치구로 연결하며 사용자 자료를 전송하지 않는다', { timeout: 45000 }, async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 840 } })
+  const errors: string[] = []
+
+  page.on('pageerror', err => errors.push(err.message))
+  await page.route('**/*', route => {
+    const request = route.request()
+
+    if (request.method() === 'POST') errors.push('전송 시도')
+
+    return request.url().startsWith(base + '/') && request.method() === 'GET' ? route.continue() : route.abort()
+  })
+  await page.goto(base, { waitUntil: 'networkidle' })
+  const sample = page.getByRole('region', { name: '서울 주말 외식 결제' })
+
+  await sample.getByRole('button', { name: '1분기' }).click()
+  await sample.getByRole('link', { name: '이 자료로 시각화' }).click()
+  await expect(page.getByText('서울 외식업 2026년 1분기.geojson', { exact: true })).toBeVisible()
+  await expect(page.getByText('전체 25건 · 정상 25건 · 오류 0건')).toBeVisible()
+  const pending = page.waitForEvent('download')
+
+  await page.getByRole('button', { name: '체험 자료 GeoJSON 저장' }).click()
+  const download = await pending
+
+  assert.equal(download.suggestedFilename(), '서울 외식업 2026년 1분기.geojson')
+  await page.getByRole('button', { name: /원본 미리보기/ }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '파일 빼기' }).click()
+  await expect(page.getByRole('button', { name: '지도에서 보기' })).toBeDisabled()
+  await page.goto(base, { waitUntil: 'networkidle' })
+  await sample.getByRole('link', { name: '두 분기 비교하기' }).click()
+  const filters = page.getByRole('group', { name: '변경 유형' })
+
+  await expect(filters.getByRole('button', { name: /속성/ })).toHaveText('속성 25')
+  await expect(filters.getByRole('button', { name: /위치·형상/ })).toHaveText('위치·형상 0')
+  await page.getByRole('button', { name: '강남구', exact: true }).click()
+  const detail = page.getByRole('complementary', { name: '항목 상세' })
+
+  await expect(detail).toContainText('주말 외식 추정 결제 건수')
+  await expect(detail).toContainText(/6,?596,?050/)
+  await expect(detail).toContainText(/6,?883,?602/)
+  await page.getByLabel('식별자 검색').fill('강남구')
+  const report = page.waitForEvent('download')
+
+  await page.getByRole('button', { name: '엑셀 보고서 저장' }).click()
+  const book = new ExcelJS.Workbook()
+  const contents = await readFile(await (await report).path())
+
+  await book.xlsx.load(new Uint8Array(contents).buffer)
+  assert.equal(book.getWorksheet('비교 요약')?.getCell('B8').value, 1)
+  assert.equal(book.getWorksheet('항목별 변경')?.getCell('A2').value, '강남구')
+  assert.equal(book.getWorksheet('항목별 변경')?.getCell('H2').value, '6596050')
+  assert.equal(book.getWorksheet('항목별 변경')?.getCell('I2').value, '6883602')
+  await page.getByRole('button', { name: '파일·설정 변경' }).click()
+  await expect(page.getByLabel('1번째 파일 식별자')).toHaveValue('p:자치구')
+  await page.getByRole('button', { name: '모두 빼기' }).click()
+  await expect(page.getByRole('button', { name: '비교하기', exact: true })).toBeDisabled()
+  await page.goto(base + '/compare', { waitUntil: 'networkidle' })
+  await expect(page.getByRole('region', { name: '시계열 타임라인' })).toHaveCount(0)
+  assert.deepEqual(errors, [])
+})
+
+test('홈 지도 자료를 못 읽어도 도구는 열리고 다시 시도할 수 있다', async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  let attempts = 0
+
+  await page.route('**/seoul-areas-dining-*.json', route => ++attempts === 1 ? route.abort() : route.continue())
+  await page.goto(base, { waitUntil: 'networkidle' })
+  await expect(page.getByRole('navigation', { name: '데이터 도구', exact: true }).getByRole('link')).toHaveCount(3)
+  await page.getByRole('button', { name: '다시 시도', exact: true }).click()
+  await expect(page.getByLabel('자치구 선택').locator('option')).toHaveCount(25)
+  assert.equal(attempts, 2)
 })

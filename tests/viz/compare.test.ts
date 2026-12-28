@@ -168,7 +168,7 @@ test('여러 파일을 한 번에 넣고 타임라인에서 이동, 재생, 비�
   await page.getByLabel('공통 식별자').selectOption('p:code')
   await page.getByLabel('배경지도 표시').uncheck()
   await page.getByLabel('3번째 시점 이름').fill('7월')
-  const start = page.getByRole('button', { name: '비교하기' })
+  const start = page.getByRole('button', { name: '비교하기', exact: true })
 
   await start.click()
   await expect(page.getByRole('alert')).toContainText('중복')
@@ -243,7 +243,7 @@ test('시점 파일의 좌표 오류와 제외할 열을 확인한 뒤 변경분
   ])
   await expect(page.getByLabel('공통 식별자')).toHaveValue('p:관리번호')
   await expect(page.getByText('4행 · 위도 누락')).toBeVisible()
-  const compare = page.getByRole('button', { name: '비교하기' })
+  const compare = page.getByRole('button', { name: '비교하기', exact: true })
 
   await expect(compare).toBeDisabled()
   await page.getByLabel('오류 1건을 제외하고 정상 항목만 비교').check()
@@ -305,7 +305,7 @@ test('엑셀 한 파일에서 비교할 시트만 골라 여러 시점을 탐색
   await expect(page.getByRole('alert')).toContainText('엑셀 파일')
   await expect(page.getByLabel('3번째 시점 이름')).toHaveValue('2026')
   await page.getByLabel('배경지도 표시').uncheck()
-  await page.getByRole('button', { name: '비교하기' }).click()
+  await page.getByRole('button', { name: '비교하기', exact: true }).click()
   const slider = page.getByRole('slider', { name: '시점 선택' })
 
   await expect(slider).toHaveAttribute('aria-valuetext', '2024')

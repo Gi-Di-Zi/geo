@@ -8,9 +8,9 @@ export const mapProject = { id: 'map', name: '분석 지도', base: '/map' }
 export const notesProject = { id: 'notes', name: '개념 정리노트', base: '/notes', summary: '지도에 쓰이는 개념을 질문별로 풀었습니다. 그림과 비교표, 참고 자료를 함께 살펴보세요.' }
 
 export const dataTools = [
-  { to: '/viz/upload', name: '공간 파일 시각화' },
-  { to: linkProject.base, name: '주소·코드 변환' },
-  { to: '/compare', name: '공간 파일 비교' },
+  { id: 'upload', to: '/viz/upload', name: '공간 파일 시각화', description: '엑셀·CSV·GeoJSON 등을 지도에서 보거나 파일로 받습니다.' },
+  { id: 'link', to: linkProject.base, name: '주소·코드 변환', description: '주소, 우편번호, 행정구역 코드와 좌표를 찾습니다.' },
+  { id: 'compare', to: '/compare', name: '공간 파일 비교', description: '시점별로 추가·삭제된 항목과 위치·속성 변화를 살펴봅니다.' },
 ]
 
 /** 기존 시각화 경로로 바로 가는 대표 예시. 새 페이지나 별도 데이터는 만들지 않는다. */
