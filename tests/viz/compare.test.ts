@@ -222,3 +222,51 @@ test('여러 파일을 한 번에 넣고 타임라인에서 이동, 재생, 비�
   await expect(filters.getByRole('button', { name: /동일/ })).toHaveText('동일 1')
   assert.deepEqual(faults, [])
 })
+
+test('시점 파일의 좌표 오류와 제외할 열을 확인한 뒤 변경분과 검토 대상을 나눈다', async t => {
+  const browser = await chromium.launch(process.env.VIZ_BROWSER_PATH ? { executablePath: process.env.VIZ_BROWSER_PATH } : { channel: 'chrome' })
+
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 360, height: 840 } })
+  const posts: string[] = []
+
+  page.on('request', request => {
+    if (request.method() === 'POST') posts.push(request.url())
+  })
+  await page.goto(base + '/compare', { waitUntil: 'networkidle' })
+  const header = '관리번호,경도,위도,요금,데이터기준일자\n'
+
+  await page.getByLabel('비교 파일 선택').setInputFiles([
+    file('10월.csv', header + '001,127,37,100,10\n002,127,38,100,10\n003,128,37,100,10'),
+    file('11월.csv', header + '001,127,37,100,11\n002,127,38,200,11\n003,128,,100,11'),
+  ])
+  await expect(page.getByLabel('공통 식별자')).toHaveValue('p:관리번호')
+  await expect(page.getByText('4행 · 위도 누락')).toBeVisible()
+  const compare = page.getByRole('button', { name: '비교하기' })
+
+  await expect(compare).toBeDisabled()
+  await page.getByLabel('오류 1건을 제외하고 정상 항목만 비교').check()
+  await page.locator('summary').filter({ hasText: '비교할 속성' }).click()
+  await page.getByRole('button', { name: '기준일·수정일 제외' }).click()
+  await expect(page.getByRole('checkbox', { name: '데이터기준일자' })).not.toBeChecked()
+  await expect(page.getByRole('checkbox', { name: '요금' })).toBeChecked()
+  await page.getByLabel('배경지도 표시').uncheck()
+  await checkWidth(page)
+  await screenshot(page, 'quality-compare')
+  await compare.click()
+  const filters = page.getByRole('group', { name: '변경 유형' })
+
+  await expect(filters.getByRole('button')).toHaveText(['변경 전체 1', '추가 0', '삭제 0', '위치·형상 0', '속성 1', '확인 필요 1', '동일 1'])
+  await filters.getByRole('button', { name: /변경 전체/ }).click()
+  const report = JSON.parse(await download(page, 'GeoJSON'))
+
+  assert.equal(report.features.length, 1)
+  assert.deepEqual(report.features[0].properties.fields, ['요금'])
+  assert.deepEqual(report.features[0].properties.ignored_fields, ['데이터기준일자'])
+  await page.getByRole('button', { name: '파일·설정 변경' }).click()
+  await page.locator('summary').filter({ hasText: '비교할 속성' }).click()
+  await page.getByRole('button', { name: '모두 선택' }).click()
+  await compare.click()
+  await expect(filters.getByRole('button', { name: /변경 전체/ })).toHaveText('변경 전체 2')
+  assert.deepEqual(posts, [])
+})

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { object, optional, string } from 'zod/mini'
+import { decodeSpatial, fileLimit, inspectSpatial, type SpatialCheck } from '#shared/spatial-quality'
 import { sniff, type Sniff } from '#shared/sniff'
 import { kindLabels, viewers } from '#shared/viewers'
 import type { Form, FormatSpec, Priority, StatusEntry, ViewerId } from '#shared/types'
@@ -22,6 +23,44 @@ const groups = categories.map(category => ({
 
 const file = shallowRef<File>()
 const found = shallowRef<Sniff>()
+const quality = shallowRef<SpatialCheck>()
+const qualityNote = ref('')
+const approved = ref(false)
+const checked = computed(() => format.value.category === 'vector-2d' || format.value.id === 'csv' ? quality.value : undefined)
+
+const filtered = computed(() => {
+  const text = checked.value?.filtered
+
+  return text && file.value ? new File([text], file.value.name, { type: file.value.type }) : undefined
+})
+
+function resetCheck() {
+  quality.value = undefined
+  qualityNote.value = ''
+  approved.value = false
+}
+
+async function checkFile(next: File, result: Sniff) {
+  if (result.srs || !result.picks.some(f => ['attribute/csv', 'vector-2d/geojson'].includes(keyOf(f)))) return
+
+  if (next.size > fileLimit) {
+    qualityNote.value = '브라우저에서 좌표·도형을 검사할 수 있는 크기(2MiB)를 넘었습니다.'
+
+    return
+  }
+
+  try {
+    const text = await decodeSpatial(next)
+
+    if (file.value === next) quality.value = inspectSpatial(next.name, text)
+  } catch (cause) {
+    if (file.value !== next) return
+    const reason = cause instanceof SyntaxError ? 'JSON 문법을 확인하세요.' : cause instanceof Error ? cause.message : '파일을 확인하세요.'
+
+    qualityNote.value = '좌표·도형 검사 미완료 · ' + reason
+  }
+}
+
 const formatId = ref('')
 const method = ref<string>()
 const preferred = ref<ViewerId>()
@@ -132,7 +171,18 @@ const example = computed(() => {
 
 const srsOk = computed(() => !found.value?.srs || /^EPSG:\d{4,6}$/.test(srs.value.trim()))
 
-const canStart = computed(() => sent.value === null && !!found.value?.picks.includes(format.value) && srsOk.value
+const validSelection = computed(() => {
+  const check = checked.value
+
+  if (!check) return true
+
+  if (!check.rows.length) return false
+
+  return !check.issues.length || (approved.value && !!filtered.value)
+})
+
+const canStart = computed(() => sent.value === null && validSelection.value
+  && !!found.value?.picks.includes(format.value) && srsOk.value
   && !plan.value.blocked && (download.value || !!viewer.value) && !!chosen.value?.primary && chosen.value.fit !== 'unsupported')
 
 function selectViewer(id: ViewerId) {
@@ -147,6 +197,7 @@ function selectFormat(event: Event) {
 function clearFile() {
   file.value = undefined
   found.value = undefined
+  resetCheck()
   error.value = ''
   srs.value = ''
 
@@ -170,6 +221,7 @@ async function take(files?: FileList | null) {
 
   file.value = next
   found.value = undefined
+  resetCheck()
   error.value = ''
   srs.value = ''
 
@@ -181,6 +233,9 @@ async function take(files?: FileList | null) {
 
   try {
     const result = await sniff(next, next.name, formats)
+
+    if (file.value !== next) return
+    await checkFile(next, result)
 
     if (file.value !== next) return
     const selected = result.picks.find(f => keyOf(f) === formatId.value)
@@ -219,7 +274,7 @@ function send() {
   if (delivery.value === 'file') body.append('form', form.value)
 
   if (found.value?.srs) body.append('srs', srs.value.trim())
-  body.append('file', file.value)
+  body.append('file', filtered.value ?? file.value)
 
   const x = new XMLHttpRequest()
 
@@ -260,6 +315,50 @@ function send() {
 
       <fieldset class="workspace" :disabled="sent !== null">
         <legend class="sr-only">공간 파일 시각화 설정</legend>
+        <section class="file source" aria-labelledby="file-title">
+          <h2 id="file-title">내 파일</h2>
+          <label class="drop" :class="{ over }" @dragenter.prevent="over = true" @dragover.prevent="over = true" @dragleave.self="over = false" @drop.prevent="take($event.dataTransfer?.files)">
+            <input ref="input" type="file" class="sr-only" aria-label="파일 선택" @change="take(input?.files)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /></svg>
+            <strong>{{ file?.name ?? '파일을 끌어 놓거나 선택하세요' }}</strong>
+            <span class="small muted">{{ file ? bytes(file.size) : category.name + ' · ' + accept }}</span>
+            <span class="btn">{{ file ? '다른 파일 선택' : '파일 선택' }}</span>
+          </label>
+          <div v-if="file" class="inspection" aria-live="polite">
+            <button type="button" class="btn clear" @click="clearFile">파일 빼기</button>
+            <template v-if="found?.picks.length">
+              <strong>{{ category.name }} · {{ format.name }}</strong>
+              <p v-if="found.picks.length > 1" class="small">가능한 형식이 {{ found.picks.length }}개입니다. 확장자 선택에서 확인하세요.</p>
+              <p class="small muted">{{ found.facts.join(' · ') }}</p>
+              <p v-for="warning in found.warns" :key="warning" class="small warning">{{ warning }}</p>
+            </template>
+            <span v-else-if="!error">파일을 확인하고 있습니다.</span>
+          </div>
+          <p v-if="error || plan.blocked" role="alert" class="error">{{ error || plan.blocked }}</p>
+          <NuxtLink v-if="file && error.includes('좌표 열')" class="small" to="/link">주소만 있다면 주소·코드 변환에서 한 건씩 검색하세요 →</NuxtLink>
+          <FileQuality v-if="file && checked" :check="checked" :name="file.name" />
+          <p v-if="qualityNote" class="small warning">{{ qualityNote }}</p>
+          <p v-if="checked && !checked.rows.length" class="error" role="alert">표시할 항목이 없습니다. 좌표와 파일 형식을 확인하세요.</p>
+          <label v-if="filtered" class="small approval">
+            <input v-model="approved" type="checkbox"> 오류 항목을 제외하고 정상 {{ checked?.rows.length }}건만 서버에 전송
+          </label>
+          <FilePreview
+            v-if="!download && file && checked?.rows.length && found?.picks.includes(format) && !found.srs && viewer
+              && (keyOf(format) === 'vector-2d/geojson' || keyOf(format) === 'attribute/csv')"
+            :rows="checked.rows" :viewer :color="category.color" :partial="!!filtered"
+          />
+          <div v-if="found?.srs" class="field">
+            <label for="srs-in">원본 좌표계</label>
+            <p class="small muted">{{ found.srs.why }}</p>
+            <input id="srs-in" v-model="srs" list="srs-list" placeholder="EPSG:5186" autocomplete="off" spellcheck="false">
+            <datalist id="srs-list">
+              <option v-for="[code, desc] in SRS_LIST" :key="code" :value="code">{{ desc }}</option>
+            </datalist>
+            <span v-if="!srsOk" class="small error">EPSG:번호 형식으로 입력하세요.</span>
+          </div>
+          <p class="small muted">파일 한 개, 최대 {{ MAX_UPLOAD_BYTES / 1024 ** 2 }}MiB · ZIP 해제 후 200MiB까지<br>SHP는 관련 파일과 함께 ZIP으로 묶어 주세요.</p>
+        </section>
+
         <section class="settings" aria-label="시각화 설정">
           <div class="field">
             <h2 id="result-mode">결과 선택</h2>
@@ -351,42 +450,8 @@ function send() {
           </details>
         </section>
 
-        <section class="file" aria-labelledby="file-title">
-          <h2 id="file-title">내 파일</h2>
-          <label class="drop" :class="{ over }" @dragenter.prevent="over = true" @dragover.prevent="over = true" @dragleave.self="over = false" @drop.prevent="take($event.dataTransfer?.files)">
-            <input ref="input" type="file" class="sr-only" aria-label="파일 선택" @change="take(input?.files)">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /></svg>
-            <strong>{{ file?.name ?? '파일을 끌어 놓거나 선택하세요' }}</strong>
-            <span class="small muted">{{ file ? bytes(file.size) : category.name + ' · ' + accept }}</span>
-            <span class="btn">{{ file ? '다른 파일 선택' : '파일 선택' }}</span>
-          </label>
-          <div v-if="file" class="inspection" aria-live="polite">
-            <button type="button" class="btn clear" @click="clearFile">파일 빼기</button>
-            <template v-if="found?.picks.length">
-              <strong>{{ category.name }} · {{ format.name }}</strong>
-              <p v-if="found.picks.length > 1" class="small">가능한 형식이 {{ found.picks.length }}개입니다. 확장자 선택에서 확인하세요.</p>
-              <p class="small muted">{{ found.facts.join(' · ') }}</p>
-              <p v-for="warning in found.warns" :key="warning" class="small warning">{{ warning }}</p>
-            </template>
-            <span v-else-if="!error">파일을 확인하고 있습니다.</span>
-          </div>
-          <p v-if="error || plan.blocked" role="alert" class="error">{{ error || plan.blocked }}</p>
-          <FilePreview
-            v-if="!download && file && file.size <= 1024 ** 2 && found?.picks.includes(format) && !found.srs && viewer
-              && (keyOf(format) === 'vector-2d/geojson' || keyOf(format) === 'attribute/csv')"
-            :file :viewer :color="category.color" :csv="format.id === 'csv'"
-          />
-          <div v-if="found?.srs" class="field">
-            <label for="srs-in">원본 좌표계</label>
-            <p class="small muted">{{ found.srs.why }}</p>
-            <input id="srs-in" v-model="srs" list="srs-list" placeholder="EPSG:5186" autocomplete="off" spellcheck="false">
-            <datalist id="srs-list">
-              <option v-for="[code, desc] in SRS_LIST" :key="code" :value="code">{{ desc }}</option>
-            </datalist>
-            <span v-if="!srsOk" class="small error">EPSG:번호 형식으로 입력하세요.</span>
-          </div>
-          <p class="small muted">파일 한 개, 최대 {{ MAX_UPLOAD_BYTES / 1024 ** 2 }}MiB · ZIP 해제 후 200MiB까지<br>SHP는 관련 파일과 함께 ZIP으로 묶어 주세요.</p>
-          <div v-if="chosen?.primary && (download || viewer)" class="result" aria-live="polite">
+        <section class="file action" aria-label="처리 결과와 실행">
+          <div v-if="!error && chosen?.primary && (download || viewer)" class="result" aria-live="polite">
             <strong>{{ format.extensions[0] }} → {{ chosen.title }} → {{ download ? kindLabels[chosen.primary.kind] : viewer?.name }}</strong>
             <p v-if="download" class="small">다운로드 · {{ chosen.primary.label }}<span v-for="extra in chosen.extras" :key="extra.id"> · {{ extra.label }}</span></p>
             <p v-else class="small">표시 형식 · {{ kindLabels[chosen.primary.kind] }}</p>
@@ -410,11 +475,16 @@ function send() {
 .body { max-width: 72rem; padding-block: 32px 56px; }
 h1 { font-size: var(--fs-4); margin-bottom: 6px; }
 .workspace {
-  display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: clamp(24px, 4vw, 64px);
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: 20px clamp(24px, 4vw, 52px); grid-template-rows: auto 1fr;
   align-items: start; min-width: 0; margin: 28px 0 0; border: 0; padding: 0;
 }
 .settings, .file, .field, .options { display: grid; gap: 8px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .settings { gap: 22px; }
+.approval { color: #784509; }
+@media (min-width: 761px) {
+  .settings { grid-column: 2; grid-row: 1 / span 2; }
+  .action { grid-column: 1; }
+}
 h2, label, summary { font-size: var(--fs-1); line-height: 1.5; font-weight: 700; }
 select, input[list], .choices button {
   font: inherit; min-width: 0; color: var(--ink); padding: 9px 12px; background: var(--surface);
@@ -450,7 +520,7 @@ details { border-top: 1px solid var(--rule); padding-top: 16px; }
 .drop svg { width: 32px; height: 32px; fill: none; stroke: var(--link); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .drop .btn { margin-top: 6px; }
 .clear { float: right; margin: 0 0 4px 8px; }
-.result { padding-top: 14px; border-top: 1px solid var(--rule); }
+
 .warning { color: #8A5300; }
 .error { color: #B42318; }
 .start { justify-content: center; background: var(--link); color: white; font-weight: 700; font-size: var(--fs-1); min-height: 46px; }

@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { changesAt, timelineExtent, type Frame } from '#shared/compare/timeline'
 
-const props = defineProps<{ frames: Frame[]; basemap: boolean; tolerance: number }>()
+const props = defineProps<{ frames: Frame[]; basemap: boolean; tolerance: number; ignored: string[] }>()
 const position = ref(props.frames.length > 2 ? 0 : 1)
 const anchor = ref<'previous' | 'start'>('previous')
 const playing = ref(false)
 const last = computed(() => props.frames.length - 1)
 const current = computed(() => props.frames[position.value]!)
 const baseline = computed(() => position.value === 0 ? undefined : props.frames[anchor.value === 'start' ? 0 : position.value - 1])
-const period = computed(() => ({ before: baseline.value?.label ?? '', after: current.value.label }))
-const items = computed(() => changesAt(baseline.value, current.value, props.tolerance))
+const period = computed(() => ({ before: baseline.value?.label ?? '', after: current.value.label, ignored: props.ignored }))
+const items = computed(() => changesAt(baseline.value, current.value, props.tolerance, props.ignored))
 const bounds = computed(() => timelineExtent(props.frames))
 let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -44,6 +44,7 @@ onBeforeUnmount(pause)
 <template>
   <CompareResults :items :basemap :tolerance :period :bounds :series="frames.length > 2" @inspect="pause">
     <section class="timeline" aria-label="시계열 타임라인">
+      <p v-if="ignored.length" class="small muted exclusions">비교 제외 열 · {{ ignored.join(', ') }}</p>
       <div class="caption">
         <div class="dates">
           <span v-if="baseline" class="muted">{{ baseline.label }} → </span>
@@ -86,6 +87,7 @@ onBeforeUnmount(pause)
 </template>
 
 <style scoped>
+.exclusions { margin-bottom: 8px; overflow-wrap: anywhere; }
 .timeline { padding: 14px 18px; background: white; border: 1px solid var(--rule); border-radius: var(--r-tile); margin-bottom: 12px; }
 .caption, .player, .transport, label, .btn { display: flex; align-items: center; }
 .caption { justify-content: space-between; gap: 10px; }

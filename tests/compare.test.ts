@@ -5,6 +5,7 @@ import { changeLabel, compareFiles, matches } from '../shared/compare/changes.ts
 import { featureId, fileLimit, parseDataset, readDataset } from '../shared/compare/input.ts'
 import { csvReport, geoReport } from '../shared/compare/export.ts'
 import { byTime, changesAt, maxPeriods, timeline, timelineExtent } from '../shared/compare/timeline.ts'
+import { inspectSpatial, issueCsv } from '../shared/spatial-quality.ts'
 import { readDelimited } from '../shared/link/delimited.ts'
 
 const table = (data: string) => parseDataset('sheet.CSV', 'id,경도,위도,name\n' + data)
@@ -148,4 +149,69 @@ test('파일 안의 시점 열을 나눌 때 원본과 원본 순번을 보존�
   const rows = Array.from({ length: maxPeriods + 1 }, (_, i) => 'A,126,37,' + i)
 
   assert.throws(() => timeline([source(1, '기록', rows.join('\n'))], 'p:name'), /최대/)
+})
+
+test('좌표 오류를 원본 순번별로 분리하고, 정상 CSV의 따옴표·줄바꿈·앞자리 0을 유지한다', () => {
+  const source = 'id;lon;lat;명칭\r\n001;127;37;"a;""b""\n가"\r\n002;127;;=private\r\n003;127;가;나\r\n004;127;91;다\r\n005;127;37\r\n006;0;0;라'
+  const result = inspectSpatial('data.csv', source)
+
+  assert.deepEqual(result.rows.map(r => r.row), [2, 7])
+  assert.deepEqual(result.issues.map(r => r.row), [3, 4, 5, 6])
+  assert.match(issueCsv(result.issues), /위도 누락/)
+  assert.doesNotMatch(issueCsv(result.issues), /private/)
+  assert.ok(result.filtered)
+  const cleaned = parseDataset('data.csv', result.filtered)
+
+  assert.equal(cleaned.rows[0]?.fields.get('명칭'), 'a;"b"\n가')
+  assert.equal(cleaned.rows[0]?.fields.get('id'), '001')
+  assert.deepEqual(cleaned.rows[1]?.geometry.coordinates, [0, 0])
+  assert.equal(cleaned.issues.length, 0)
+})
+
+test('GeoJSON 오류가 정상 객체를 가리지 않고, 도형 오류로 빠진 항목은 신규·삭제로 판단하지 않는다', () => {
+  const valid = { type: 'Feature', id: 1, properties: { label: '유지' }, geometry: { type: 'Point', coordinates: [127, 37] } }
+  const broken = { ...valid, id: 2, geometry: null }
+  const full = JSON.stringify({ type: 'FeatureCollection', features: [valid, broken] })
+  const inspected = inspectSpatial('data.json', full)
+
+  assert.equal(inspected.issues[0]?.row, 2)
+  assert.ok(inspected.filtered)
+  assert.deepEqual(JSON.parse(inspected.filtered).features, [valid])
+  const previous = table('1,127,37,a\n2,127,38,b\n3,127,39,c')
+  const next = parseDataset('data.json', full)
+  const changes = compareFiles(previous, next, 'p:id', featureId, 0)
+
+  assert.equal(changes.find(row => row.key === '2')?.kind, 'review')
+  assert.equal(changes.find(row => row.key === '3')?.kind, 'removed')
+  assert.equal(compareFiles(next, previous, featureId, 'p:id', 0).find(row => row.key === '2')?.kind, 'review')
+  assert.equal(compareFiles(previous, table('1,127,37,a\n,,37,x'), 'p:id', 'p:id', 0)[1]?.kind, 'review')
+})
+
+test('시점별 파일에서도 기준일을 제외하면 요금 변경만 남고 원본 속성과 제외 조건은 저장된다', () => {
+  const snapshots = ['10', '11', '12'].map(month => ({
+    label: month, field: 'p:id',
+    data: parseDataset(month + '.csv', 'id,x,y,요금,데이터기준일자\nA,127,37,100,' + month + '\nB,127,38,' + (month === '12' ? 200 : 100) + ',' + month),
+  }))
+
+  const ignored = ['데이터기준일자']
+
+  assert.equal(changesAt(snapshots[0], snapshots[1]!, 0).filter(item => matches(item, 'changes')).length, 2)
+  assert.equal(changesAt(snapshots[0], snapshots[1]!, 0, ignored).filter(item => matches(item, 'changes')).length, 0)
+  const items = changesAt(snapshots[1], snapshots[2]!, 0, ignored)
+  const period = { before: '11', after: '12', ignored }
+
+  assert.deepEqual(items.map(item => item.fields), [[], ['요금']])
+  assert.match(csvReport(items, 0, period), /비교 제외 열/)
+  const saved = JSON.parse(geoReport(items, 0, period)).features[1].properties
+
+  assert.equal(saved.after.데이터기준일자, '12')
+  assert.deepEqual(saved.ignored_fields, ignored)
+})
+
+test('시점 열로 나눌 때 오류 행의 소속과 시점 누락을 확인한다', () => {
+  const frames = timeline([source(1, '자료', 'A,127,37,1\nA,127,,2\nB,127,37,2\nA,127,37,3')], 'p:name')
+
+  assert.deepEqual(frames.map(frame => frame.data.issues.length), [0, 1, 0])
+  assert.equal(changesAt(frames[0], frames[1]!, 0)[0]?.kind, 'review')
+  assert.throws(() => timeline([source(1, '자료', 'A,127,37,1\nA,127,,2\nA,127,37,3')], 'p:name'), /정상 좌표/)
 })

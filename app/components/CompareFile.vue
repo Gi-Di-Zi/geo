@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { readDataset } from '#shared/compare/input'
+import { NoValidLocations, readDataset } from '#shared/compare/input'
 import { byTime, maxBytes, maxPeriods, maxRows, type TimelineFile } from '#shared/compare/timeline'
 
 const files = defineModel<TimelineFile[]>({ required: true })
@@ -7,6 +7,7 @@ const loading = defineModel<boolean>('loading', { required: true })
 const timeField = defineModel<string>('timeField', { required: true })
 const error = defineModel<string>('error', { required: true })
 const over = ref(false)
+const rejected = shallowRef<NoValidLocations>()
 const input = ref<HTMLInputElement>()
 const single = computed(() => files.value.length === 1 ? files.value[0] : undefined)
 const first = computed(() => files.value[0])
@@ -38,6 +39,7 @@ async function load(list: FileList | null) {
   over.value = false
 
   if (!list?.length || loading.value) return
+  rejected.value = undefined
   const selected = Array.from(list)
 
   if (input.value) input.value.value = ''
@@ -52,18 +54,18 @@ async function load(list: FileList | null) {
 
   loading.value = true
   const batch: TimelineFile[] = []
-  let count = existing.reduce((sum, item) => sum + item.data.rows.length, 0)
+  let count = existing.reduce((sum, item) => sum + item.data.rows.length + item.data.issues.length, 0)
   let id = Math.max(0, ...existing.map(item => item.id))
 
   try {
     for (const file of selected) {
       const data = await readDataset(file)
 
-      count += data.rows.length
+      count += data.rows.length + data.issues.length
 
       if (count > maxRows) throw new Error('전체 항목 수가 ' + maxRows.toLocaleString('ko-KR') + '개를 넘었습니다.')
       const matched = data.keys.find(key => key.value === existing[0]?.field)
-      const suggested = data.keys.find(key => /^(id|fid|objectid|gid|고유번호|식별자|GeoJSON 객체 ID)$/i.test(key.label))
+      const suggested = data.keys.find(key => /^(id|fid|objectid|gid|관리번호|주차장관리번호|고유번호|식별자|GeoJSON 객체 ID)$/i.test(key.label))
 
       // 시점 이름과 식별자만 바뀐다. 도형과 속성 데이터는 반응형으로 감싸지 않는다.
       batch.push(shallowReactive({
@@ -75,6 +77,7 @@ async function load(list: FileList | null) {
     files.value = [...existing, ...batch.sort(byTime)]
     timeField.value = ''
   } catch (cause) {
+    if (cause instanceof NoValidLocations) rejected.value = cause
     error.value = (selected[batch.length]?.name ?? '') + ' · ' + (cause instanceof Error ? cause.message : '파일을 읽지 못했습니다.')
   } finally {
     loading.value = false
@@ -96,6 +99,8 @@ async function load(list: FileList | null) {
       <span class="btn">{{ files.length ? '파일 추가' : '파일 선택' }}</span>
     </label>
     <p v-if="error" class="small problem" role="alert">{{ error }}</p>
+    <FileQuality v-if="rejected && error" :check="rejected.check" :name="rejected.nameOfFile" />
+    <NuxtLink v-if="error.includes('경도와 위도 열')" class="small" to="/link">주소·코드로 한 건씩 검색하기 →</NuxtLink>
     <fieldset v-if="first" :disabled="loading" @input="error = ''">
       <div class="head">
         <h2>선택한 파일 {{ files.length }}개</h2>
@@ -137,6 +142,7 @@ async function load(list: FileList | null) {
             </template>
             <button class="btn" type="button" :aria-label="item.data.name + ' 빼기'" @click="remove(item.id)">빼기</button>
           </div>
+          <FileQuality v-if="item.data.issues.length" class="quality" :name="item.data.name" :check="item.data" />
         </li>
       </ol>
     </fieldset>
@@ -144,6 +150,7 @@ async function load(list: FileList | null) {
 </template>
 
 <style scoped>
+.quality { grid-column: 1 / -1; min-width: 0; }
 .file { display: grid; gap: 14px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .drop, .head, .name, .buttons { display: flex; gap: 12px; align-items: center; }
 .drop {

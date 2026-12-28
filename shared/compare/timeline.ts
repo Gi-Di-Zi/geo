@@ -1,6 +1,8 @@
 import { compareFiles, type Change } from './changes.ts'
 import { keyValue, type Dataset, type Entry } from './input.ts'
 
+import type { SpatialIssue } from '../spatial-quality.ts'
+
 export const maxPeriods = 60
 export const maxRows = 50000
 export const maxBytes = 20 * 1024 ** 2
@@ -19,6 +21,7 @@ export interface TimelineFile extends Frame {
 export interface Period {
   before: string
   after: string
+  ignored?: string[]
 }
 
 const order = new Intl.Collator('ko', { numeric: true })
@@ -61,12 +64,26 @@ export function timeline(files: TimelineFile[], timeField: string): Frame[] {
 
   if (groups.size < 2) throw new Error('서로 다른 시점이 두 개 이상 있는 열을 선택하세요.')
 
-  return Array.from(groups, ([label, rows]) => ({ data: { ...first.data, rows }, label, field: first.field })).sort(byTime)
+  const rejected = new Map<string, SpatialIssue[]>()
+
+  for (const issue of first.data.issues) {
+    const label = keyValue(issue, timeField)
+
+    if (!groups.has(label)) throw new Error('원본 순번 ' + issue.row + '의 시점을 확인하세요. 시점마다 정상 좌표가 하나 이상 필요합니다.')
+    const items = rejected.get(label) ?? []
+
+    items.push(issue)
+    rejected.set(label, items)
+  }
+
+  return Array.from(groups, ([label, rows]) => ({
+    data: { ...first.data, rows, issues: rejected.get(label) ?? [] }, label, field: first.field,
+  })).sort(byTime)
 }
 
 // 첫 시점은 원본 항목 그대로 보여 준다. 비교 대상이 생기기 전에는 추가·삭제로 세지 않는다.
-export function changesAt(before: Frame | undefined, after: Frame, tolerance: number): Change[] {
-  if (before) return compareFiles(before.data, after.data, before.field, after.field, tolerance)
+export function changesAt(before: Frame | undefined, after: Frame, tolerance: number, ignored: string[] = []): Change[] {
+  if (before) return compareFiles(before.data, after.data, before.field, after.field, tolerance, new Set(ignored))
 
   return after.data.rows.map(entry => ({
     key: keyValue(entry, after.field), after: entry, before: undefined,

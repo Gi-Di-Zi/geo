@@ -1,52 +1,93 @@
 <script setup lang="ts">
-const emit = defineEmits<{ select: [value: { address: string; jibunAddress: string; legalCode: string }] }>()
-type Postcode = new (options: { oncomplete: (data: unknown) => void; autoMapping: boolean; width: string; height: string }) => { embed: (container: HTMLElement, options?: { q?: string }) => void }
+import { maxLength, object, optional, string } from 'zod/mini'
+
+const field = optional(string().check(maxLength(2000)))
+
+const addressResult = object({
+  address: field, jibunAddress: field, roadAddress: field, userSelectedType: field, bcode: field, zonecode: field,
+})
+
+type SearchResult = ReturnType<typeof addressResult.parse>
+
+const emit = defineEmits<{ select: [value: { address: string; jibunAddress: string; legalCode: string; postcode: string }] }>()
+
+type Postcode = new (options: { oncomplete: (data: SearchResult) => void; autoMapping: boolean; width: string; height: string }) => { embed: (container: HTMLElement, options?: { q?: string }) => void }
+
 const dialog = ref<HTMLDialogElement>(), container = ref<HTMLDivElement>()
 const loading = ref(false), error = ref('')
 let live = true, opener: HTMLElement | null = null
-const postcode = () => (window as unknown as { kakao?: { Postcode?: Postcode } }).kakao?.Postcode
+
+declare global {
+  interface Window {
+    kakao?: { Postcode?: Postcode }
+  }
+}
+
+const postcode = () => window.kakao?.Postcode
+
 function load(): Promise<Postcode> {
   const ready = postcode()
+
   if (ready) return Promise.resolve(ready)
+
   return new Promise((resolve, reject) => {
     const script = document.createElement('script')
+
     const finish = (failed?: boolean) => {
       clearTimeout(timer); script.onload = null; script.onerror = null
       const constructor = postcode()
+
       if (failed || !constructor) { script.remove(); reject(new Error('주소 검색을 불러오지 못했습니다.')) }
       else resolve(constructor)
     }
+
     const timer = setTimeout(() => finish(true), 15_000)
     script.src = 'https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js'
     script.async = true; script.onload = () => finish(); script.onerror = () => finish(true)
     document.head.append(script)
   })
 }
-function selected(value: unknown) {
-  if (!live || !dialog.value?.open || !value || typeof value !== 'object') return
-  const data = value as Record<string, unknown>
-  const field = (key: string) => typeof data[key] === 'string' && data[key].length <= 2000 ? data[key].trim() : ''
-  const jibunAddress = field('jibunAddress'), legalCode = field('bcode')
-  const address = (data.userSelectedType === 'R' ? field('roadAddress') : jibunAddress) || field('address')
-  if (!address || !/^\d{10}$/.test(legalCode)) { error.value = '선택한 주소 정보를 확인하지 못했습니다. 다른 검색 결과를 선택해 주세요.'; return }
-  emit('select', { address, jibunAddress, legalCode })
+
+function selected(value: SearchResult) {
+  if (!live || !dialog.value?.open) return
+  const data = addressResult.safeParse(value).data
+  const jibunAddress = data?.jibunAddress?.trim() ?? ''
+  const legalCode = data?.bcode?.trim() ?? ''
+  const zone = data?.zonecode?.trim() ?? ''
+  const address = (data?.userSelectedType === 'R' ? data.roadAddress?.trim() : jibunAddress) || data?.address?.trim()
+
+  if (!address || !/^\d{10}$/.test(legalCode)) { error.value = '선택한 주소 정보를 확인하지 못했습니다. 다른 검색 결과를 선택해 주세요.';
+
+ return }
+
+  emit('select', { address, jibunAddress, legalCode, postcode: /^\d{5}$/.test(zone) ? zone : '' })
   dialog.value.close()
 }
+
 /** 검색어를 채운 카카오 주소 검색을 연다. 불러오지 못하면 창을 닫고 false를 돌려준다. */
 async function open(q = '') {
   if (loading.value) return true
-  error.value = ''; loading.value = true; opener = document.activeElement as HTMLElement | null
+  error.value = ''; loading.value = true; opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+
   if (!dialog.value?.open) dialog.value?.showModal()
   container.value?.replaceChildren()
+
   try {
     const Constructor = await load()
+
     if (live && dialog.value?.open && container.value) new Constructor({ oncomplete: selected, autoMapping: false, width: '100%', height: '100%' }).embed(container.value, { q })
+
     return true
-  } catch { dialog.value?.close(); return false }
+  } catch { dialog.value?.close();
+
+ return false }
   finally { if (live) loading.value = false }
 }
+
 function closed() { if (live) opener?.focus() }
+
 defineExpose({ open })
+
 onBeforeUnmount(() => { live = false; dialog.value?.close() })
 </script>
 

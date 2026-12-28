@@ -6,7 +6,7 @@ import { chromium, expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
 
 const baseURL = process.env.LINK_TEST_URL || 'http://localhost:3017'
-const evidence = resolve('.data/link/test-evidence')
+const evidence = resolve(process.env.VIZ_SCREENSHOTS_DIR || '.data/link/test-evidence')
 const postcodeScript = 'https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js'
 async function openTool(page: Page) {
   const response = await page.goto(`${baseURL}/link`)
@@ -44,6 +44,9 @@ function fixtureResult(body: any) {
   return { schemaVersion: '1', ruleVersion: 'geo-link-v1', version: 'web-all-fixture', reference: { version: 'web-all-fixture', available: true, source: '웹 흐름 fixture', sourceUrl: '', sourceDate: null, checkedAt: null, activatedAt: null, coverage: 'fixture', count: 1 }, options: body.options, rows, errors: {}, summary: { total: rows.length, input: rows.length, omittedDuplicates: 0, ok: rows.filter((row: any) => row.status === 'ok').length, needs_selection: 0, invalid: 0, not_found: 0, unavailable: 0 } }
 }
 async function mockResolve(page: Page) {
+  await page.route('**/api/link/capabilities', route => route.fulfill({ json: { features: Object.fromEntries(
+    ['legalRegions', 'administrativeRegions', 'location', 'postcode', 'legalBoundary'].map(name => [name, { state: 'available' }]),
+  ) } }))
   const requests: any[] = []
   await page.route('**/api/link/resolve', async route => { const body = route.request().postDataJSON(); requests.push(body); await route.fulfill({ json: fixtureResult(body) }) })
   return requests
@@ -245,4 +248,41 @@ test('SHP는 별도 버튼을 눌러야 요청되며 실패해도 모든 변환 
   const download = page.waitForEvent('download'); await button.click(); const artifact = await download; await artifact.saveAs(resolve(evidence, 'web-boundary-download-fixture.zip'))
   await expect(page.getByRole('status')).toContainText('경계 SHP 묶음을 내려받았습니다')
   assert.equal(calls.length, 2); assert.equal(downloads.length, 1)
+})
+
+test('사전과 외부 조회를 사용할 수 없을 때 직접 선택한 주소의 법정동과 우편번호만 보완한다', async t => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+
+  await page.route('**/api/link/capabilities', route => route.fulfill({ json: { features: Object.fromEntries(
+    ['legalRegions', 'administrativeRegions', 'location', 'postcode', 'legalBoundary'].map(name => [name, { state: 'setup_required' }]),
+  ) } }))
+  await page.route('**/api/link/resolve', route => {
+    const data = fixtureResult(route.request().postDataJSON())
+
+    for (const key of ['postcode', 'legal_region', 'location']) {
+      data.rows[0].conversions[key] = conversion('', { status: 'unavailable', errors: [{ code: 'SETUP', message: '연결 필요' }] })
+    }
+
+    return route.fulfill({ json: data })
+  })
+  await mockAddressSearch(page, { userSelectedType: 'R', roadAddress: '서울특별시 종로구 사직로 9', jibunAddress: '', bcode: '1111010100', zonecode: '03046' })
+  await openTool(page)
+  await expect(page.getByLabel('조회 가능 범위')).toContainText('주소 ↔ 좌표')
+  await searchBox(page).fill('사직로 9')
+  await searchBox(page).press('Enter')
+  await page.getByRole('button', { name: '검색 결과 선택' }).click()
+  const results = resultTable(page)
+
+  await expect(results.locator('[data-conversion=postcode] .value')).toHaveText('03046')
+  await expect(results.locator('[data-conversion=legal_region] .value')).toHaveText('1111010100')
+  await expect(results.locator('[data-conversion=location]')).toContainText('연결 필요')
+  await expect(results.locator('[data-conversion=postcode]')).not.toContainText('연결 필요')
+  await expect(page.getByRole('button', { name: '법정동 경계 SHP 다운로드' })).toHaveCount(0)
+  await searchBox(page).fill('1168010100')
+  await searchBox(page).press('Enter')
+  await expect(results.locator('[data-conversion=postcode]')).toContainText('연결 필요')
+  await expect(results).not.toContainText('03046')
 })

@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { Output, ViewerId } from '#shared/types'
+import type { Entry } from '#shared/spatial-quality'
 import { prepareFilePreview } from '~/utils/file-preview'
 
 const props = defineProps<{
-  file: File
+  rows: Entry[]
   viewer: { id: ViewerId; name: string; dims: string }
-  csv: boolean
+  partial: boolean
   color: string
 }>()
 
@@ -13,10 +14,8 @@ const { reset, move, camera } = useCamera()
 const { basemap } = useBasemap()
 const modal = ref<HTMLDialogElement>()
 const url = ref('')
-const loading = ref(false)
 const failed = ref(false)
 const output: Output = { id: 'preview', kind: 'geojson', path: '', label: '원본 도형', why: '위경도 도형 미리보기' }
-let disposed = false
 
 function release() {
   if (url.value) URL.revokeObjectURL(url.value)
@@ -24,39 +23,31 @@ function release() {
   failed.value = false
 }
 
-watch(() => props.file, release)
+watch(() => props.rows, () => { modal.value?.close(); release() })
 
-onBeforeUnmount(() => { disposed = true; release() })
+onBeforeUnmount(release)
 
-async function open() {
-  const file = props.file
-
-  loading.value = true
+function open() {
   failed.value = false
 
   try {
-    const source = await file.text()
-
-    if (disposed || file !== props.file) return
-    const preview = prepareFilePreview(source, props.csv)
+    const preview = prepareFilePreview(props.rows)
 
     reset(preview.view)
     url.value = URL.createObjectURL(preview.blob)
     modal.value?.showModal()
   } catch {
     failed.value = true
-  } finally {
-    loading.value = false
   }
 }
 </script>
 
 <template>
   <div class="preview">
-    <button type="button" class="btn" :disabled="loading" @click="open">원본 미리보기 · {{ viewer.name }}</button>
+    <button type="button" class="btn" @click="open">{{ partial ? '정상 항목 미리보기' : '원본 미리보기' }} · {{ viewer.name }}</button>
     <p class="small muted">파일을 보내지 않고 위경도 도형만 표시합니다. 배경지도는 인터넷에서 불러옵니다.</p>
     <p v-if="failed" class="small warning" role="alert">미리보기에는 최대 1만 개의 2D 위경도 도형이 필요합니다. 좌표와 파일 형식을 확인하세요.</p>
-    <dialog ref="modal" aria-label="원본 미리보기" @close="release">
+    <dialog ref="modal" :aria-label="partial ? '정상 항목 미리보기' : '원본 미리보기'" @close="release">
       <header>
         <strong>{{ viewer.name }}</strong>
         <a v-if="basemap === 'osm'" class="small" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a>

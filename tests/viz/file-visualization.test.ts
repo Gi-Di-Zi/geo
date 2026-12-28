@@ -186,7 +186,9 @@ test('위경도 CSV와 GeoJSON 원본을 서버에 보내지 않고 선택한 �
 
   await input.setInputFiles(file('invalid.csv', 'longitude,latitude\n,37'))
   await expect(page.locator('.inspection strong')).toContainText('CSV')
-  await show.click()
+  await expect(show).toHaveCount(0)
+  await expect(page.getByText('2행 · 경도 누락')).toBeVisible()
+  await expect(page.getByRole('button', { name: '지도에서 보기' })).toBeDisabled()
   await expect(page.getByRole('alert')).toContainText('좌표와 파일 형식')
   await expect(modal).toHaveCount(0)
   await input.setInputFiles(file('projected.csv', 'x,y\n200000,450000'))
@@ -276,4 +278,55 @@ test('파일 다운로드를 선택하면 지도를 열지 않고 결과를 받�
   await expect(page).toHaveURL(base + '/viz/vector-2d/geojson/view?job=' + id)
   assert.equal(bodies.length, 1)
   assert.deepEqual(errors, [])
+})
+
+test('모바일에서 파일을 먼저 고르고 오류 목록과 정상 항목을 전송 전에 확인한다', async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  const sent: string[] = []
+
+  await page.route('**/*', route => route.request().url().startsWith(base + '/') ? route.continue() : route.abort())
+  await page.route('**/api/jobs', route => {
+    sent.push(route.request().postDataBuffer()?.toString() ?? '')
+
+    return route.fulfill({ status: 422, json: { message: '테스트 종료' } })
+  })
+  await page.goto(base + '/viz/upload', { waitUntil: 'networkidle' })
+  await expect(page.locator('label.drop')).toBeInViewport({ ratio: 1 })
+  const input = page.getByLabel('파일 선택', { exact: true })
+  const submit = page.getByRole('button', { name: '지도에서 보기' })
+  const sample = file('시설.csv', 'id,경도,위도,name\nA,127,37,센터\nB,127,,비공개\nC,127.1,37.1,분점')
+
+  await input.setInputFiles(sample)
+  await expect(page.getByText('전체 3건 · 정상 2건 · 오류 1건')).toBeVisible()
+  await expect(submit).toBeDisabled()
+  await expect(page.getByText('3행 · 위도 누락')).toBeVisible()
+  const pending = page.waitForEvent('download')
+
+  await page.getByRole('button', { name: /오류 목록 CSV 받기/ }).click()
+  const saved = await pending
+  const report = await readFile(await saved.path(), 'utf8')
+
+  assert.match(report, /3,"위도 누락"/)
+  assert.doesNotMatch(report, /비공개/)
+  await page.getByRole('button', { name: /정상 항목 미리보기/ }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByRole('checkbox', { name: /정상 2건만 서버에 전송/ }).check()
+  await expect(submit).toBeEnabled()
+  await input.setInputFiles(file('다른.csv', 'id,x,y\nA,127,37\nB,127,'))
+  await expect(page.getByText('전체 2건 · 정상 1건 · 오류 1건')).toBeVisible()
+  await expect(submit).toBeDisabled()
+  await input.setInputFiles(sample)
+  await page.getByRole('checkbox', { name: /정상 2건만 서버에 전송/ }).check()
+  assert.equal(sent.length, 0)
+  await submit.click()
+  await expect.poll(() => sent.length).toBe(1)
+  assert.ok(sent[0]?.includes('A,127,37,센터'))
+  assert.ok(sent[0]?.includes('C,127.1,37.1,분점'))
+  assert.ok(!sent[0]?.includes('비공개'))
+
+  if (process.env.VIZ_SCREENSHOTS_DIR) await page.screenshot({ path: process.env.VIZ_SCREENSHOTS_DIR + '/quality-upload.png', fullPage: true })
 })

@@ -24,5 +24,5 @@ export function readCoordinateTable(source: string, maxBytes: number) {
   const names = header?.map(value => value.trim()) ?? []
   const x = colOf(names, XY_NAMES.x), y = colOf(names, XY_NAMES.y)
 
-  return { names, rows, x, y }
+  return { names, rows, x, y, separator }
 }

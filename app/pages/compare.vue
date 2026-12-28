@@ -8,12 +8,21 @@ const timeField = ref('')
 const loading = ref(false)
 const error = ref('')
 const tolerance = ref(0)
+const ignored = ref<string[]>([])
+const approved = ref(false)
+const issueCount = computed(() => files.value.reduce((total, file) => total + file.data.issues.length, 0))
+
+watch(files, () => {
+  approved.value = false
+  ignored.value = []
+})
+
 const basemap = ref(true)
 const frames = shallowRef<Frame[]>()
 const title = ref<HTMLElement>()
 const start = ref<HTMLButtonElement>()
 
-const ready = computed(() => !loading.value && (files.value.length > 1 || !!timeField.value)
+const ready = computed(() => !loading.value && (!issueCount.value || approved.value) && (files.value.length > 1 || !!timeField.value)
   && files.value.every(item => item.field && item.field !== timeField.value))
 
 function compare() {
@@ -54,11 +63,16 @@ function edit() {
         <button v-if="frames" class="btn" type="button" @click="edit">파일·설정 변경</button>
       </header>
 
-      <CompareTimeline v-if="frames" :frames :basemap :tolerance />
+      <p v-if="frames && issueCount" class="guide">좌표·도형 오류 {{ issueCount }}건을 제외했습니다. 연관된 항목은 ‘확인 필요’에서 확인하세요.</p>
+      <CompareTimeline v-if="frames" :frames :basemap :tolerance :ignored />
       <template v-else>
         <form @submit.prevent="compare">
           <CompareFile v-model="files" v-model:loading="loading" v-model:time-field="timeField" v-model:error="error" />
           <p class="guide small">파일당 2MiB, 1만 개 항목까지 읽습니다. 전체 한도는 20MiB, {{ maxRows.toLocaleString('ko-KR') }}개 항목, {{ maxPeriods }}개 시점입니다.</p>
+          <label v-if="issueCount" class="approve">
+            <input v-model="approved" type="checkbox"> 오류 {{ issueCount }}건을 제외하고 정상 항목만 비교
+          </label>
+          <CompareFields v-if="files.length" v-model="ignored" :files :time-field="timeField" />
           <div class="settings">
             <div>
               <h2>비교 기준</h2>
@@ -95,6 +109,7 @@ h1 { font-size: var(--fs-4); margin-bottom: 6px; scroll-margin-top: 116px; }
 h2 { font-size: var(--fs-1); margin-bottom: 4px; }
 .files { overflow-wrap: anywhere; font-size: var(--fs-0); }
 form { padding: clamp(18px, 3vw, 32px); border: 1px solid var(--rule); border-radius: var(--r-panel); background: var(--surface); }
+.approve { display: block; margin-bottom: 16px; color: #784509; }
 .guide { margin: 14px 0 22px; color: var(--ink-2); }
 .settings { padding-block: 20px; border-block: 1px solid var(--rule); }
 .tolerance { flex: none; gap: 10px; }

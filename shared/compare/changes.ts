@@ -59,10 +59,11 @@ function stable(value: JSONType): string {
   return JSON.stringify(value)
 }
 
-function changedFields(before: Entry, after: Entry, oldKey: string, newKey: string) {
+function changedFields(before: Entry, after: Entry, oldKey: string, newKey: string, ignored: Set<string>) {
   const fields = new Set([...before.fields.keys(), ...after.fields.keys()])
 
   return [...fields].filter(name => {
+    if (ignored.has(name)) return false
     const a = 'p:' + name === oldKey ? undefined : before.fields.get(name)
     const b = 'p:' + name === newKey ? undefined : after.fields.get(name)
 
@@ -86,15 +87,25 @@ function indexByKey(data: Dataset, field: string) {
   return index
 }
 
-export function compareFiles(before: Dataset, after: Dataset, oldKey: string, newKey: string, tolerance: number) {
+export function compareFiles(before: Dataset, after: Dataset, oldKey: string, newKey: string, tolerance: number, ignored = new Set<string>()) {
   const oldRows = indexByKey(before, oldKey), newRows = indexByKey(after, newKey)
   const changes: Change[] = []
+
+  const invalid = new Set([
+    ...before.issues.map(issue => keyValue(issue, oldKey)),
+    ...after.issues.map(issue => keyValue(issue, newKey)),
+  ])
+
+  // 식별자가 없는 오류 행이 있으면 한쪽에만 남은 대상을 추가·삭제로 확정할 수 없다.
+  const unknownId = invalid.has('')
 
   for (const key of new Set([...oldRows.keys(), ...newRows.keys()])) {
     const left = oldRows.get(key) ?? [], right = newRows.get(key) ?? []
 
-    if (!key || left.length > 1 || right.length > 1) {
-      const reason = key ? '식별자 중복' : '식별자 누락'
+    const uncertain = invalid.has(key) || (unknownId && (!left.length || !right.length))
+
+    if (!key || left.length > 1 || right.length > 1 || uncertain) {
+      const reason = !key ? '식별자 누락' : uncertain ? '좌표·도형 오류 항목 확인 필요' : '식별자 중복'
       const review: Change = { key, before: undefined, after: undefined, kind: 'review', fields: [], distance: null, reason }
 
       for (const before of left) changes.push({ ...review, before })
@@ -112,7 +123,7 @@ export function compareFiles(before: Dataset, after: Dataset, oldKey: string, ne
       if (g.type === 'Point' && h.type === 'Point') row.distance = getDistance(g.coordinates, h.coordinates)
       const moved = row.distance !== null ? row.distance > tolerance : g.type !== h.type || geometryKey(g) !== geometryKey(h)
 
-      row.fields = changedFields(a, b, oldKey, newKey)
+      row.fields = changedFields(a, b, oldKey, newKey, ignored)
       row.kind = moved ? 'moved' : row.fields.length ? 'edited' : 'same'
     }
 
