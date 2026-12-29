@@ -18,8 +18,7 @@ useHead({ meta: [{ name: 'robots', content: 'noindex' }], title: missing.value ?
       </p>
       <ul class="go">
         <li><NuxtLink to="/" @click="clearError()">소개</NuxtLink></li>
-        <li v-for="tool in homeTools" :key="tool.id"><NuxtLink :to="tool.to" @click="clearError()">{{ tool.name }}</NuxtLink></li>
-        <li><NuxtLink to="/notes" @click="clearError()">개념 정리노트</NuxtLink></li>
+        <li v-for="link in [...dataTools, ...exampleLinks]" :key="link.to"><NuxtLink :to="link.to" @click="clearError()">{{ link.name }}</NuxtLink></li>
       </ul>
     </div>
   </NuxtLayout>

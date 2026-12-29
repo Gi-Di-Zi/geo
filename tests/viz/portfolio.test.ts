@@ -66,16 +66,20 @@ test('홈은 상단 메뉴 없이 네 카드를 표시하고 하위 화면은 �
 
       if (path === '/') {
         const data = page.getByRole('navigation', { name: '데이터 도구', exact: true })
-        const cards = data.getByRole('link')
-        const expected = [...tools, ['데이터 활용 예시', '/#examples'] as const]
+        const cards = data.locator('.tool')
+        const trigger = data.getByRole('button', { name: '데이터 활용 예시', exact: true })
 
         await expect(nav).toHaveCount(0)
         await expect(page.locator('.flow-bar, .menu-trigger, .projects')).toHaveCount(0)
-        await expect(data.getByRole('button')).toHaveCount(0)
+        await expect(data.getByRole('button')).toHaveCount(1)
+        await expect(data.getByRole('link')).toHaveCount(3)
         await expect(cards).toHaveCount(4)
         await expect(data.locator('svg.art')).toHaveCount(4)
+        await expect(cards.locator('strong')).toHaveText([...tools.map(([name]) => name), '데이터 활용 예시'])
+        await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+        await expect(trigger).toBeInViewport({ ratio: 1 })
 
-        for (const [i, [name, href]] of expected.entries()) {
+        for (const [i, [name, href]] of tools.entries()) {
           const card = cards.nth(i)
 
           await expect(card).toHaveAccessibleName(name)
@@ -126,12 +130,14 @@ test('홈은 상단 메뉴 없이 네 카드를 표시하고 하위 화면은 �
     }
   }
 
-  // 카드의 표시 순서로 이동하고 네 번째 카드에서 예시를 바로 연다.
-  for (const width of [1440, 390, 320]) {
+  // 키보드로 카드 안의 예시를 탐색해도 홈 위치가 바뀌지 않는다.
+  for (const width of [1440, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 })
     await page.goto(base, { waitUntil: 'networkidle' })
     const data = page.getByRole('navigation', { name: '데이터 도구', exact: true })
     const sample = page.getByRole('region', { name: '서울 주말 외식 결제' })
+    const trigger = data.getByRole('button', { name: '데이터 활용 예시', exact: true })
+    const menu = data.getByRole('list')
 
     await data.getByRole('link').first().focus()
     await page.keyboard.press('Tab')
@@ -139,9 +145,30 @@ test('홈은 상단 메뉴 없이 네 카드를 표시하고 하위 화면은 �
     await page.keyboard.press('Tab')
     await expect(data.getByRole('link', { name: '공간 파일 비교' })).toBeFocused()
     await page.keyboard.press('Tab')
-    await expect(data.getByRole('link', { name: '데이터 활용 예시' })).toBeFocused()
+    await expect(trigger).toBeFocused()
+    const before = await data.boundingBox()
+    const scroll = await page.evaluate(() => scrollY)
     await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(base + '/#examples')
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    await expect(menu.getByRole('link')).toHaveCount(4)
+
+    for (const [name, href] of [['분석 지도', '/map'], ['공간 데이터 시각화 예시', '/viz'], ['개념 정리노트', '/notes'], ['데이터 받는 곳', '/viz/sources']] as const) {
+      const link = menu.getByRole('link', { name, exact: true })
+      await page.keyboard.press('Tab')
+      await expect(link).toBeFocused()
+      await expect(link).toHaveAttribute('href', href)
+      await expect(link).toBeInViewport({ ratio: 1 })
+    }
+
+    await expect(page).toHaveURL(base + '/')
+    assert.deepEqual(await data.boundingBox(), before)
+    assert.equal(await page.evaluate(() => scrollY), scroll)
+    await page.keyboard.press('Escape')
+    await expect(menu).toBeHidden()
+    await expect(trigger).toBeFocused()
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+
+    await page.goto(base + '/#examples')
     await expect(page.getByRole('heading', { name: '데이터 활용 예시', exact: true })).toBeInViewport()
     await expect(sample).toBeInViewport()
     await expect(sample.getByLabel('자치구 선택').locator('option')).toHaveCount(25)
@@ -1180,9 +1207,9 @@ test('데이터 활용 예시의 분석 주제 하나로 서울 통계와 추천
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   const field = (name: string) => page.getByRole('textbox', { name, exact: true })
 
-  await page.getByRole('link', { name: '데이터 활용 예시', exact: true }).click()
-  await expect(page).toHaveURL(base + '/#examples')
-  await page.getByRole('link', { name: '분석 지도 열기' }).click()
+  await button('데이터 활용 예시').click()
+  await expect(page).toHaveURL(base + '/')
+  await page.getByRole('navigation', { name: '데이터 도구' }).getByRole('link', { name: '분석 지도', exact: true }).click()
   await expect(page).toHaveURL(base + '/map')
   await expect(page.getByRole('heading', { level: 1, name: '분석 지도' })).toBeAttached()
   const topic = page.getByRole('combobox', { name: '분석 주제', exact: true })
@@ -1462,8 +1489,13 @@ test('홈 지도 자료를 못 읽어도 도구는 열리고 다시 시도할 �
 
   await page.route('**/seoul-areas-dining-*.json', route => ++attempts === 1 ? route.abort() : route.continue())
   await page.goto(base, { waitUntil: 'networkidle' })
-  await expect(page.getByRole('navigation', { name: '데이터 도구', exact: true }).getByRole('link')).toHaveCount(4)
+  const tools = page.getByRole('navigation', { name: '데이터 도구', exact: true })
+  const trigger = tools.getByRole('button', { name: '데이터 활용 예시' })
+  await expect(tools.getByRole('link')).toHaveCount(3)
+  await trigger.click()
+  await expect(tools.getByRole('list').getByRole('link')).toHaveCount(4)
   await page.getByRole('button', { name: '다시 시도', exact: true }).click()
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false')
   await expect(page.getByLabel('자치구 선택').locator('option')).toHaveCount(25)
   assert.equal(attempts, 2)
 })

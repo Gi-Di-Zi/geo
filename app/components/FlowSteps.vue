@@ -63,13 +63,13 @@ onBeforeUnmount(() => window.removeEventListener('resize', closeMenus))
         데이터 활용 예시<svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
       </button>
       <div id="examples-menu" ref="examples" popover class="menu examples" @beforetoggle="placeMenu($event, examplesButton)">
-        <NuxtLink :to="mapProject.base" :aria-current="route.path === mapProject.base ? 'page' : undefined" @click="closeMenus">
-          <b>{{ mapProject.name }}</b>
-          <small>서울 주거 · 상권 · 산책로 · 도로 혼잡도</small>
+        <NuxtLink v-for="link in exampleLinks" :key="link.to" :to="link.to" @click="closeMenus">
+          <template v-if="link.description">
+            <b>{{ link.name }}</b>
+            <small>{{ link.description }}</small>
+          </template>
+          <template v-else>{{ link.name }}</template>
         </NuxtLink>
-        <NuxtLink to="/viz" @click="closeMenus">공간 데이터 시각화 예시</NuxtLink>
-        <NuxtLink :to="notesProject.base" @click="closeMenus">{{ notesProject.name }}</NuxtLink>
-        <NuxtLink to="/viz/sources" @click="closeMenus">데이터 받는 곳</NuxtLink>
       </div>
       <button ref="developerButton" type="button" class="menu-trigger" :class="{ on: external }" popovertarget="ext-menu" aria-label="개발자 도구 · 외부 도구 연결">
         개발자 도구<svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>

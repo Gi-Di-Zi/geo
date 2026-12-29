@@ -13,10 +13,12 @@ export const dataTools = [
   { id: 'compare', to: '/compare', name: '공간 파일 비교', description: '시점별로 달라진 위치와 속성을 비교합니다.' },
 ] as const
 
-export const homeTools = [
-  ...dataTools,
-  { id: 'examples', to: '/#examples', name: '데이터 활용 예시', description: '공개 자료로 지도와 3D 활용 사례를 살펴봅니다.' },
-] as const
+export const exampleLinks = [
+  { to: mapProject.base, name: mapProject.name, description: '서울 주거 · 상권 · 산책로 · 도로 혼잡도' },
+  { to: vizProject.base, name: '공간 데이터 시각화 예시' },
+  { to: notesProject.base, name: notesProject.name },
+  { to: '/viz/sources', name: '데이터 받는 곳' },
+]
 
 /** 기존 시각화 경로로 바로 가는 대표 예시. 새 페이지나 별도 데이터는 만들지 않는다. */
 export const vizExamples = [

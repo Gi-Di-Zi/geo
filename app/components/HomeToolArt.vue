@@ -1,5 +1,5 @@
 <script setup lang="ts">
-defineProps<{ tool: typeof homeTools[number]['id'] }>()
+defineProps<{ tool: typeof dataTools[number]['id'] | 'examples' }>()
 </script>
 
 <template>
