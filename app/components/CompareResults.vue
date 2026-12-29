@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { changeLabel, changeTypes, countChanges, locationText, matches, type Change, type ChangeType } from '#shared/compare/changes'
-import type { Period } from '#shared/compare/timeline'
+import type { IntervalSummary, Period } from '#shared/compare/timeline'
 import { csvReport, excelReport, geoReport } from '#shared/compare/export'
 
-const props = defineProps<{ items: Change[]; basemap: boolean; tolerance: number; period: Period; bounds: number[]; series: boolean }>()
+const props = defineProps<{ items: Change[]; basemap: boolean; tolerance: number; period: Period; bounds: number[]; series?: () => IntervalSummary[] }>()
 const emit = defineEmits<{ inspect: [] }>()
 const first = computed(() => !props.period.before)
 const { initial, ...categories } = changeTypes
@@ -84,7 +84,7 @@ async function download(format: 'csv' | 'geojson' | 'xlsx') {
 
     if (format === 'xlsx') {
       exporting.value = true
-      blob = await excelReport(visible.value, props.tolerance, props.period, label, search.value.trim())
+      blob = await excelReport(visible.value, props.tolerance, props.period, label, search.value.trim(), props.series?.())
     } else {
       const csv = format === 'csv'
       const content = csv ? csvReport(visible.value, props.tolerance, props.period) : geoReport(visible.value, props.tolerance, props.period)
@@ -167,7 +167,7 @@ function distance(item: Change) {
       <input v-model="search" type="search" @input="emit('inspect')" placeholder="식별자 검색" aria-label="식별자 검색">
       <strong>목록 {{ visible.length.toLocaleString('ko-KR') }}건</strong>
       <div class="exports">
-        <span class="small muted">현재 목록</span>
+        <span class="small muted">저장 범위 · 현재 목록 전체{{ series ? ' (엑셀은 시점별 요약 포함)' : '' }}</span>
         <button type="button" class="btn" :disabled="!visible.length || exporting" @click="download('xlsx')">{{ exporting ? '보고서 만드는 중…' : '엑셀 보고서 저장' }}</button>
         <button type="button" class="btn" :disabled="!visible.length" @click="download('csv')">CSV 내려받기</button>
         <button type="button" class="btn" :disabled="!visible.length" @click="download('geojson')">GeoJSON 내려받기</button>
@@ -240,7 +240,7 @@ nav { margin-top: 16px; justify-content: center; }
   .exports { margin: 0; }
 }
 @media (max-width: 530px) {
-  .exports span { display: none; }
+  .exports span { flex-basis: 100%; }
   .exports { gap: 5px; }
   .exports .btn { padding-inline: 8px; }
   th, td { padding: 8px 5px; }

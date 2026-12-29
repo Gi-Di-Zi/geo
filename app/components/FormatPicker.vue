@@ -10,21 +10,28 @@ const list = computed(() => formatsOf(props.category))
 
 onMounted(() => watch(() => props.category, id => {
   if (id && !dialog.value!.open) dialog.value!.showModal()
+
   if (!id) dialog.value!.close()
 }, { immediate: true }))
 
 // 샘플 분류(국내 공공·해외·기타·샘플 없음). 현황(status.json)에서 변환이 하나도 성공하지 않았으면 준비 중
-const { data: status } = useFetch<StatusEntry[]>(`${useRuntimeConfig().app.baseURL}data/status.json`, { server: false, default: () => [] })
+const { data: status, error, refresh } = useFetch<StatusEntry[]>(`${useRuntimeConfig().app.baseURL}data/status.json`, { server: false, default: () => [] })
+
 const stateOf = (f: FormatSpec) => {
   const kind = sampleOf(f)
+
+  if (error.value && kind !== 'none') return { id: 'wip', label: '확인 필요' }
   const done = kind === 'none' || status.value.find(s => s.format === `${f.category}/${f.id}`)?.recipes.some(r => r.state === 'done')
+
   return done ? { id: kind, label: sampleLabels[kind] } : { id: 'wip', label: '준비 중' }
 }
 
 // 설명 말풍선. 창 안 스크롤에 잘리지 않게 화면 기준(fixed)으로 띄우고, 오른쪽에 자리가 없으면 ? 아래(또는 위)로 놓는다
 const tip = ref<{ f: FormatSpec; style: Record<string, string> } | null>(null)
+
 function show(f: FormatSpec, e: Event) {
-  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  if (!(e.currentTarget instanceof HTMLElement)) return
+  const r = e.currentTarget.getBoundingClientRect()
   const w = Math.min(300, innerWidth - 16)
   const box = dialog.value!.getBoundingClientRect()
   const side = innerWidth - box.right > w + 24
@@ -38,6 +45,7 @@ function show(f: FormatSpec, e: Event) {
     },
   }
 }
+
 const origin = computed(() => tip.value && origins[tip.value.f.id])
 </script>
 
@@ -48,6 +56,11 @@ const origin = computed(() => tip.value && origins[tip.value.f.id])
         <h2 id="picker-title"><span class="chip-dot" />{{ cat.name }}</h2>
         <button class="x" type="button" aria-label="닫기" @click="dialog?.close()">×</button>
       </header>
+      <p v-if="error" class="small" role="status">
+        예시 현황을 불러오지 못했습니다.
+        <button class="btn" type="button" @click="refresh()">다시 시도</button>
+        <NuxtLink to="/viz/upload?example=seoul">서울 자치구 자료로 체험하기</NuxtLink>
+      </p>
       <ul class="list">
         <li v-for="f in list" :key="f.id" :class="{ closed: f.closed }">
           <NuxtLink v-if="!f.closed" :to="stepPath(f, 'collect')" class="pick">

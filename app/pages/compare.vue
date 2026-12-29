@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { quarterFile } from '#shared/seoul-example'
-import { readDataset } from '#shared/compare/input'
+import { keyValue, readDataset } from '#shared/compare/input'
+import { orderPeriods, type DateOrder } from '#shared/compare/periods'
 import { maxPeriods, maxRows, timeline, type Frame, type TimelineFile } from '#shared/compare/timeline'
 
 useHead(pageHead('/compare', '공간 파일 비교', '여러 시점의 엑셀·CSV·GeoJSON을 식별자로 연결해 타임라인에서 위치와 속성 변화를 비교하고 엑셀 보고서로 저장하세요.'))
 
 const route = useRoute()
+const router = useRouter()
 const files = shallowRef<TimelineFile[]>([])
 const timeField = ref('')
+const dateOrder = ref<DateOrder>('auto')
+const manual = ref(false)
 const loading = ref(false)
 const error = ref('')
 const tolerance = ref(0)
@@ -15,9 +19,19 @@ const ignored = ref<string[]>([])
 const approved = ref(false)
 const issueCount = computed(() => files.value.reduce((total, file) => total + file.data.issues.length, 0))
 
-watch(files, () => {
+watch(files, (next, previous) => {
+  if (next.length === previous.length && next.every(item => previous.includes(item))) return
   approved.value = false
   ignored.value = []
+
+  if (next.length < 2) {
+    manual.value = false
+    dateOrder.value = 'auto'
+  }
+
+  if (!next.length && route.query.example === 'seoul') {
+    void router.replace({ query: { ...route.query, example: undefined } })
+  }
 })
 
 const basemap = ref(true)
@@ -25,7 +39,26 @@ const frames = shallowRef<Frame[]>()
 const title = ref<HTMLElement>()
 const start = ref<HTMLButtonElement>()
 
-const ready = computed(() => !loading.value && (!issueCount.value || approved.value) && (files.value.length > 1 || !!timeField.value)
+const order = computed(() => {
+  const single = files.value.length === 1 ? files.value[0] : undefined
+
+  if (!single) return orderPeriods(files.value, dateOrder.value)
+  const labels = new Set<string>()
+
+  if (timeField.value) {
+    for (const row of single.data.rows) {
+      const label = keyValue(row, timeField.value)
+
+      if (label) labels.add(label)
+
+      if (labels.size > maxPeriods) break
+    }
+  }
+
+  return orderPeriods(Array.from(labels, label => ({ label })), dateOrder.value)
+})
+
+const ready = computed(() => !loading.value && (manual.value || !order.value.problem) && (!issueCount.value || approved.value) && (files.value.length > 1 || !!timeField.value)
   && files.value.every(item => item.field && item.field !== timeField.value))
 
 onMounted(() => {
@@ -62,7 +95,7 @@ function compare() {
   if (!ready.value) return
 
   try {
-    frames.value = timeline(files.value, timeField.value)
+    frames.value = timeline(files.value, timeField.value, dateOrder.value)
     error.value = ''
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '시점과 식별자를 확인하세요.'
@@ -100,7 +133,8 @@ function edit() {
       <CompareTimeline v-if="frames" :frames :basemap :tolerance :ignored />
       <template v-else>
         <form @submit.prevent="compare">
-          <CompareFile v-model="files" v-model:loading="loading" v-model:time-field="timeField" v-model:error="error" />
+          <CompareFile :order v-model="files" v-model:loading="loading" v-model:time-field="timeField" v-model:error="error"
+            v-model:date-order="dateOrder" v-model:manual="manual" />
           <button v-if="!files.length" type="button" class="btn sample" :disabled="loading" @click="openExample">파일 없이 서울 두 분기 비교하기</button>
           <p class="guide small">파일당 2MiB, 1만 개 항목까지 읽습니다. 전체 한도는 20MiB, {{ maxRows.toLocaleString('ko-KR') }}개 항목, {{ maxPeriods }}개 시점입니다.</p>
           <label v-if="issueCount" class="approve">

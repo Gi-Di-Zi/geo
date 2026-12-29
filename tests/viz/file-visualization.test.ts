@@ -168,6 +168,15 @@ test('위경도 CSV와 GeoJSON 원본을 서버에 보내지 않고 선택한 �
   ]) {
     await input.setInputFiles(example)
     await expect(page.locator('.inspection strong')).toBeVisible()
+
+    if (example.name === 'points.csv') {
+      const settings = page.getByRole('button', { name: '확장자·도구·지도 설정 변경' })
+
+      await expect(settings).toHaveAttribute('aria-expanded', 'false')
+      await settings.click()
+      await expect(page.getByRole('button', { name: '상세 설정 접기' })).toHaveAttribute('aria-expanded', 'true')
+    }
+
     await page.getByRole('button', { name: /OpenLayers 2D/ }).click()
     await show.click()
     await expect(modal).toBeVisible()
@@ -386,9 +395,15 @@ test('엑셀 시트를 바꾸면 좌표 열과 검사 결과가 바뀌고 선택
   assert.match(sent[0]!, /127,37,001/)
   assert.match(sent[0]!, /attribute\/csv/)
   assert.doesNotMatch(sent[0]!, /비공개|이전값|\.xlsx/)
+  // 요청을 받은 직후에는 아직 전송 중이라 파일 입력이 잠겨 있다.
+  await expect(page.getByRole('alert')).toHaveText('시험 완료')
+  const input = page.getByLabel('파일 선택', { exact: true })
+
+  await expect(input).toBeEnabled()
   const csv = file('large.csv', 'id,lon,lat\n' + 'a,127,37\n'.repeat(10001))
 
-  await page.getByLabel('파일 선택', { exact: true }).setInputFiles(csv)
+  await input.setInputFiles(csv)
+  await expect(page.getByText('large.csv', { exact: true })).toBeVisible()
   await expect(page.getByText(/좌표·도형 검사 미완료/)).toBeVisible()
   await expect(submit).toBeEnabled()
   assert.equal(sent.length, 1)
@@ -449,4 +464,86 @@ test('주소로 위치를 찾을 때 전송 전 확인, 중복 제거, 직접 �
   await input.setInputFiles(file('빈표.csv', 'id,주소\nA,주소 없음'))
   await expect(page.getByRole('button', { name: /GeoJSON 저장/ })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '지도에서 보기' })).toBeDisabled()
+})
+
+test('서버 변환이 없는 환경에서도 모바일에서 자료를 보내지 않고 한 CSV의 연말·연초를 비교한다', async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 360, height: 760 }, hasTouch: true })
+  const posts: string[] = []
+
+  await page.route('**/api/jobs/capabilities', route => route.fulfill({ json: { conversionConfigured: false, service: false } }))
+  await page.route('**/*', route => {
+    if (route.request().method() === 'POST') {
+      posts.push(route.request().url())
+
+      return route.abort()
+    }
+
+    return route.fallback()
+  })
+  await page.goto(base + '/viz/upload', { waitUntil: 'networkidle' })
+  await expect(page.getByText(/현재 서버 변환을 사용할 수 없습니다/)).toBeVisible()
+  await page.getByLabel('파일 선택', { exact: true }).setInputFiles(file('dates.csv', 'id,lon,lat,date,name\nA,127,37,01/01/2026,신관\nA,127,37,12/31/2025,본관'))
+  const options = page.getByRole('button', { name: '확장자·도구·지도 설정 변경' })
+
+  await expect(options).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByLabel('확장자 선택')).toBeHidden()
+  await options.tap()
+  await expect(page.getByLabel('확장자 선택')).toBeVisible()
+  await page.getByRole('button', { name: '상세 설정 접기' }).tap()
+  await expect(page.getByRole('button', { name: '지도에서 보기' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: /원본 미리보기/ })).toBeEnabled()
+
+  if (process.env.VIZ_SCREENSHOTS_DIR) {
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+    await page.screenshot({ path: process.env.VIZ_SCREENSHOTS_DIR + '/mobile-transfer.png', fullPage: true })
+  }
+
+  await page.getByRole('button', { name: '이 자료로 비교하기' }).tap()
+  await expect(page).toHaveURL(base + '/compare')
+  await expect(page.getByLabel('1번째 파일 식별자')).toHaveValue('p:id')
+  await page.getByLabel('시점 열').selectOption('p:date')
+  await page.getByLabel('배경지도 표시').uncheck()
+  await page.getByRole('button', { name: '비교하기', exact: true }).click()
+  await expect(page.getByRole('slider', { name: '시점 선택' })).toHaveAttribute('aria-valuetext', '01/01/2026')
+  await expect(page.getByRole('region', { name: '시계열 타임라인' })).toContainText('12/31/2025 → 01/01/2026')
+  await page.reload({ waitUntil: 'networkidle' })
+  await expect(page.getByLabel('1번째 파일 식별자')).toHaveCount(0)
+  assert.deepEqual(posts, [])
+})
+
+test('예시 결과를 불러오지 못할 때만 재시도와 서울 체험을 제공한다', async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  let requests = 0
+
+  await page.route('**/data/attribute/csv/*/report.json', route => {
+    requests++
+
+    return route.fulfill({ status: 404, json: {} })
+  })
+  await page.goto(base + '/viz/attribute/csv/view', { waitUntil: 'networkidle' })
+  const warning = page.getByRole('status').filter({ hasText: '예시 결과를 불러오지 못했습니다' })
+
+  await expect(warning).toBeVisible()
+  const previous = requests
+
+  await warning.getByRole('button', { name: '다시 시도' }).click()
+  await expect.poll(() => requests).toBeGreaterThan(previous)
+  await warning.getByRole('link', { name: '서울 두 분기 비교하기' }).click()
+  await expect(page.getByRole('region', { name: '시계열 타임라인' })).toBeVisible()
+
+  await page.route('**/data/status.json', route => route.fulfill({ status: 404, json: {} }))
+  await page.goto(base + '/viz/attribute/csv', { waitUntil: 'networkidle' })
+  await page.getByRole('link', { name: '확장자 다시 고르기' }).click()
+  await expect(page).toHaveURL(base + '/viz?type=attribute')
+  const picker = page.getByRole('dialog')
+
+  await expect(picker).toBeVisible()
+  await expect(picker.getByText('확인 필요').first()).toBeVisible()
+  await expect(picker.getByRole('link', { name: '서울 자치구 자료로 체험하기' })).toHaveAttribute('href', '/viz/upload?example=seoul')
 })

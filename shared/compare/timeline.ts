@@ -1,5 +1,6 @@
-import { compareFiles, type Change } from './changes.ts'
+import { compareFiles, countChanges, type Change } from './changes.ts'
 import { keyValue, type Dataset, type Entry } from './input.ts'
+import { orderPeriods, type DateOrder } from './periods.ts'
 
 import type { SpatialIssue } from '../spatial-quality.ts'
 
@@ -24,13 +25,22 @@ export interface Period {
   ignored?: string[]
 }
 
-const order = new Intl.Collator('ko', { numeric: true })
-
-export function byTime(a: Frame, b: Frame) {
-  return order.compare(a.label, b.label)
+export interface IntervalSummary {
+  before: string
+  after: string
+  counts: ReturnType<typeof countChanges>
 }
 
-export function timeline(files: TimelineFile[], timeField: string): Frame[] {
+export function summarizeIntervals(frames: Frame[], anchor: 'previous' | 'start', tolerance: number, ignored: string[]): IntervalSummary[] {
+  return frames.slice(1).map((after, index) => {
+    const before = frames[anchor === 'start' ? 0 : index]!
+    const counts = countChanges(changesAt(before, after, tolerance, ignored))
+
+    return { before: before.label, after: after.label, counts }
+  })
+}
+
+export function timeline(files: TimelineFile[], timeField: string, format: DateOrder = 'auto'): Frame[] {
   const first = files[0]
 
   if (!first || files.some(item => !item.field)) throw new Error('각 파일의 식별자를 선택하세요.')
@@ -76,9 +86,15 @@ export function timeline(files: TimelineFile[], timeField: string): Frame[] {
     rejected.set(label, items)
   }
 
-  return Array.from(groups, ([label, rows]) => ({
+  const frames = Array.from(groups, ([label, rows]) => ({
     data: { ...first.data, rows, issues: rejected.get(label) ?? [] }, label, field: first.field,
-  })).sort(byTime)
+  }))
+
+  const result = orderPeriods(frames, format)
+
+  if (result.problem) throw new Error(result.problem)
+
+  return result.ordered
 }
 
 // 첫 시점은 원본 항목 그대로 보여 준다. 비교 대상이 생기기 전에는 추가·삭제로 세지 않는다.

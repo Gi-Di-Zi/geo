@@ -42,8 +42,8 @@ const pickPre = (g: (typeof preGroups)[number]) => { if (!g.recipes.includes(rec
 
 // 실측 기록은 public/ 정적 파일이라 브라우저에서 받는다 (SSR 내부 요청은 public/을 못 본다)
 const dir = `${useRuntimeConfig().app.baseURL}data/${spec.category}/${spec.id}`
-const { data: report } = useFetch<Report | null>(() => `${dir}/${recipe.value.id}/report.json`, { server: false, immediate: !spec.closed, default: () => null })
-const { data: collected } = useFetch<CollectReport | null>(`${dir}/collect.json`, { server: false, immediate: !spec.closed, default: () => null })
+const { data: report, error: reportError, refresh: retryReport } = useFetch<Report | null>(() => `${dir}/${recipe.value.id}/report.json`, { server: false, immediate: !spec.closed, default: () => null })
+const { data: collected, error: collectionError, refresh: retryCollection } = useFetch<CollectReport | null>(`${dir}/collect.json`, { server: false, immediate: !spec.closed, default: () => null })
 
 // 내 파일 모드 (?job=작업 id). 정적으로 미리 그린 화면과 어긋나지 않게 브라우저에 붙은 뒤에만 읽는다
 const mounted = ref(false)
@@ -188,11 +188,16 @@ useHead(() => {
       <NuxtLink v-if="mine" :to="{ path: '/viz/upload', query: { format: cat.id + '/' + spec.id, viewer: job?.job.intent?.viewer, result: filesOnly ? 'download' : undefined } }" class="btn back">다른 파일 보기</NuxtLink>
       <NuxtLink v-else-if="step === 'view'" to="/viz" class="btn back">← 다른 데이터</NuxtLink>
     </FlowSteps>
+    <aside v-if="!mine && !embed && !spec.closed && (step === 'collect' ? collectionError : reportError)" class="wrap unavailable" role="status">
+      <p>{{ step === 'collect' ? '예시의 수집 기록을' : '이 도구의 예시 결과를' }} 불러오지 못했습니다. 다른 예시를 선택하거나 서울 자치구 자료를 체험해 보세요.</p>
+      <button type="button" class="btn" @click="step === 'collect' ? retryCollection() : retryReport()">다시 시도</button>
+      <NuxtLink to="/compare?example=seoul">서울 두 분기 비교하기</NuxtLink>
+    </aside>
 
     <div v-if="spec.closed" class="wrap body">
       <h1>{{ spec.extensions[0] }} 샘플 없음</h1>
       <p class="lead">{{ spec.closed }}</p>
-      <p class="pager"><NuxtLink :to="{ path: '/', query: { type: cat.id } }" class="btn">← 확장자 다시 고르기</NuxtLink></p>
+      <p class="pager"><NuxtLink :to="{ path: '/viz', query: { type: cat.id } }" class="btn">← 확장자 다시 고르기</NuxtLink></p>
     </div>
     <template v-else-if="step === 'view'">
       <h1 v-if="filesOnly && mapReady" class="wrap download-title">파일 다운로드</h1>
@@ -250,7 +255,7 @@ useHead(() => {
       <nav class="pager" aria-label="단계 이동">
         <NuxtLink v-if="prev" :to="stepLink(prev.id)" class="btn">← {{ prev.name }}</NuxtLink>
         <NuxtLink v-else-if="mine" to="/viz/upload" class="btn">← 다른 파일 보기</NuxtLink>
-        <NuxtLink v-else :to="{ path: '/', query: { type: cat.id } }" class="btn">← 확장자 다시 고르기</NuxtLink>
+        <NuxtLink v-else :to="{ path: '/viz', query: { type: cat.id } }" class="btn">← 확장자 다시 고르기</NuxtLink>
         <NuxtLink v-if="next" :to="stepLink(next.id)" class="btn next">다음: {{ next.name }} →</NuxtLink>
       </nav>
     </div>
@@ -262,6 +267,8 @@ useHead(() => {
 .map-step { height: 100dvh; display: flex; flex-direction: column; }
 .body { padding-top: 32px; }
 .head { margin-bottom: 28px; }
+.unavailable { flex-shrink: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px; margin-block: 12px; background: var(--surface); border-left: 3px solid var(--link); }
+.unavailable p { width: 100%; }
 .kicker { color: var(--c); font-weight: 600; }
 .lead { margin-top: 4px; font-size: var(--fs-2); color: var(--ink-2); }
 .pager { display: flex; gap: 12px; justify-content: space-between; margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--rule); }

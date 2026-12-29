@@ -1,5 +1,5 @@
 import { changeLabel, changeTypes, countChanges, type Change } from './changes.ts'
-import type { Period } from './timeline.ts'
+import type { IntervalSummary, Period } from './timeline.ts'
 import type { Entry } from './input.ts'
 
 function properties(entry?: Entry) {
@@ -54,7 +54,7 @@ function checkedCell(text: string) {
   return text
 }
 
-export async function excelReport(items: Change[], tolerance: number, period: Period, filter: string, search: string) {
+export async function excelReport(items: Change[], tolerance: number, period: Period, filter: string, search: string, intervals?: IntervalSummary[]) {
   if (items.length > 10000) throw new Error('엑셀 보고서는 1만 건까지 지원합니다. 목록을 좁히거나 CSV로 저장하세요.')
   const { default: ExcelJS } = await import('exceljs-community')
   const book = new ExcelJS.Workbook()
@@ -82,7 +82,21 @@ export async function excelReport(items: Change[], tolerance: number, period: Pe
   list.columns = [24, 23, 36, 14, 14, 21, 28, 32, 32].map(width => ({ width }))
   list.addRow(['식별자', '구분', '확인 사유', '이전 순번', '이후 순번', '점 이동 거리 (m)', '변경 속성', '이전 값', '이후 값'])
 
-  for (const sheet of [summary, list]) {
+  if (intervals?.length) {
+    summary.addRow(['시점별 변화', '전체 자료 기준입니다. 현재 목록의 유형 필터와 식별자 검색은 적용하지 않습니다.'])
+    const series = book.addWorksheet('시점별 변화', { views: [{ state: 'frozen', ySplit: 1, xSplit: 2 }] })
+
+    series.columns = [26, 26, 16, 12, 12, 16, 12, 12, 16].map(width => ({ width }))
+    series.addRow(['기준 시점', '비교 시점', '변경 전체', '추가', '삭제', '위치·형상', '속성', '동일', '확인 필요'])
+
+    for (const { before, after, counts } of intervals) {
+      series.addRow([checkedCell(before), checkedCell(after), counts.changed, counts.added, counts.removed, counts.moved, counts.edited, counts.same, counts.review])
+    }
+
+    series.autoFilter = 'A1:I' + series.rowCount
+  }
+
+  for (const sheet of book.worksheets) {
     const heading = sheet.getRow(1)
 
     heading.height = 26

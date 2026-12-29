@@ -60,7 +60,7 @@ function fixtureResult(body: any) {
 
 async function mockResolve(page: Page) {
   await page.route('**/api/link/capabilities', route => route.fulfill({ json: { features: Object.fromEntries(
-    ['legalRegions', 'administrativeRegions', 'location', 'postcode', 'legalBoundary'].map(name => [name, { state: 'available' }]),
+    ['legalRegions', 'parcelAddress', 'administrativeRegions', 'location', 'postcode', 'legalBoundary'].map(name => [name, { state: 'available' }]),
   ) } }))
   const requests: any[] = []
   await page.route('**/api/link/resolve', async route => { const body = route.request().postDataJSON(); requests.push(body); await route.fulfill({ json: fixtureResult(body) }) })
@@ -286,7 +286,7 @@ test('사전과 외부 조회를 사용할 수 없을 때 직접 선택한 주�
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
 
   await page.route('**/api/link/capabilities', route => route.fulfill({ json: { features: Object.fromEntries(
-    ['legalRegions', 'administrativeRegions', 'location', 'postcode', 'legalBoundary'].map(name => [name, { state: 'setup_required' }]),
+    ['legalRegions', 'parcelAddress', 'administrativeRegions', 'location', 'postcode', 'legalBoundary'].map(name => [name, { state: 'setup_required' }]),
   ) } }))
   await page.route('**/api/link/resolve', route => {
     const data = fixtureResult(route.request().postDataJSON())
@@ -299,6 +299,7 @@ test('사전과 외부 조회를 사용할 수 없을 때 직접 선택한 주�
   })
   await mockAddressSearch(page, { userSelectedType: 'R', roadAddress: '서울특별시 종로구 사직로 9', jibunAddress: '', bcode: '1111010100', zonecode: '03046' })
   await openTool(page)
+  await expect(page.getByLabel('조회 가능 범위')).toContainText('지번주소 조합')
   await expect(page.getByLabel('조회 가능 범위')).toContainText('주소 ↔ 좌표')
   await searchBox(page).fill('사직로 9')
   await searchBox(page).press('Enter')

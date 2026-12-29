@@ -36,6 +36,8 @@ const limited = computed(() => {
 
   if (features.legalRegions.state !== 'available') names.push('법정동 사전')
 
+  if (features.parcelAddress.state !== 'available') names.push('지번주소 조합')
+
   if (features.administrativeRegions.state !== 'available') names.push('행정동 사전')
 
   if (features.location.state !== 'available') names.push('주소 ↔ 좌표')

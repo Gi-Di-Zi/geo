@@ -37,6 +37,8 @@ const table = computed(() => {
 })
 
 const file = shallowRef<File>()
+const comparisonInput = useState<File | null>('comparison-input', () => null)
+const showOptions = ref(false)
 const found = shallowRef<Sniff>()
 const quality = shallowRef<SpatialCheck>()
 const qualityNote = ref('')
@@ -85,6 +87,8 @@ const action = computed(() => download.value ? '파일 다운로드' : '지도�
 const delivery = ref<Delivery>('file')
 const form = ref<Form>('files')
 const serviceOn = ref(false)
+const serverConversion = ref<boolean>()
+const checkingSettings = ref(true)
 const retention = ref('파일 보관 기간을 확인하고 있습니다.')
 const srs = ref('')
 const sent = ref<number | null>(null)
@@ -106,13 +110,20 @@ function applyQuery() {
   delivery.value = !download.value && serviceOn.value && intent?.delivery === 'service' ? 'service' : 'file'
 }
 
-onMounted(async () => {
+onMounted(() => {
   applyQuery()
 
   if (route.query.example === 'seoul') void openExample()
-  const settings = await $fetch('/api/jobs/capabilities').catch(() => null)
+  void loadSettings()
+})
 
-  serviceOn.value = settings?.service === true
+async function loadSettings() {
+  checkingSettings.value = true
+  const settings = await $fetch('/api/jobs/capabilities', { timeout: 8000, retry: 0 }).catch(() => null)
+
+  checkingSettings.value = false
+  serverConversion.value = settings === null ? undefined : settings.conversionConfigured !== false
+  serviceOn.value = serverConversion.value === true && settings?.service === true
 
   if (!download.value && serviceOn.value && route.query.delivery === 'service') delivery.value = 'service'
 
@@ -123,7 +134,7 @@ onMounted(async () => {
   } else {
     retention.value = '파일 보관 기간을 확인할 수 없습니다. 결과는 바로 내려받으세요.'
   }
-})
+}
 
 watch(() => route.query, applyQuery)
 
@@ -199,7 +210,7 @@ const validSelection = computed(() => {
   return !check.issues.length || (approved.value && !!filtered.value)
 })
 
-const canStart = computed(() => sent.value === null && validSelection.value
+const canStart = computed(() => serverConversion.value && sent.value === null && validSelection.value
   && !!found.value?.picks.includes(format.value) && srsOk.value
   && !plan.value.blocked && (download.value || !!viewer.value) && !!chosen.value?.primary && chosen.value.fit !== 'unsupported')
 
@@ -234,6 +245,10 @@ async function openExample() {
 }
 
 function clearFile() {
+  if (exampleSource.value && route.query.example === 'seoul') {
+    void router.replace({ query: { ...route.query, example: undefined, quarter: undefined } })
+  }
+
   exampleSource.value = undefined
   source.value = undefined
   file.value = undefined
@@ -320,6 +335,20 @@ async function prepare(next?: File) {
   }
 }
 
+async function openComparison() {
+  if (!file.value || !checked.value?.rows.length) return
+  comparisonInput.value = file.value
+
+  try {
+    const failure = await router.push('/compare')
+
+    if (failure) comparisonInput.value = null
+  } catch {
+    comparisonInput.value = null
+    error.value = '비교 화면을 열지 못했습니다. 다시 시도하세요.'
+  }
+}
+
 function savePoints() {
   if (!file.value || !checked.value?.rows.length) return
   const link = document.createElement('a')
@@ -391,6 +420,9 @@ function send() {
       <header>
         <h1>공간 파일 시각화</h1>
         <p class="muted">변환한 파일을 내려받거나 지도에서 확인하세요. 파일을 먼저 넣으면 형식을 자동으로 찾습니다.</p>
+        <p v-if="serverConversion === false" class="offline" role="status">
+          현재 서버 변환을 사용할 수 없습니다. 위경도가 있는 엑셀·CSV와 2D GeoJSON은 이 기기에서 원본을 미리 보거나 비교할 수 있습니다.
+        </p>
       </header>
 
       <fieldset class="workspace" :disabled="sent !== null">
@@ -432,13 +464,17 @@ function send() {
           <button v-if="exampleSource && checked?.rows.length" type="button" class="btn local" @click="savePoints">체험 자료 GeoJSON 저장</button>
           <template v-if="table && checked?.rows.length">
             <button type="button" class="btn local" @click="savePoints">정상 {{ checked.rows.length }}건 GeoJSON 저장</button>
-            <p class="small muted">서버에 보내지 않고 좌표와 나머지 열을 저장합니다. <NuxtLink to="/compare" target="_blank">공간 파일 비교</NuxtLink>에서 다시 열 수 있습니다.</p>
+            <p class="small muted">좌표와 나머지 열을 기기에 저장합니다.</p>
           </template>
           <FilePreview
             v-if="!download && file && checked?.rows.length && found?.picks.includes(format) && !found.srs && viewer
               && (keyOf(format) === 'vector-2d/geojson' || keyOf(format) === 'attribute/csv')"
             :rows="checked.rows" :viewer :color="category.color" :partial="!!filtered"
           />
+          <template v-if="checked?.rows.length">
+            <button type="button" class="btn local" @click="openComparison">이 자료로 비교하기</button>
+            <p class="small muted">파일을 전송하지 않고 이 탭에서 비교를 이어갑니다. 다른 시점의 자료를 추가하거나 시점 열을 선택하세요.</p>
+          </template>
           <div v-if="found?.srs" class="field">
             <label for="srs-in">원본 좌표계</label>
             <p class="small muted">{{ found.srs.why }}</p>
@@ -453,7 +489,7 @@ function send() {
           <p v-else class="small muted">파일 한 개, 최대 {{ MAX_UPLOAD_BYTES / 1024 ** 2 }}MiB · ZIP 해제 후 200MiB까지<br>SHP는 관련 파일과 함께 ZIP으로 묶어 주세요.</p>
         </section>
 
-        <section class="settings" aria-label="시각화 설정">
+        <section class="settings" :class="{ compact: checked?.rows.length && found?.picks.length === 1 }" aria-label="시각화 설정">
           <div class="field">
             <h2 id="result-mode">결과 선택</h2>
             <div class="choices modes" role="radiogroup" aria-labelledby="result-mode">
@@ -468,83 +504,88 @@ function send() {
             </div>
             <p v-if="download" class="small muted">변환이 끝나면 결과 목록에서 필요한 파일을 선택해 내려받습니다.</p>
           </div>
-          <div class="field">
-            <label for="format">확장자 선택</label>
-            <select id="format" :value="formatId === 'xlsx' ? 'xlsx' : keyOf(format)" @change="selectFormat">
-              <option value="xlsx" :disabled="!!source && !excel">.xlsx · 엑셀 (시트 선택)</option>
-              <optgroup v-for="group in groups" :key="group.category.id" :label="group.category.name">
-                <option v-for="f in group.items" :key="keyOf(f)" :value="keyOf(f)" :disabled="table ? excel || keyOf(f) !== 'attribute/csv' : !!found?.picks.length && !found.picks.includes(f)">
-                  {{ f.extensions[0] }} · {{ f.name }} ({{ group.category.name }})
-                </option>
-              </optgroup>
-            </select>
-            <p v-if="formatId === 'xlsx'" class="small muted">첫 행에 열 이름을 적은 엑셀 파일을 선택하세요. 선택한 시트를 CSV로 바꿔 처리합니다.</p>
-            <p v-else-if="format.id === 'csv'" class="small muted">UTF-8 또는 CP949로 저장하세요. 주소만 있으면 ‘주소로 위치 찾기’를 사용하세요. 평면 좌표는 원본 좌표계를 선택하세요.</p>
-            <p v-else-if="'note' in format.upload" class="small muted">{{ format.upload.note }}</p>
-          </div>
-
-          <div v-if="serviceOn && !download" class="field">
-            <label for="delivery">제공 방식</label>
-            <select id="delivery" v-model="delivery">
-              <option value="file">결과 파일</option>
-              <option value="service">임시 공간 서비스 ({{ SERVICE_HOURS }}시간)</option>
-            </select>
-          </div>
-
-          <div class="field">
-            <h2 id="tools">도구 선택</h2>
-            <div class="choices" role="group" aria-labelledby="tools">
-              <button v-for="c in tools.candidates" :key="c.method" type="button" :aria-pressed="tool?.method === c.method"
-                :disabled="c.fit === 'unsupported'" @click="method = c.method">
-                {{ c.title }}
-                <small v-if="c.fit === 'unsupported'">{{ c.reasons[0] }}</small>
-                <small v-else-if="c.method === tools.recommended?.method">추천</small>
-              </button>
-            </div>
-            <p v-if="tools.conflict" class="small warning" role="alert">{{ tools.conflict }}</p>
-          </div>
-
-          <div v-if="tool && !download" class="field">
-            <h2 id="viewers">지도 선택</h2>
-            <div class="choices" role="group" aria-labelledby="viewers">
-              <button v-for="v in viewers" :key="v.id" type="button" :aria-pressed="viewer?.id === v.id"
-                :disabled="!canShow(v.id)" @click="selectViewer(v.id)">
-                {{ v.name }} <small>{{ canShow(v.id) ? v.dims : '미지원' }}</small>
-              </button>
-            </div>
-            <p class="small muted">{{ viewer?.summary }}</p>
-          </div>
-
-          <div v-if="!download" class="background">
-            <label for="basemap">배경지도</label>
-            <select id="basemap" v-model="basemap">
-              <option v-for="(label, id) in basemapLabels" :key="id" :value="id" :disabled="id !== 'osm' && !hasKey">{{ label }}</option>
-            </select>
-            <span class="small muted">{{ hasKey ? '해외 자료는 OSM으로 열립니다.' : '현재 OSM을 사용할 수 있습니다.' }}</span>
-          </div>
-
-          <details>
-            <summary>처리 목적과 다운로드 설정</summary>
-            <div class="options">
-              <label for="priority">처리 목적</label>
-              <select id="priority" v-model="priority">
-                <option v-for="p in priorities" :key="p.id" :value="p.id">{{ p.name }}</option>
+          <button type="button" class="btn toggle" aria-controls="format-options" :aria-expanded="showOptions" @click="showOptions = !showOptions">
+            {{ showOptions ? '상세 설정 접기' : '확장자·도구·지도 설정 변경' }}
+          </button>
+          <div id="format-options" class="advanced" :class="{ expanded: showOptions }">
+            <div class="field">
+              <label for="format">확장자 선택</label>
+              <select id="format" :value="formatId === 'xlsx' ? 'xlsx' : keyOf(format)" @change="selectFormat">
+                <option value="xlsx" :disabled="!!source && !excel">.xlsx · 엑셀 (시트 선택)</option>
+                <optgroup v-for="group in groups" :key="group.category.id" :label="group.category.name">
+                  <option v-for="f in group.items" :key="keyOf(f)" :value="keyOf(f)" :disabled="table ? excel || keyOf(f) !== 'attribute/csv' : !!found?.picks.length && !found.picks.includes(f)">
+                    {{ f.extensions[0] }} · {{ f.name }} ({{ group.category.name }})
+                  </option>
+                </optgroup>
               </select>
-              <template v-if="delivery === 'file'">
-                <label for="form">먼저 표시할 결과</label>
-                <select id="form" v-model="form">
-                  <option v-for="f in forms" :key="f.id" :value="f.id">{{ f.title }}</option>
-                </select>
-                <p class="small muted">{{ forms.find(f => f.id === form)?.text }}</p>
-              </template>
-              <ul v-if="chosen" class="small muted">
-                <li v-for="reason in chosen.reasons" :key="reason">{{ reason }}</li>
-                <li v-for="pro in chosen.pros" :key="pro">{{ pro }}</li>
-                <li v-for="con in chosen.cons" :key="con">{{ con }}</li>
-                <li v-for="extra in chosen.extras" :key="extra.id">추가 결과 · {{ extra.label }}</li>
-              </ul>
+              <p v-if="formatId === 'xlsx'" class="small muted">첫 행에 열 이름을 적은 엑셀 파일을 선택하세요. 선택한 시트를 CSV로 바꿔 처리합니다.</p>
+              <p v-else-if="format.id === 'csv'" class="small muted">UTF-8 또는 CP949로 저장하세요. 주소만 있으면 ‘주소로 위치 찾기’를 사용하세요. 평면 좌표는 원본 좌표계를 선택하세요.</p>
+              <p v-else-if="'note' in format.upload" class="small muted">{{ format.upload.note }}</p>
             </div>
-          </details>
+
+            <div v-if="serviceOn && !download" class="field">
+              <label for="delivery">제공 방식</label>
+              <select id="delivery" v-model="delivery">
+                <option value="file">결과 파일</option>
+                <option value="service">임시 공간 서비스 ({{ SERVICE_HOURS }}시간)</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <h2 id="tools">도구 선택</h2>
+              <div class="choices" role="group" aria-labelledby="tools">
+                <button v-for="c in tools.candidates" :key="c.method" type="button" :aria-pressed="tool?.method === c.method"
+                  :disabled="c.fit === 'unsupported'" @click="method = c.method">
+                  {{ c.title }}
+                  <small v-if="c.fit === 'unsupported'">{{ c.reasons[0] }}</small>
+                  <small v-else-if="c.method === tools.recommended?.method">추천</small>
+                </button>
+              </div>
+              <p v-if="tools.conflict" class="small warning" role="alert">{{ tools.conflict }}</p>
+            </div>
+
+            <div v-if="tool && !download" class="field">
+              <h2 id="viewers">지도 선택</h2>
+              <div class="choices" role="group" aria-labelledby="viewers">
+                <button v-for="v in viewers" :key="v.id" type="button" :aria-pressed="viewer?.id === v.id"
+                  :disabled="!canShow(v.id)" @click="selectViewer(v.id)">
+                  {{ v.name }} <small>{{ canShow(v.id) ? v.dims : '미지원' }}</small>
+                </button>
+              </div>
+              <p class="small muted">{{ viewer?.summary }}</p>
+            </div>
+
+            <div v-if="!download" class="background">
+              <label for="basemap">배경지도</label>
+              <select id="basemap" v-model="basemap">
+                <option v-for="(label, id) in basemapLabels" :key="id" :value="id" :disabled="id !== 'osm' && !hasKey">{{ label }}</option>
+              </select>
+              <span class="small muted">{{ hasKey ? '해외 자료는 OSM으로 열립니다.' : '현재 OSM을 사용할 수 있습니다.' }}</span>
+            </div>
+
+            <details>
+              <summary>처리 목적과 다운로드 설정</summary>
+              <div class="options">
+                <label for="priority">처리 목적</label>
+                <select id="priority" v-model="priority">
+                  <option v-for="p in priorities" :key="p.id" :value="p.id">{{ p.name }}</option>
+                </select>
+                <template v-if="delivery === 'file'">
+                  <label for="form">먼저 표시할 결과</label>
+                  <select id="form" v-model="form">
+                    <option v-for="f in forms" :key="f.id" :value="f.id">{{ f.title }}</option>
+                  </select>
+                  <p class="small muted">{{ forms.find(f => f.id === form)?.text }}</p>
+                </template>
+                <ul v-if="chosen" class="small muted">
+                  <li v-for="reason in chosen.reasons" :key="reason">{{ reason }}</li>
+                  <li v-for="pro in chosen.pros" :key="pro">{{ pro }}</li>
+                  <li v-for="con in chosen.cons" :key="con">{{ con }}</li>
+                  <li v-for="extra in chosen.extras" :key="extra.id">추가 결과 · {{ extra.label }}</li>
+                </ul>
+              </div>
+            </details>
+          </div>
         </section>
 
         <section class="file action" aria-label="처리 결과와 실행">
@@ -554,8 +595,14 @@ function send() {
             <p v-else class="small">표시 형식 · {{ kindLabels[chosen.primary.kind] }}</p>
             <p v-for="w in [...chosen.warnings, ...plan.notes.slice(1)]" :key="w" class="small warning">{{ w }}</p>
           </div>
-          <p v-if="table && file && table !== file" class="small warning">선택한 표의 좌표와 주소 등 나머지 열이 함께 CSV로 전송됩니다. 원본 파일은 보내지 않습니다.</p>
-          <p class="small muted" role="status">‘{{ action }}’를 누르면 서버에 파일을 보냅니다. {{ retention }} 결과 링크를 아는 사람도 파일을 열 수 있습니다. 민감한 자료는 올리지 마세요. <NuxtLink to="/privacy#files">파일 보관·삭제 안내</NuxtLink></p>
+          <p v-if="serverConversion && table && file && table !== file" class="small warning">선택한 표의 좌표와 주소 등 나머지 열이 함께 CSV로 전송됩니다. 원본 파일은 보내지 않습니다.</p>
+          <p v-if="serverConversion" class="small muted" role="status">‘{{ action }}’를 누르면 서버에 파일을 보냅니다. {{ retention }} 결과 링크를 아는 사람도 파일을 열 수 있습니다. 민감한 자료는 올리지 마세요. <NuxtLink to="/privacy#files">파일 보관·삭제 안내</NuxtLink></p>
+          <p v-else-if="serverConversion === false" class="small muted">서버 변환을 위한 파일 전송이 비활성화되어 있습니다.</p>
+          <p v-else-if="checkingSettings" class="small muted" role="status">서버 변환과 파일 보관 기간을 확인하고 있습니다.</p>
+          <div v-else>
+            <p class="small muted" role="status">서버 변환 설정과 파일 보관 기간을 확인할 수 없습니다. 민감한 자료는 올리지 마세요.</p>
+            <button type="button" class="btn" @click="loadSettings">서버 설정 다시 확인</button>
+          </div>
           <button class="btn start" type="button" :disabled="!canStart" @click="send">{{ action }}</button>
           <template v-if="sent !== null">
             <progress aria-label="업로드" :value="sent" max="1" />
@@ -577,7 +624,8 @@ h1 { font-size: var(--fs-4); margin-bottom: 6px; }
   align-items: start; min-width: 0; margin: 28px 0 0; border: 0; padding: 0;
 }
 .settings, .file, .field, .options { display: grid; gap: 8px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
-.settings { gap: 22px; }
+.settings, .advanced { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
+.toggle { display: none; }
 .approval { color: #784509; }
 @media (min-width: 761px) {
   .settings { grid-column: 2; grid-row: 1 / span 2; }
@@ -621,6 +669,7 @@ details { border-top: 1px solid var(--rule); padding-top: 16px; }
 .clear { float: right; margin: 0 0 4px 8px; }
 
 .warning { color: #8A5300; }
+.offline { margin-top: 12px; padding: 12px 16px; border-left: 3px solid var(--link); background: var(--surface); }
 .error { color: #B42318; }
 .start { justify-content: center; background: var(--link); color: white; font-weight: 700; font-size: var(--fs-1); min-height: 46px; }
 .start:disabled { background: var(--stage); color: var(--ink-2); cursor: default; }
@@ -628,6 +677,8 @@ progress { width: 100%; }
 .example { text-align: center; font-size: var(--fs-0); }
 @media (max-width: 760px) {
   .workspace { grid-template-columns: minmax(0, 1fr); }
+  .compact .toggle { display: flex; justify-content: center; min-height: 44px; }
+  .compact .advanced:not(.expanded) { display: none; }
   .body { padding-top: 20px; }
   .choices button { font-size: var(--fs-0); padding: 8px; }
 }

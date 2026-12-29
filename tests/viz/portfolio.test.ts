@@ -319,6 +319,10 @@ test('업로드 보관 안내는 서버 응답을 따르고 조회 실패 시 �
     await expect(status).toHaveText(expected)
   }
 
+  await page.route('**/api/jobs/capabilities', route => route.fulfill({ json: { service: false, ephemeral: false } }))
+  await page.getByRole('button', { name: '서버 설정 다시 확인' }).click()
+  await expect(status).toHaveText(/운영자가 정리할 때까지/)
+
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
 
   for (const path of ['/ai', '/qgis']) {
@@ -1446,6 +1450,8 @@ test('홈 체험 자료는 선택한 분기 파일을 열고 두 분기를 자�
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: '파일 빼기' }).click()
+  await expect(page).toHaveURL(base + '/viz/upload')
+  await page.reload({ waitUntil: 'networkidle' })
   await expect(page.getByRole('button', { name: '지도에서 보기' })).toBeDisabled()
   await page.goto(base, { waitUntil: 'networkidle' })
   await sample.getByRole('link', { name: '두 분기 비교하기' }).click()
@@ -1475,7 +1481,8 @@ test('홈 체험 자료는 선택한 분기 파일을 열고 두 분기를 자�
   await expect(page.getByLabel('1번째 파일 식별자')).toHaveValue('p:자치구')
   await page.getByRole('button', { name: '모두 빼기' }).click()
   await expect(page.getByRole('button', { name: '비교하기', exact: true })).toBeDisabled()
-  await page.goto(base + '/compare', { waitUntil: 'networkidle' })
+  await expect(page).toHaveURL(base + '/compare')
+  await page.reload({ waitUntil: 'networkidle' })
   await expect(page.getByRole('region', { name: '시계열 타임라인' })).toHaveCount(0)
   assert.deepEqual(errors, [])
 })

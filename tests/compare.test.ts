@@ -8,7 +8,8 @@ import test from 'node:test'
 import { changeLabel, compareFiles, matches } from '../shared/compare/changes.ts'
 import { featureId, fileLimit, parseDataset, readDataset } from '../shared/compare/input.ts'
 import { csvReport, excelReport, geoReport } from '../shared/compare/export.ts'
-import { byTime, changesAt, maxPeriods, timeline, timelineExtent } from '../shared/compare/timeline.ts'
+import { orderPeriods } from '../shared/compare/periods.ts'
+import { changesAt, maxPeriods, summarizeIntervals, timeline, timelineExtent } from '../shared/compare/timeline.ts'
 import { inspectSpatial, issueCsv } from '../shared/spatial-quality.ts'
 import { readDelimited } from '../shared/link/delimited.ts'
 
@@ -123,7 +124,8 @@ test('시계열은 숫자 순서로 정렬한 목록과 수동 순서를 지키�
     source(3, '7월', 'a,128,38,변경'),
   ]
 
-  const frames = timeline(files.sort(byTime), '')
+  const ordered = orderPeriods(files).ordered
+  const frames = timeline(ordered, '')
   const [first, middle, last] = frames
 
   assert.ok(first && middle && last)
@@ -135,8 +137,45 @@ test('시계열은 숫자 순서로 정렬한 목록과 수동 순서를 지키�
   assert.equal(matches(initial, 'changes'), false)
   assert.equal(changesAt(middle, last, 0)[0]?.kind, 'moved')
   assert.equal(changesAt(first, last, 0)[0]?.kind, 'same')
-  assert.equal(timeline(files.reverse(), '')[0]?.label, '10월')
+  assert.equal(timeline(ordered.reverse(), '')[0]?.label, '10월')
   assert.throws(() => timeline([files[0]!, files[0]!], ''), /중복/)
+})
+
+test('연말과 연초 날짜는 열 전체에서 같은 형식으로 읽고 표시값과 원본 순번을 보존한다', () => {
+  const item = source(1, '기록', 'A,127,37,01/01/2026\nA,126,37,12/31/2025\nA,128,37,02/01/2026')
+  const frames = timeline([item], 'p:name')
+
+  assert.deepEqual(frames.map(frame => frame.label), ['12/31/2025', '01/01/2026', '02/01/2026'])
+  assert.equal(frames[0]?.data.rows[0]?.row, 3)
+  assert.equal(changesAt(frames[0], frames[1]!, 0)[0]?.kind, 'moved')
+  const european = source(2, '기록', 'A,127,37,31.12.2025\nA,126,37,02.01.2026')
+
+  assert.equal(timeline([european], 'p:name')[0]?.label, '31.12.2025')
+  const filenames = ['점포_01-02-2026', '점포_12-31-2025'].map(label => ({ label }))
+
+  assert.equal(orderPeriods(filenames).ordered[0]?.label, '점포_12-31-2025')
+})
+
+test('월·일 순서가 모호하면 선택을 요청하고 없는 날짜나 상충하는 형식을 거절한다', () => {
+  const item = source(1, '기록', 'A,127,37,01/02/2026\nA,126,37,02/01/2026')
+
+  assert.throws(() => timeline([item], 'p:name'), /날짜 형식/)
+  assert.equal(timeline([item], 'p:name', 'mdy')[0]?.label, '01/02/2026')
+  assert.equal(timeline([item], 'p:name', 'dmy')[0]?.label, '02/01/2026')
+
+  for (const dates of [['12/31/2025', '31/01/2026'], ['2025-02-29', '2026-03-01'], ['2024-13-01', '2025-03-02']]) {
+    assert.match(orderPeriods(dates.map(label => ({ label }))).problem, /날짜/)
+  }
+})
+
+test('한국어·숫자·연월 표기와 날짜로 끝나는 파일을 정렬해도 원래 이름과 순서는 변하지 않는다', () => {
+  const files = ['매장_2026-2', '2024년 2월 29일', '2025.12.31', '20241101', '2024/3/1'].map(label => ({ label }))
+  const result = orderPeriods(files)
+
+  assert.equal(result.chronological, true)
+  assert.deepEqual(result.ordered.map(file => file.label), ['2024년 2월 29일', '2024/3/1', '20241101', '2025.12.31', '매장_2026-2'])
+  assert.equal(files[0]?.label, '매장_2026-2')
+  assert.deepEqual(orderPeriods([{ label: '조사10' }, { label: '조사2' }]).ordered, [{ label: '조사2' }, { label: '조사10' }])
 })
 
 test('파일 안의 시점 열을 나눌 때 원본과 원본 순번을 보존하고 시간 자체를 속성 변경으로 세지 않는다', () => {
@@ -277,6 +316,38 @@ test('수동 좌표 열과 주소 열의 원본 속성, 미확인 행과 중복 
   assert.equal(saved.rows[1]?.fields.get('id'), '002')
   assert.equal(saved.rows.length, 2)
   assert.throws(() => groupAddresses([['주소'], ...Array.from({ length: 21 }, (_, i) => ['중앙로 ' + i])], 0), /20개/)
+})
+
+test('시점별 집계는 비교 기준과 오차 및 제외 열을 따르고 엑셀에서 현재 목록 필터와 구분된다', async () => {
+  const frames = timeline([
+    source(1, '1월', 'A,127,37,원본'),
+    source(2, '2월', 'A,127.001,37,변경\nB,128,38,신규'),
+    source(3, '3월', 'A,127,37,원본'),
+  ], '')
+
+  const previous = summarizeIntervals(frames, 'previous', 0, [])
+  const first = summarizeIntervals(frames, 'start', 0, [])
+
+  assert.equal(previous.length, 2)
+  assert.equal(previous[0]?.counts.changed, 2)
+  assert.equal(previous[0]?.counts.edited, 1)
+  assert.equal(previous[0]?.counts.moved, 1)
+  assert.equal(previous[1]?.counts.removed, 1)
+  assert.equal(first[1]?.before, '1월')
+  assert.equal(first[1]?.counts.changed, 0)
+  assert.equal(summarizeIntervals(frames, 'previous', 200, ['name'])[0]?.counts.changed, 1)
+  const selected = changesAt(frames[0], frames[1]!, 0).filter(item => item.key === 'B')
+  const report = await excelReport(selected, 0, { before: '1월', after: '2월' }, '추가', 'B', previous)
+  const book = new ExcelJS.Workbook()
+
+  await book.xlsx.load(await report.arrayBuffer())
+  assert.equal(book.getWorksheet('비교 요약')?.getCell('B8').value, 1)
+  const overview = book.getWorksheet('시점별 변화')
+
+  assert.equal(overview?.rowCount, 3)
+  assert.equal(overview?.getCell('C2').value, 2)
+  assert.equal(overview?.getCell('A3').text, '2월')
+  assert.equal(overview?.getCell('E3').value, 1)
 })
 
 test('엑셀 보고서에서 이동·속성 중복 집계와 식별자, 필터 및 확인 필요 사유를 검증한다', async () => {

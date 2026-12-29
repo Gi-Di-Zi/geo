@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { NoValidLocations, readDataset } from '#shared/compare/input'
 import { candidates, type Candidate } from '#shared/compare/sheets'
-import { byTime, maxBytes, maxPeriods, maxRows, type TimelineFile } from '#shared/compare/timeline'
+import { byName, orderPeriods, type DateOrder } from '#shared/compare/periods'
+import { maxBytes, maxPeriods, maxRows, type TimelineFile } from '#shared/compare/timeline'
+
+defineProps<{ order: { needsOrder: boolean; problem: string; chronological: boolean } }>()
 
 const files = defineModel<TimelineFile[]>({ required: true })
 const loading = defineModel<boolean>('loading', { required: true })
 const timeField = defineModel<string>('timeField', { required: true })
+const dateOrder = defineModel<DateOrder>('dateOrder', { required: true })
+const manual = defineModel<boolean>('manual', { required: true })
 const error = defineModel<string>('error', { required: true })
 const over = ref(false)
 const pending = shallowRef<Candidate[]>([])
@@ -14,6 +19,29 @@ const rejected = shallowRef<NoValidLocations>()
 const input = ref<HTMLInputElement>()
 const single = computed(() => files.value.length === 1 ? files.value[0] : undefined)
 const first = computed(() => files.value[0])
+const incoming = useState<File | null>('comparison-input', () => null)
+
+onMounted(() => {
+  const file = incoming.value
+
+  if (!file) return
+  incoming.value = null
+  void load([file])
+})
+
+function sortFiles() {
+  const result = orderPeriods(files.value, dateOrder.value)
+
+  manual.value = false
+
+  if (result.problem) return
+  files.value = result.ordered
+  error.value = ''
+}
+
+watch(dateOrder, () => {
+  if (!single.value && !manual.value) sortFiles()
+})
 
 const common = computed(() => first.value?.data.keys.filter(key =>
   files.value.every(item => item.data.keys.some(option => option.value === key.value))) ?? [])
@@ -29,16 +57,20 @@ function move(index: number, offset: number) {
   const item = list.splice(index, 1)[0]
 
   if (item) list.splice(index + offset, 0, item)
+  manual.value = true
   files.value = list
 }
 
 function remove(id: number) {
-  files.value = files.value.filter(item => item.id !== id)
+  const remaining = files.value.filter(item => item.id !== id)
+  const result = orderPeriods(remaining, dateOrder.value)
+
+  files.value = !manual.value && result.chronological ? result.ordered : remaining
   timeField.value = ''
   error.value = ''
 }
 
-async function load(list: FileList | null) {
+async function load(list: FileList | File[] | null) {
   over.value = false
 
   if (!list?.length || loading.value) return
@@ -114,7 +146,15 @@ async function append(items: Candidate[]) {
     }
 
     pending.value = []
-    files.value = [...existing, ...batch.sort(byTime)]
+
+    if (existing.length <= 1) dateOrder.value = 'auto'
+
+    const combined = [...existing, ...batch]
+    const result = orderPeriods(combined, existing.length <= 1 ? 'auto' : dateOrder.value)
+
+    if (manual.value) files.value = combined
+    else if (result.chronological) files.value = result.ordered
+    else files.value = [...existing, ...batch.sort(byName)]
     timeField.value = ''
   } catch (cause) {
     if (cause instanceof NoValidLocations) rejected.value = cause
@@ -165,7 +205,10 @@ async function append(items: Candidate[]) {
         <button type="button" class="btn" @click="files = []; timeField = ''; error = ''">모두 빼기</button>
       </div>
       <p v-if="single" class="small muted">한 파일에 여러 시점이 있으면 날짜나 연도 열을 선택하세요. 시점마다 파일이 다르면 파일을 추가하세요.</p>
-      <p v-else class="small muted">함께 선택한 파일은 이름순으로 정렬됩니다. 오래된 시점부터 순서와 이름을 확인하세요.</p>
+      <div v-else class="ordering">
+        <p class="small muted">{{ manual ? '직접 정한 순서입니다. 새 파일은 맨 뒤에 추가합니다.' : order.chronological ? '새 파일을 추가하면 전체를 오래된 시점부터 정렬합니다.' : '함께 선택한 파일은 이름순으로 정렬합니다. 화살표로 순서를 조정하세요.' }}</p>
+        <button v-if="manual || (!order.chronological && !order.problem)" type="button" class="btn" @click="sortFiles">날짜·이름순 정렬</button>
+      </div>
       <ol>
         <li v-for="(item, i) in files" :key="item.id">
           <div class="name">
@@ -173,13 +216,13 @@ async function append(items: Candidate[]) {
             <div><strong>{{ item.data.name }}</strong><p class="small muted">{{ item.data.rows.length.toLocaleString('ko-KR') }}개 항목</p></div>
           </div>
           <label v-if="single">시점 열
-            <select v-model="timeField">
+            <select v-model="timeField" @change="dateOrder = 'auto'">
               <option value="">열 선택</option>
               <option v-for="option in item.data.keys" :key="option.value" :value="option.value" :disabled="item.field === option.value">{{ option.label }}</option>
             </select>
           </label>
           <label v-else>시점 이름
-            <input v-model="item.label" :aria-label="(i + 1) + '번째 시점 이름'" type="text">
+            <input v-model="item.label" :aria-label="(i + 1) + '번째 시점 이름'" type="text" @input="manual = true">
           </label>
           <label>식별자
             <select v-model="item.field" :aria-label="(i + 1) + '번째 파일 식별자'">
@@ -197,6 +240,14 @@ async function append(items: Candidate[]) {
           <FileQuality v-if="item.data.issues.length" class="quality" :name="item.data.name" :check="item.data" />
         </li>
       </ol>
+      <label v-if="order.needsOrder && !manual" class="date-order">날짜 형식
+        <select v-model="dateOrder">
+          <option value="auto">자동 인식</option>
+          <option value="mdy">월/일/연도</option>
+          <option value="dmy">일/월/연도</option>
+        </select>
+      </label>
+      <p v-if="order.problem && !manual" class="small problem" role="status">{{ order.problem }}</p>
     </fieldset>
   </section>
 </template>
@@ -208,7 +259,10 @@ async function append(items: Candidate[]) {
 .sheets input { flex: none; }
 .quality { grid-column: 1 / -1; min-width: 0; }
 .file { display: grid; gap: 14px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
-.drop, .head, .name, .buttons { display: flex; gap: 12px; align-items: center; }
+.drop, .head, .name, .buttons, .ordering { display: flex; gap: 12px; align-items: center; }
+.ordering { flex-wrap: wrap; justify-content: space-between; }
+.ordering .btn { padding: 8px 12px; }
+.file .date-order { margin: 12px 0; max-width: 16rem; }
 .drop {
   justify-content: center; gap: 18px; padding: 26px 16px; min-height: 144px;
   border: 1.5px dashed #869aaf; border-radius: var(--r-tile); background: var(--paper); cursor: pointer;

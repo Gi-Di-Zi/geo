@@ -50,13 +50,17 @@ async function markInterrupted(dir: string) {
   }
 }
 
+const launchScript = () => resolve(process.platform === 'linux' ? 'scripts/upload-runner.py' : 'scripts/pipeline.ts')
+
+export const conversionConfigured = () => existsSync(launchScript()) && existsSync(resolve('scripts/pipeline.ts'))
+
 async function launch(dir: string) {
   const linux = process.platform === 'linux'
   const command = linux ? 'python3' : process.execPath
 
-  const args = linux
-    ? [resolve('scripts/upload-runner.py'), '--job', dir, '--node', process.execPath]
-    : [resolve('scripts/pipeline.ts'), '--job', dir]
+  const args = [launchScript(), '--job', dir]
+
+  if (linux) args.push('--node', process.execPath)
 
   const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] })
   let fault = ''

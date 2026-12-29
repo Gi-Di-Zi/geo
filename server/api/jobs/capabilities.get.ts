@@ -4,6 +4,7 @@
 import { SERVICE_HOURS } from '#shared/conversion'
 
 export default defineEventHandler(() => ({
+  conversionConfigured: conversionConfigured(),
   service: serviceEnabled(), serviceHours: SERVICE_HOURS, retention: fileRetention(),
   ephemeral: ephemeralUploads(), resultMinutes: RESULT_MINUTES, downloadGraceMinutes: DOWNLOAD_GRACE_MINUTES,
 }))

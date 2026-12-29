@@ -5,6 +5,7 @@ import test from 'node:test'
 import { chromium, expect, type Page } from '@playwright/test'
 
 const base = process.env.VIZ_TEST_URL || 'http://localhost:3000'
+const launch = () => chromium.launch(process.env.VIZ_BROWSER_PATH ? { executablePath: process.env.VIZ_BROWSER_PATH } : { channel: 'chrome' })
 const file = (name: string, text: string) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(text) })
 const oldFile = file('before.csv', 'id,lon,lat,name\nA,127,37,본점\nB,127.01,37,지점\nX,127,37.006,편의점\nX,127,37.007,마트\nD,127.004,37.002,센터')
 
@@ -34,7 +35,7 @@ async function screenshot(page: Page, name: string) {
 
 for (const width of [1440, 320]) {
   test(width + 'px에서 전송 없이 파일 비교, 두 시점의 지도, 변경 상세, 필터와 저장을 확인한다', { timeout: 45000 }, async t => {
-    const browser = await chromium.launch(process.env.VIZ_BROWSER_PATH ? { executablePath: process.env.VIZ_BROWSER_PATH } : { channel: 'chrome' })
+    const browser = await launch()
 
     t.after(() => browser.close())
     const page = await browser.newPage({ viewport: { width, height: 860 } })
@@ -146,7 +147,7 @@ for (const width of [1440, 320]) {
 }
 
 test('여러 파일을 한 번에 넣고 타임라인에서 이동, 재생, 비교 기준 변경과 시점별 저장을 한다', async t => {
-  const browser = await chromium.launch(process.env.VIZ_BROWSER_PATH ? { executablePath: process.env.VIZ_BROWSER_PATH } : { channel: 'chrome' })
+  const browser = await launch()
 
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
@@ -225,7 +226,7 @@ test('여러 파일을 한 번에 넣고 타임라인에서 이동, 재생, 비�
 })
 
 test('시점 파일의 좌표 오류와 제외할 열을 확인한 뒤 변경분과 검토 대상을 나눈다', async t => {
-  const browser = await chromium.launch(process.env.VIZ_BROWSER_PATH ? { executablePath: process.env.VIZ_BROWSER_PATH } : { channel: 'chrome' })
+  const browser = await launch()
 
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 360, height: 840 } })
@@ -273,7 +274,7 @@ test('시점 파일의 좌표 오류와 제외할 열을 확인한 뒤 변경분
 })
 
 test('엑셀 한 파일에서 비교할 시트만 골라 여러 시점을 탐색한다', async t => {
-  const browser = await chromium.launch(process.env.VIZ_BROWSER_PATH ? { executablePath: process.env.VIZ_BROWSER_PATH } : { channel: 'chrome' })
+  const browser = await launch()
 
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 320, height: 820 } })
@@ -313,4 +314,83 @@ test('엑셀 한 파일에서 비교할 시트만 골라 여러 시점을 탐색
   await expect(slider).toHaveAttribute('aria-valuetext', '2026')
   await checkWidth(page)
   assert.deepEqual(faults, [])
+})
+
+test('시점 추가는 전체 날짜를 정렬하고 직접 정한 순서는 편집 후에도 유지한다', async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 360, height: 800 } })
+  const input = page.getByLabel('비교 파일 선택')
+  const sample = (month: string) => file('시설_2026-' + month + '.csv', 'id,lon,lat,name\nA,127,37,' + month)
+  const label = (i: number) => page.getByLabel(i + '번째 시점 이름')
+  const start = page.getByRole('button', { name: '비교하기', exact: true })
+
+  await page.goto(base + '/compare', { waitUntil: 'networkidle' })
+  await input.setInputFiles([sample('03'), sample('01')])
+  await expect(label(1)).toHaveValue('시설_2026-01')
+  await input.setInputFiles(sample('02'))
+  await expect(label(2)).toHaveValue('시설_2026-02')
+  await expect(label(3)).toHaveValue('시설_2026-03')
+  await page.getByLabel('배경지도 표시').uncheck()
+  await page.getByRole('button', { name: '시설_2026-03.csv 위로' }).click()
+  await expect(label(2)).toHaveValue('시설_2026-03')
+  await start.click()
+  await page.getByRole('button', { name: '파일·설정 변경' }).click()
+  await input.setInputFiles(sample('04'))
+  await expect(label(4)).toHaveValue('시설_2026-04')
+  await expect(label(2)).toHaveValue('시설_2026-03')
+  await page.getByRole('button', { name: '날짜·이름순 정렬' }).click()
+  await expect(label(2)).toHaveValue('시설_2026-02')
+  await checkWidth(page)
+  await start.click()
+  await page.getByRole('button', { name: '시점별 변화 요약' }).click()
+  const periods = page.locator('#intervals').getByRole('button')
+
+  await expect(periods).toHaveCount(3)
+  await expect(periods.last()).toContainText('시설_2026-03 → 시설_2026-04')
+  await expect(periods.last()).toContainText('변경 1건')
+  await page.getByLabel('비교 기준').selectOption('start')
+  await expect(periods.last()).toContainText('시설_2026-01 → 시설_2026-04')
+  await page.getByLabel('비교 기준').selectOption('previous')
+  await periods.last().click()
+  await expect(page.getByRole('slider', { name: '시점 선택' })).toHaveValue('3')
+  await checkWidth(page)
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+  await screenshot(page, 'intervals-360')
+  await expect(page.getByText('저장 범위 · 현재 목록 전체')).toBeVisible()
+  const data = JSON.parse(await download(page, 'GeoJSON')).features[0].properties
+
+  assert.equal(data.before_time, '시설_2026-03')
+  assert.equal(data.after_time, '시설_2026-04')
+})
+
+test('한 시점 열의 월·일 순서를 확인하고 날짜 형식을 바꾸면 화면과 내려받는 순서가 함께 바뀐다', async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 320, height: 800 } })
+  const input = page.getByLabel('비교 파일 선택')
+  const start = page.getByRole('button', { name: '비교하기', exact: true })
+  const order = page.getByLabel('날짜 형식')
+
+  await page.goto(base + '/compare', { waitUntil: 'networkidle' })
+  await input.setInputFiles(file('dates.csv', 'id,lon,lat,date\nA,127,37,01/02/2026\nA,128,37,02/01/2026'))
+  await page.getByLabel('시점 열').selectOption('p:date')
+  await page.getByLabel('배경지도 표시').uncheck()
+  await expect(start).toBeDisabled()
+  await expect(page.getByText(/월과 일을 구분할 수 없습니다/)).toBeVisible()
+  await order.selectOption('dmy')
+  await checkWidth(page)
+  await start.click()
+  const slider = page.getByRole('slider', { name: '시점 선택' })
+
+  await expect(slider).toHaveAttribute('aria-valuetext', '01/02/2026')
+  assert.ok((await download(page, 'CSV')).includes('"02/01/2026","01/02/2026"'))
+  await page.getByRole('button', { name: '파일·설정 변경' }).click()
+  await expect(order).toHaveValue('dmy')
+  await order.selectOption('mdy')
+  await start.click()
+  await expect(slider).toHaveAttribute('aria-valuetext', '02/01/2026')
+  assert.ok((await download(page, 'CSV')).includes('"01/02/2026","02/01/2026"'))
 })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { changesAt, timelineExtent, type Frame } from '#shared/compare/timeline'
+import { changesAt, summarizeIntervals, timelineExtent, type Frame } from '#shared/compare/timeline'
 
 const props = defineProps<{ frames: Frame[]; basemap: boolean; tolerance: number; ignored: string[] }>()
 const position = ref(props.frames.length > 2 ? 0 : 1)
@@ -11,6 +11,12 @@ const baseline = computed(() => position.value === 0 ? undefined : props.frames[
 const period = computed(() => ({ before: baseline.value?.label ?? '', after: current.value.label, ignored: props.ignored }))
 const items = computed(() => changesAt(baseline.value, current.value, props.tolerance, props.ignored))
 const bounds = computed(() => timelineExtent(props.frames))
+const expanded = ref(false)
+
+// 재생 중에는 현재 구간만 계산한다. 요약을 열거나 엑셀로 저장할 때 전체 구간을 집계한다.
+const intervals = computed(() => summarizeIntervals(props.frames, anchor.value, props.tolerance, props.ignored))
+const peak = computed(() => Math.max(1, ...intervals.value.map(row => row.counts.changed)))
+const getIntervals = () => intervals.value
 let timer: ReturnType<typeof setTimeout> | undefined
 
 function pause() {
@@ -42,7 +48,7 @@ onBeforeUnmount(pause)
 </script>
 
 <template>
-  <CompareResults :items :basemap :tolerance :period :bounds :series="frames.length > 2" @inspect="pause">
+  <CompareResults :items :basemap :tolerance :period :bounds :series="frames.length > 2 ? getIntervals : undefined" @inspect="pause">
     <section class="timeline" aria-label="시계열 타임라인">
       <p v-if="ignored.length" class="small muted exclusions">비교 제외 열 · {{ ignored.join(', ') }}</p>
       <div class="caption">
@@ -78,8 +84,32 @@ onBeforeUnmount(pause)
           <input v-model.number="position" type="range" min="0" :max="last" step="1" aria-label="시점 선택" :aria-valuetext="current.label" @input="pause">
           <div class="ticks">
             <button v-for="(frame, i) in frames" :key="i" type="button" :class="{ edge: i === 0 || i === last }"
-              :title="frame.label" :aria-current="i === position ? 'step' : undefined" @click="seek(i)">{{ frame.label }}</button>
+              :title="frame.label" :aria-current="i === position ? 'step' : undefined" @click="seek(i)"><bdi>{{ frame.label }}</bdi></button>
           </div>
+        </div>
+      </div>
+      <div v-if="frames.length > 2" class="overview">
+        <button type="button" class="toggle" :aria-expanded="expanded" aria-controls="intervals" @click="pause(); expanded = !expanded">
+          시점별 변화 요약 <span aria-hidden="true">{{ expanded ? '−' : '+' }}</span>
+        </button>
+        <div id="intervals" v-show="expanded">
+          <p class="small muted">전체 자료 기준입니다. 막대 길이는 변경 건수에 비례합니다. 구간을 선택하면 해당 시점으로 이동합니다.</p>
+          <ol v-if="expanded">
+            <li v-for="(row, i) in intervals" :key="i">
+              <button type="button" class="interval" :aria-current="position === i + 1 ? 'step' : undefined" @click="seek(i + 1)">
+                <span>{{ row.before }} → {{ row.after }}</span>
+                <strong>변경 {{ row.counts.changed.toLocaleString('ko-KR') }}건</strong>
+                <span class="bar"><span :style="{ width: row.counts.changed / peak * 100 + '%' }" /></span>
+                <span class="breakdown">
+                  <span>추가 {{ row.counts.added }}</span>
+                  <span>삭제 {{ row.counts.removed }}</span>
+                  <span>위치·형상 {{ row.counts.moved }}</span>
+                  <span>속성 {{ row.counts.edited }}</span>
+                  <span>확인 필요 {{ row.counts.review }}</span>
+                </span>
+              </button>
+            </li>
+          </ol>
         </div>
       </div>
     </section>
@@ -108,12 +138,27 @@ input { display: block; width: 100%; margin: 0; height: 30px; accent-color: var(
 .ticks button { min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: transparent; color: var(--ink-2); padding: 2px; font: inherit; font-size: var(--fs-0); cursor: pointer; }
 .ticks button[aria-current] { color: var(--link); font-weight: 700; }
 .ticks:has(:nth-child(8)) button:not(.edge) { display: none; }
+.overview { margin-top: 12px; border-top: 1px solid var(--rule); }
+.overview button { width: 100%; border: 0; font: inherit; color: var(--ink); cursor: pointer; background: transparent; }
+.overview .toggle { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0; font-weight: 600; }
+.toggle span, .interval strong { color: var(--link); }
+.overview ol { max-height: 320px; overflow: auto; margin: 10px 0 0; padding: 0; list-style: none; }
+.overview .interval { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; text-align: left; padding: 10px; font-size: var(--fs-0); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.interval:hover, .interval[aria-current] { background: var(--paper); }
+.interval:focus-visible { outline-offset: -2px; }
+.bar, .breakdown { grid-column: 1 / -1; color: var(--ink-2); }
+.breakdown { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.breakdown span { white-space: nowrap; }
+.bar { background: var(--stage); }
+.bar span { display: block; height: 5px; background: var(--link); }
 @media (max-width: 700px) {
   .timeline { padding: 10px 12px; }
   .caption, .player { align-items: stretch; flex-direction: column; gap: 4px; }
   .dates strong { font-size: var(--fs-1); }
   label, .transport { justify-content: space-between; }
   .count { margin-left: auto; }
+  /* 긴 파일명은 앞을 줄이고 끝의 날짜를 남긴다. 시점 이름 자체의 글 방향은 bdi가 유지한다. */
+  .ticks button { direction: rtl; min-height: 36px; }
   .ticks:has(:nth-child(5)) button:not(.edge) { display: none; }
 }
 </style>
