@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import select
+import shutil
 import signal
 import struct
 import subprocess
@@ -179,6 +180,31 @@ class UploadRunnerTests(unittest.TestCase):
         self.assertEqual(json.loads((new / 'job.json').read_text())['state'], 'done')
         self.assertEqual((old / 'raw/input.geojson').read_bytes(), b'original')
 
+    def test_next_upload_after_completed_job_expires(self):
+        old = self.job()
+        first = self.start(old)
+        first.communicate(timeout=5)
+        self.assertEqual(first.returncode, 0)
+        shutil.rmtree(old)
+        new = self.job()
+        second = self.start(new)
+        self.accepted(second)
+        second.communicate(timeout=5)
+        self.assertEqual(second.returncode, 0)
+        self.assertFalse(old.exists())
+        self.assertEqual(json.loads((new / 'job.json').read_text())['state'], 'done')
+
+    def test_missing_metadata_in_existing_job_blocks_recovery(self):
+        old = self.job()
+        (self.jobs / '.conversion.lock').write_text(json.dumps({'id': old.name}))
+        (old / 'job.json').unlink()
+        new = self.job()
+        process = self.start(new)
+        process.communicate(timeout=5)
+        self.assertEqual(process.returncode, 1)
+        self.assertFalse((new / 'child.pid').exists())
+        self.assertEqual((old / 'raw/input.geojson').read_bytes(), b'original')
+
     def test_unknown_container_ownership_is_preserved(self):
         old = self.job()
         (self.jobs / '.conversion.lock').write_text(json.dumps({'id': old.name}))
@@ -187,6 +213,12 @@ class UploadRunnerTests(unittest.TestCase):
         p = self.start(self.job())
         p.communicate(timeout=4)
         self.assertEqual(p.returncode, 1)
+        self.assertIn(name, json.loads(self.docker.read_text())['containers'])
+        self.assertEqual(json.loads(self.docker.read_text())['removed'], [])
+        shutil.rmtree(old)
+        retry = self.start(self.job())
+        retry.communicate(timeout=5)
+        self.assertEqual(retry.returncode, 1)
         self.assertIn(name, json.loads(self.docker.read_text())['containers'])
         self.assertEqual(json.loads(self.docker.read_text())['removed'], [])
 

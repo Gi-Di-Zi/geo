@@ -204,7 +204,13 @@ def run(args):
             previous_dir = jobs / previous_id
             need(previous_dir.resolve() == previous_dir, '기존 작업 경로를 확인할 수 없습니다.')
             remove_owned(previous_dir)
-            fail_unfinished(previous_dir, '작업자 재시작으로 중단된 변환입니다. 원본 파일은 보존했습니다.')
+            try:
+                previous_dir.lstat()
+            except FileNotFoundError:
+                # 만료 정리는 같은 잠금을 잡고 작업 폴더만 지우므로 잠금 기록은 남는다.
+                pass
+            else:
+                fail_unfinished(previous_dir, '작업자 재시작으로 중단된 변환입니다. 원본 파일은 보존했습니다.')
         need(not stopped, '작업자 종료 중에는 변환을 시작하지 않습니다.')
         check_free(jobs)
         input_preflight(directory)
