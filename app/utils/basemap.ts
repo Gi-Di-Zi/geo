@@ -2,18 +2,27 @@ export type Basemap = 'vworld' | 'satellite' | 'osm'
 
 export const basemapLabels: Record<Basemap, string> = { vworld: 'VWorld', satellite: '위성', osm: 'OSM' }
 
-function basemapTiles(kind: Basemap, key: string) {
-  if (kind === 'osm' || !key) {
-    return { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', minzoom: 0, maxzoom: 19, attribution: '© OpenStreetMap contributors' }
+function basemapTiles(kind: Basemap, available: boolean) {
+  if (kind === 'osm' || !available) {
+    return { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', vworld: false, minzoom: 0, maxzoom: 19, attribution: '© OpenStreetMap contributors' }
   }
-  const layer = kind === 'satellite' ? 'Satellite/{z}/{y}/{x}.jpeg' : 'Base/{z}/{y}/{x}.png'
-  return { url: `https://api.vworld.kr/req/wmts/1.0.0/${key}/${layer}`, minzoom: 6, maxzoom: 19, attribution: '© VWorld' }
+
+  const url = `/api/jobs/capabilities?basemap=${kind}&z={z}&x={x}&y={y}`
+
+  return { url, vworld: true, minzoom: 6, maxzoom: 19, attribution: '© VWorld' }
 }
 
-/** 페이지 전체가 같이 쓰는 배경지도 선택. 키가 없으면 OSM으로 시작한다 */
+/** 공유 키는 작업자에만 둔다. 이전 서버나 설정 조회 실패 시에도 OSM은 사용할 수 있다. */
 export function useBasemap() {
-  const key = useRuntimeConfig().public.vworldKey as string
-  const basemap = useState<Basemap>('basemap', () => (key ? 'vworld' : 'osm'))
-  const tiles = computed(() => basemapTiles(basemap.value, key))
-  return { basemap, tiles, hasKey: !!key }
+  const hasKey = useState('vworld-available', () => false)
+  const basemap = useState<Basemap>('basemap', () => 'osm')
+  const tiles = computed(() => basemapTiles(basemap.value, hasKey.value))
+
+  function setAvailable(available: boolean) {
+    hasKey.value = available
+
+    if (!available) basemap.value = 'osm'
+  }
+
+  return { basemap, tiles, hasKey, setAvailable }
 }

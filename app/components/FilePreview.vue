@@ -44,6 +44,7 @@ function open() {
   try {
     const preview = prepareFilePreview(props.rows)
 
+    if (preview.view.basemap === 'osm') basemap.value = 'osm'
     reset(preview.view)
     url.value = URL.createObjectURL(preview.blob)
     modal.value?.showModal()

@@ -5,11 +5,12 @@ import type { EngineReport, FormatSpec, Output, Recipe, ViewerId } from '#shared
 
 /** base: 결과 폴더 URL. 없으면 미리 변환해 둔 샘플(public/data) */
 const props = defineProps<{ spec: FormatSpec; recipe: Recipe; color: string; base?: string }>()
+
 /** select = 다른 변환 도구(레시피) 선택. 올린 파일(base 있음)은 레시피가 하나라 메뉴 없음 */
 const emit = defineEmits<{ select: [id: string] }>()
 const groups = computed(() => recipeGroups(props.spec))
 const { camera, sync, reset, move } = useCamera()
-const { basemap, hasKey } = useBasemap()
+const { basemap, hasKey, setAvailable } = useBasemap()
 const dir = computed(() => props.base ?? `${useRuntimeConfig().app.baseURL}data/${props.spec.category}/${props.spec.id}/${props.recipe.id}/`)
 
 const root = ref<HTMLElement>()
@@ -21,16 +22,25 @@ const route = useRoute()
 const askedViewer = () => viewers.find(v => v.id === route.query.viewer)?.id
 const current = ref<ViewerId>(askedViewer() ?? 'deck')
 const seen = reactive(new Set<ViewerId>())
+
 /** 지도 도구 "선택": 켜면 누른 모델·레이어·피처 정보를 띄운다 (끄면 클릭은 지도 조작만) */
 const selecting = ref(false)
+
 watch(current, id => seen.add(id), { immediate: true })
+
 const mounted = (id: ViewerId) => active.value && seen.has(id)
 
 onMounted(() => {
+  if (!hasKey.value) {
+    void $fetch('/api/jobs/capabilities', { timeout: 8000, retry: 0 })
+      .then(settings => setAvailable(settings.vworld === true)).catch(() => setAvailable(false))
+  }
+
   const io = new IntersectionObserver(([e]) => { if (e?.isIntersecting) { active.value = true; io.disconnect() } }, { rootMargin: '200px' })
   io.observe(root.value!)
   document.addEventListener('fullscreenchange', onFull)
 })
+
 onBeforeUnmount(() => document.removeEventListener('fullscreenchange', onFull))
 
 const full = ref(false)
@@ -41,27 +51,33 @@ const toggleFull = () => (full.value ? document.exitFullscreen() : root.value!.r
 const drawer = ref<HTMLDialogElement>()
 const code = ref<{ viewer: string; kind: string; text: string } | null>(null)
 const copied = ref(false)
+
 function openCode(viewer: ViewerId, o: Output, path: string) {
   code.value = { viewer: viewers.find(v => v.id === viewer)!.name, kind: kindLabels[o.kind], text: snippet(viewer, o, location.origin + path) }
   copied.value = false
   drawer.value?.showModal()
 }
+
 async function copy() {
   await navigator.clipboard.writeText(code.value!.text)
   copied.value = true
 }
 
 const view = computed(() => props.recipe.view ?? props.spec.view)
+
 watch([() => props.spec, view], ([, v]) => {
   reset(v)
+
   // 해외 데이터는 VWorld(한국만 제공) 범위 밖이라 OSM으로 바꾼다
   if (v.basemap === 'osm') basemap.value = 'osm'
 }, { immediate: true })
+
 const abroad = computed(() => view.value.basemap === 'osm')
 
 const tiles = computed(() => viewers.map(v => {
   const use = props.recipe.viewers[v.id]
   const output = 'output' in use ? props.recipe.outputs.find(o => o.id === use.output) : undefined
+
   return {
     meta: v,
     use,
@@ -75,6 +91,7 @@ const tiles = computed(() => viewers.map(v => {
 watch(tiles, t => {
   if (!t.find(x => x.meta.id === current.value)?.output) current.value = t.find(x => x.meta.id === 'deck' && x.output)?.meta.id ?? t.find(x => x.output)?.meta.id ?? 'ol'
 }, { immediate: true })
+
 // 미리 그린 예시 화면은 쿼리 없이 만들어져, 브라우저에 붙은 뒤에야 ?viewer=가 보인다 → 그때 바꾼다.
 // 지도는 화면에 들어온 뒤(active)에 띄우므로 대개 기본 뷰어를 띄우기 전이고, 이미 띄웠으면 내린다
 watch(() => route.query.viewer, () => {
@@ -84,15 +101,19 @@ watch(() => route.query.viewer, () => {
   seen.delete(current.value)
   current.value = asked
 })
+
 const cur = computed(() => tiles.value.find(t => t.meta.id === current.value)!)
 
 // 엔진(Cesium for Unreal): 페이지에서 그릴 수 없어 지도 대신 불러오는 방법 카드. 결과물 중 3D Tiles·지형 (CesiumJS가 쓰는 것 먼저)
 const showEngine = ref(false)
 const engineOut = computed(() => engineOutput(props.recipe))
+
 // 카드는 눌러야 열리므로 브라우저 주소를 써도 된다
 const engineUrl = computed(() => engineOut.value && location.origin + outPath(dir.value, { ...engineOut.value, path: engineTarget(engineOut.value) }))
+
 // 엔진 렌더링 기록 (npm run unreal). 샘플에만 있다 (올린 파일은 엔진으로 돌리지 않음)
 const engineRep = ref<EngineReport | null>(null)
+
 // 실시간 보기 (npm run unreal -- stream): 이 PC의 언리얼 화면을 Pixel Streaming 플레이어로 받아 뷰어 자리에 띄운다.
 // 플레이어는 이 레시피 ID의 언리얼에만 붙고, 다른 레시피가 떠 있으면 기다리다 멈춘다
 const live = ref(false)
@@ -100,10 +121,13 @@ const streamUp = ref<boolean | null>(null)
 const streamBase = computed(() => `${location.protocol}//${location.hostname}:${engine.streamPort}/`)
 const liveId = computed(() => streamId(props.spec, props.recipe))
 const liveUrl = computed(() => `${streamBase.value}?StreamerId=${encodeURIComponent(liveId.value)}&AutoConnect=true&AutoPlayVideo=true&StartVideoMuted=true`)
+
 watch(dir, () => { live.value = false })
+
 watch([showEngine, dir], async ([open]) => {
   engineRep.value = null
   streamUp.value = null
+
   if (!open || !engineOut.value || props.base) return
   // 응답 내용은 못 읽어도(no-cors) 연결 거부만 아니면 떠 있는 것
   fetch(streamBase.value, { mode: 'no-cors' }).then(() => true, () => false).then(up => { streamUp.value = up })
@@ -166,7 +190,7 @@ watch([showEngine, dir], async ([open]) => {
             <input v-model="sync" type="checkbox"> 뷰어 간 시점 공유
           </label>
           <p v-if="abroad" class="small muted">해외 범위 — OSM만 (VWorld는 국내 전용)</p>
-          <p v-else-if="!hasKey" class="small muted">VWorld 인증키 없음 — OSM만</p>
+          <p v-else-if="!hasKey" class="small muted">현재 OSM을 사용할 수 있습니다.</p>
         </div>
       </details>
     </div>

@@ -5,13 +5,15 @@ import type { FormatSpec, Job, Report } from '#shared/types'
 // 내 파일 변환 진행. 단계마다 대기 → 실행(경과 시간·명령·실시간 출력) → 완료(시간·로그). 페이지가 1초마다 받은 상태를 넘긴다
 const props = defineProps<{ spec: FormatSpec; job: Job; report: Report | null; live: string; now: number }>()
 const cat = computed(() => categoryOf(props.spec.category)!)
+
 // 고른 방식·도구(업로드 레시피). 서버 방식의 레이어 이름 자리는 이 작업의 이름으로 보인다
 const recipes = 'recipes' in props.spec.upload ? props.spec.upload.recipes : []
 const recipe = recipes.find(r => r.id === props.job.method) ?? recipes[0]
 const named = (run: string) => (props.job.layer ? run.replaceAll(UPLOAD_LAYER, props.job.layer) : run)
 const steps = recipe ? [...recipe.preprocess.map(s => ({ ...s, run: named(s.run), stage: '전처리' })), ...recipe.convert.map(s => ({ ...s, run: named(s.run), stage: '변환' }))] : []
 const records = computed(() => props.report?.steps ?? [])
-const running = computed(() => props.job.state === 'running')
+const running = computed(() => props.job.state === 'running' && !props.job.waiting)
+
 /** 지금 도는 단계 (기록이 남은 단계 수 = 다음 단계 번호) */
 const at = computed(() => (running.value ? records.value.length : -1))
 const doneCount = computed(() => records.value.filter(r => r.code === 0).length)
@@ -19,27 +21,42 @@ const pct = computed(() => props.job.state === 'done' ? 100 : steps.length ? (do
 
 // 초는 서버 시계 기준 (단계 시작 = 기록 시작 시각 + 끝난 단계 시간 합)
 const skew = ref(0)
+
 watch(() => props.now, n => { skew.value = n - Date.now() }, { immediate: true })
+
 const tick = ref(Date.now())
 let timer: ReturnType<typeof setInterval> | undefined
+
 onMounted(() => { timer = setInterval(() => { tick.value = Date.now() }, 200) })
+
 onBeforeUnmount(() => clearInterval(timer))
+
 const serverNow = computed(() => tick.value + skew.value)
-const stepStart = computed(() => (props.report ? Date.parse(props.report.ranAt) + props.report.totalMs : Date.parse(props.job.createdAt)))
-const total = computed(() => (running.value ? serverNow.value - Date.parse(props.job.createdAt) : props.report?.totalMs ?? 0))
+const started = computed(() => Date.parse(props.job.startedAt ?? props.job.createdAt))
+const stepStart = computed(() => (props.report ? Date.parse(props.report.ranAt) + props.report.totalMs : started.value))
+const total = computed(() => props.job.state === 'running' ? Math.max(0, serverNow.value - started.value) : props.report?.totalMs ?? 0)
 
 const state = (i: number) => {
   const r = records.value[i]
+
   return r ? (r.code === 0 ? 'done' : 'bad') : i === at.value ? 'now' : 'wait'
 }
+
 const time = (i: number) => {
   const r = records.value[i]
+
   return r ? seconds(r.ms) : i === at.value ? seconds(Math.max(0, serverNow.value - stepStart.value)) : ''
 }
-const status = computed(() => ({ running: '변환 중', done: '완료 — 지도 여는 중', failed: '실패' })[props.job.state])
+
+const status = computed(() => {
+  if (props.job.waiting) return props.job.queuePosition ? `변환 대기 ${props.job.queuePosition}번째` : '변환 준비 중'
+
+  return { running: '변환 중', done: '완료', failed: '실패' }[props.job.state]
+})
 
 // 실시간 출력은 새 줄이 오면 맨 아래로
 const logBox = ref<HTMLElement | null>(null)
+
 watch(() => props.live, async () => { await nextTick(); logBox.value?.scrollTo({ top: logBox.value.scrollHeight }) })
 </script>
 
@@ -48,6 +65,7 @@ watch(() => props.live, async () => { await nextTick(); logBox.value?.scrollTo({
     <header>
       <p class="kicker small">공간 파일 시각화 · {{ cat.name }} {{ spec.extensions[0] }}<template v-if="recipe"> · {{ isService(recipe) ? '서버 방식' : '파일 방식' }} · {{ recipe.title }}</template></p>
       <h1>{{ job.name }}</h1>
+      <p v-if="job.waiting" class="small">앞선 작업이 끝나면 자동으로 시작합니다. 다시 올리지 않아도 됩니다.</p>
       <p class="small muted">{{ bytes(job.bytes) }}<template v-if="job.srs"> · 좌표계 {{ job.srs }} (선택)</template> · <strong class="st">{{ status }}</strong> · {{ seconds(total) }}</p>
     </header>
     <div class="bar" role="progressbar" aria-label="변환 진행" :aria-valuenow="Math.round(pct)" aria-valuemin="0" aria-valuemax="100">

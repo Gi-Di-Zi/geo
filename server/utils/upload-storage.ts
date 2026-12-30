@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, stat, statfs } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { mkdir, readdir, realpath, stat, statfs } from 'node:fs/promises'
+import { isAbsolute, join, resolve } from 'node:path'
 import type { H3Event } from 'h3'
 
 export const uploadDataRoot = () => resolve(process.env.GEO_DATA_DIR || '.data')
@@ -63,16 +63,42 @@ export function chargeUpload(event: H3Event, bytes: number) {
   }
 }
 
-/** 원본을 자동 삭제하지 않는다. 공간이 부족하면 새 업로드를 거절한다. */
+const reserve = 10 * 1024 ** 3
+
+export function availableUploadBytes(free: number, stored: number) {
+  return Math.max(0, Math.min(free - reserve, 10 * 1024 ** 3 - stored))
+}
+
+async function freeBytes(path: string) {
+  const disk = await statfs(path)
+
+  return disk.bavail * disk.bsize
+}
+
+// Python 작업자의 임시 폴더 검사와 같은 기준으로 전송 전에 확인한다.
+export async function scratchReady(path: string) {
+  if (!isAbsolute(path) || await realpath(path) !== resolve(path)) return false
+  const info = await stat(path)
+
+  return info.isDirectory() && info.uid === process.getuid?.() && (info.mode & 0o777) === 0o700 && await freeBytes(path) >= reserve
+}
+
+// 조회할 때마다 기존 결과 폴더 전체를 순회하지 않는다. 접수 시에는 실제 저장량도 다시 검사한다.
+export async function uploadHeadroom(checkStored = false) {
+  const root = uploadDataRoot()
+  const scratch = process.env.GEO_SCRATCH_DIR
+
+  if (scratch && !await scratchReady(scratch).catch(() => false)) return 0
+
+  return availableUploadBytes(await freeBytes(existsSync(root) ? root : process.cwd()), checkStored ? await storedBytes(root) : 0)
+}
+
 export async function assertUploadSpace(incoming: number) {
   const root = uploadDataRoot()
 
   if (!existsSync(root)) await mkdir(root, { recursive: true })
 
-  const disk = await statfs(root)
-  const free = disk.bavail * disk.bsize
-
-  if (free - incoming < 10 * 1024 ** 3 || await storedBytes(root) + incoming > 10 * 1024 ** 3) {
+  if (await uploadHeadroom(true) < incoming) {
     throw createError({ statusCode: 507, statusMessage: '업로드 저장 공간이 가득 찼습니다. 잠시 후 다시 시도해 주세요.' })
   }
 }

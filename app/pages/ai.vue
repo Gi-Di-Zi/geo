@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { publicUploadNotice } from '#shared/upload-retention'
+import conversionApi from '../../docs/jobs-capabilities.openapi.json'
 
 useHead(pageHead('/ai', 'AI 연결 (베타)', 'Claude Code와 Codex CLI에서 지도 변환과 주소 조회 도구를 연결하는 명령과 대화 예시를 확인하세요.'))
 
@@ -109,12 +110,26 @@ const tools = [
       <section class="part" aria-labelledby="deployment">
         <h2 id="deployment">현재 공개 배포에서 가능한 범위</h2>
         <ul class="prose limits">
-          <li>파일은 최대 20MiB, 업로드는 접속자별 하루 1GiB, 변환은 한 번에 하나입니다. 저장 공간이 부족하거나 다른 작업이 진행 중이면 새 요청을 거절합니다.</li>
+          <li>파일은 최대 20MiB, 업로드는 접속자별 하루 1GiB입니다. 한 번에 한 건씩 변환하고 최대 네 건이 순서대로 대기합니다.</li>
           <li>파일 결과를 만드는 경로만 제공합니다. 서버 로컬 파일 경로·외부 URL 가져오기·새 공간 서비스 발행은 제공하지 않습니다.</li>
           <li>{{ publicUploadNotice }}</li>
           <li>준비된 26개 예시와 기존 공간 서버 데이터는 계속 조회할 수 있습니다.</li>
           <li><NuxtLink to="/link">{{ linkProject.name }}</NuxtLink>는 즉시 변환·조회·경계 SHP를 제공합니다. 위치·우편번호·경계처럼 외부 원천(VWorld)을 부르는 조회는 접속자별 하루 2,000줄까지이며, 대량 파일 작업은 공개하지 않습니다.</li>
         </ul>
+      </section>
+
+      <section id="conversion-api" class="part" aria-labelledby="conversion-api-title">
+        <h2 id="conversion-api-title">변환 상태 조회 API</h2>
+        <p class="prose">대기 중에도 상태는 <code>running</code>입니다. 대기 순번은 작업의 <code>queuePosition</code>이나 요약의 <code>progress.queuePosition</code>에서 확인하세요. 작업 번호가 담긴 링크는 공개하지 마세요.</p>
+        <details v-for="(route, path) in conversionApi.paths" :key="path" class="api-route">
+          <summary><code>GET {{ path }}</code> · {{ route.get.summary }}</summary>
+          <p>{{ route.get.description }}</p>
+          <ul>
+            <li v-for="param in route.get.parameters" :key="param.name"><code>{{ param.name }}</code> · {{ param.description }}</li>
+          </ul>
+          <p v-for="(reply, code) in route.get.responses" :key="code">{{ code }} · {{ reply.description }}</p>
+        </details>
+        <a class="prose" href="/docs/jobs.openapi.json">OpenAPI 명세 열기 (JSON)</a>
       </section>
 
       <section class="part" aria-labelledby="verified">
@@ -132,6 +147,10 @@ const tools = [
 
 <style scoped>
 .page { padding-top: 40px; }
+.api-route { padding-block: 12px; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
+.api-route summary { cursor: pointer; }
+.api-route p, .api-route ul { margin-top: 8px; }
+.api-route:last-of-type { margin-bottom: 12px; }
 .beta { display: inline-block; vertical-align: middle; padding: 3px 8px; border: 1px solid var(--rule); border-radius: var(--r-control); font-size: var(--fs-0); font-weight: 500; }
 .beta-note { margin-top: 12px; padding: 12px 16px; border-left: 3px solid var(--rule); background: var(--surface); }
 .lead { margin-top: 8px; font-size: var(--fs-2); color: var(--ink-2); line-height: 1.55; }

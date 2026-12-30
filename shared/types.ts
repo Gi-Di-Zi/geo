@@ -149,6 +149,10 @@ export interface Job {
   bytes: number
   state: 'running' | 'done' | 'failed'
   createdAt: string
+  /** 접수 후에도 기존 클라이언트가 계속 조회하도록 대기는 running의 하위 상태로 둔다. */
+  waiting?: boolean
+  queuePosition?: number
+  startedAt?: string
   error?: string
   /** 파일에 좌표계가 없을 때 판별 화면에서 고른 원본 좌표계 (EPSG:xxxx). 단계 컨테이너에 SRS 환경 변수로 넘어간다 */
   srs?: string

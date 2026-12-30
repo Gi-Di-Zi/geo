@@ -543,7 +543,8 @@ async function runJob(dir: string) {
     renameSync(file + '.pipeline.tmp', file)
   }
 
-  const work = join(dir, 'work')
+  // Linux 실행기가 이 작업에만 만든 임시 폴더. 원본과 최종 산출물은 작업 폴더에 둔다.
+  const work = join(process.env.GEO_UPLOAD_WORK_ROOT || dir, 'work')
 
   try {
     const spec = (await loadFormats()).find(s => `${s.category}/${s.id}` === job.format)

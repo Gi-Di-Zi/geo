@@ -3,6 +3,8 @@ import { extname } from 'node:path'
 import { readIntent } from '#shared/recommend'
 
 export default defineEventHandler(async event => {
+  if (conversions.status.full) throw createError({ statusCode: 429, statusMessage: '변환 대기열이 가득 찼습니다. 잠시 후 다시 시도하세요.' })
+
   if (Number(getRequestHeader(event, 'content-length') ?? 0) > UPLOAD_LIMIT + 1024 ** 2) {
     throw createError({ statusCode: 413, statusMessage: `파일이 너무 큼. 최대 ${UPLOAD_LIMIT / 1024 ** 2}MB.` })
   }

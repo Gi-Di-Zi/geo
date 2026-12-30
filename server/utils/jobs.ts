@@ -1,5 +1,7 @@
 // 업로드 작업: 원본 보존 → 전용 작업자 변환 → 상태·결과 주소. 업로드 API와 MCP 도구가 같이 쓴다
 import { spawn } from 'node:child_process'
+import { isError } from 'h3'
+import { ConversionQueue } from '../services/conversion-queue.ts'
 import { randomUUID } from 'node:crypto'
 import { existsSync, openAsBlob } from 'node:fs'
 import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
@@ -34,19 +36,42 @@ export function missingJob(): never {
   throw createError({ statusCode: 404, statusMessage: ephemeralUploads() ? '없는 작업 — 이 서버는 결과를 보관하지 않아 내려받은 뒤 곧 지웁니다. 파일을 다시 올려 변환하세요.' : '없는 작업' })
 }
 
-// 요청이 파일을 저장하는 동안에도 같은 작업자에서 동시 입장을 막는다.
-// Linux 실제 실행은 upload-runner.py의 커널 잠금으로 웹 작업자 재시작을 넘어 한 개로 제한한다.
-let running: string | null = null
+export const conversions = new ConversionQueue(startConversion)
 
-async function markInterrupted(dir: string) {
+async function updateJob(dir: string, job: Job) {
+  const file = join(dir, 'job.json')
+
+  await writeFile(file + '.server.tmp', JSON.stringify(job, null, 2))
+  await rename(file + '.server.tmp', file)
+}
+
+export async function markInterrupted(dir: string, message = '변환 작업자가 중단되었습니다. 다시 요청해 주세요.') {
   const file = join(dir, 'job.json')
 
   if (!existsSync(file)) return
   const job: Job = JSON.parse(await readFile(file, 'utf8'))
 
   if (job.state === 'running') {
-    await writeFile(file + '.server.tmp', JSON.stringify({ ...job, state: 'failed', error: '변환 작업자가 중단되었습니다. 원본 파일은 보존했습니다.' }, null, 2))
-    await rename(file + '.server.tmp', file)
+    delete job.waiting
+    await updateJob(dir, { ...job, state: 'failed', error: message })
+  }
+}
+
+async function startConversion(id: string) {
+  const dir = jobDir(id)
+
+  try {
+    const job: Job = JSON.parse(await readFile(join(dir, 'job.json'), 'utf8'))
+
+    if (job.state !== 'running' || !job.waiting) throw createError({ statusCode: 409, statusMessage: '이미 처리된 변환 요청입니다.' })
+    delete job.waiting
+    job.startedAt = new Date().toISOString()
+    await updateJob(dir, job)
+
+    return await launch(dir)
+  } catch (error) {
+    await markInterrupted(dir, isError(error) ? error.statusMessage : undefined)
+    throw error
   }
 }
 
@@ -78,7 +103,6 @@ async function launch(dir: string) {
     })
     child.once('error', () => fail(createError({ statusCode: 503, statusMessage: '변환 작업자 실행 환경을 확인하세요.' })))
     child.once('close', code => {
-      if (running === dir.split(/[\\/]/).at(-1)) running = null
 
       if (!ready) {
         const statusCode = code === 75 ? 429 : code === 64 ? 400 : code === 73 ? 507 : 503
@@ -93,7 +117,11 @@ async function launch(dir: string) {
     })
   })
 
+  const closed = new Promise<void>(done => child.once('close', () => done()))
+
   await accepted
+
+  return { closed }
 }
 
 /** 이 실행 환경이 업로드 작업의 공간 서비스 발행(48시간 임시)을 허용하는지. 공개 배포(GEO_PUBLIC_CONVERSIONS=1)는 파일만 */
@@ -109,7 +137,6 @@ export const fileRetention = () => (ephemeralUploads() ? EPHEMERAL_RETENTION : K
  * method 생략 = 추천 방식
  */
 export async function startJob(o: { format: string; name: string; ext: string; data?: Uint8Array; file?: string; srs?: string; method?: string; intent?: Intent }) {
-  if (running) throw createError({ statusCode: 429, statusMessage: '다른 파일 변환 중. 끝난 뒤 다시.' })
 
   if (!/^[a-z0-9-]+\/[a-z0-9-]+$/.test(o.format)) throw createError({ statusCode: 400, statusMessage: '형식은 유형/확장자 (예: vector-2d/shp).' })
 
@@ -128,10 +155,10 @@ export async function startJob(o: { format: string; name: string; ext: string; d
   if (!o.file && !o.data) throw createError({ statusCode: 400, statusMessage: '원본 파일이 필요합니다.' })
 
   const id = randomUUID()
-  running = id
   const dir = join(JOBS_DIR, id)
+  const recipes = spec.upload.recipes
 
-  try {
+  await conversions.submit(id, async () => {
     const incoming = o.file ? (await stat(o.file)).size : o.data?.byteLength ?? 0
 
     if (incoming > UPLOAD_LIMIT) throw createError({ statusCode: 413, statusMessage: '파일 크기 한도를 넘었습니다.' })
@@ -148,7 +175,7 @@ export async function startJob(o: { format: string; name: string; ext: string; d
     const intent = o.intent ?? {}
     const facts = { bytes: incoming, count: found.count, srs: found.srs ?? null, schema: found.schema ?? null }
     let plan = recommend(spec, intent, facts, serviceEnabled())
-    const recipe = spec.upload.recipes.find(r => r.id === (o.method ?? plan.recommended?.method))
+    const recipe = recipes.find(r => r.id === (o.method ?? plan.recommended?.method))
 
     if (!recipe) throw createError({ statusCode: 400, statusMessage: o.method ? '지원하지 않는 변환 방식입니다.' : `조건에 맞는 방식 없음 — ${plan.conflict ?? ''}` })
     const way = publishesService(recipe) ? 'service' : 'file'
@@ -182,25 +209,22 @@ export async function startJob(o: { format: string; name: string; ext: string; d
     if (intent.form && way === 'file') kept.form = intent.form
 
     if (chosen.primary) kept.primary = chosen.primary.id
-    const job: Job = { id, format: o.format, name: o.name.slice(0, 200), bytes, state: 'running', createdAt: new Date().toISOString(), method: recipe.id, intent: kept }
+    const job: Job = { id, format: o.format, name: o.name.slice(0, 200), bytes, state: 'running', waiting: true, createdAt: new Date().toISOString(), method: recipe.id, intent: kept }
 
     if (srs) job.srs = srs
 
     if (ephemeralUploads()) job.ephemeral = true
-    await writeFile(join(dir, 'job.json'), JSON.stringify(job, null, 2))
-    await launch(dir)
+    await updateJob(dir, job)
+  })
 
-    // 공개 배포: 작업 폴더로 옮겨 담았으니 업로드 대기 사본은 바로 지운다 (이전 작업의 원본은 건드리지 않음)
-    const stageRoot = join(uploadDataRoot(), 'stage') + sep
+  // 원본을 큐에 저장한 다음에는 대기 사본 정리 실패로 변환을 중복 요청하지 않도록 한다.
+  const stageRoot = join(uploadDataRoot(), 'stage') + sep
 
-    if (ephemeralUploads() && o.file && o.file.startsWith(stageRoot)) await rm(dirname(o.file), { recursive: true, force: true })
-
-    return id
-  } catch (error) {
-    if (running === id) running = null
-    await markInterrupted(dir)
-    throw error
+  if (ephemeralUploads() && o.file && o.file.startsWith(stageRoot)) {
+    await rm(dirname(o.file), { recursive: true, force: true }).catch(() => console.error('업로드 임시 사본 정리 실패'))
   }
+
+  return id
 }
 
 /** 결과 파일 검사는 완료 뒤 한 번 (끝난 결과는 바뀌지 않는다) */
@@ -297,7 +321,8 @@ export async function jobInfo(id: string, origin: string, now = Date.now()) {
     intent: intent ? { ...intent, viewerName: viewer ? viewerName(viewer) : null } : null,
     srs: job.srs,
     error: job.error,
-    progress: { done, total: steps.length, current: job.state === 'running' ? steps[done]?.title : undefined, ms: report?.totalMs ?? 0 },
+    progress: { done, total: steps.length, current: job.waiting ? '변환 대기' : job.state === 'running' ? steps[done]?.title : undefined,
+      queuePosition: job.waiting ? conversions.position(id) : undefined, ms: report?.totalMs ?? 0 },
     view: `${origin}/viz/${job.format}/view?job=${id}${viewer ? `&viewer=${viewer}` : ''}`,
     /** 엔진(Unreal) 실시간 보기 가능: 3D Tiles·지형 결과 (geo_engine) */
     engine: process.env.GEO_ENGINE_ENABLED === '1' && job.state === 'done' && !!job.recipe && !!engineOutput(job.recipe),

@@ -29,6 +29,10 @@ export function prepareFilePreview(rows: Entry[]) {
     zoom: Math.max(0, Math.min(15, Math.log2(2 * Math.PI * Math.min(innerWidth, innerHeight) * 0.65 / (512 * span)))),
   }
 
+  if (left < 124 * rad || right > 132 * rad || bottom < Math.asinh(Math.tan(33 * rad)) || top > Math.asinh(Math.tan(39 * rad))) {
+    view.basemap = 'osm'
+  }
+
   const output = { type: 'FeatureCollection', features }
 
   return { view, blob: new Blob([JSON.stringify(output)], { type: 'application/geo+json' }) }

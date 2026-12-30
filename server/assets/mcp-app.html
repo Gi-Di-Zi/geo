@@ -446,12 +446,13 @@
   // ⑥ 진행 (1.5초마다 geo_status) ⑦ 결과
   function progressView(s) {
     if (s.state === 'done') return doneView(s)
-    const { done, total, current } = s.progress
+    const { done, total, current, queuePosition } = s.progress
+    const status = queuePosition ? `변환 대기 ${queuePosition}번째` : s.state === 'failed' ? '변환 실패' : '변환 중'
     const way = s.delivery === 'service' ? `서비스 (${service.hours}시간 임시)` : '파일'
     render(
-      h('h2', {}, `${s.name} — ${s.state === 'failed' ? '변환 실패' : '변환 중'}`),
+      h('h2', {}, `${s.name} — ${status}`),
       h('p', { class: 'small muted' }, `${s.format} · ${way} · ${s.method?.title ?? ''}${s.intent?.viewer ? ` · 대상 ${nameOf(s.intent.viewer)}` : ''}`),
-      h('div', { class: 'bar' }, h('span', { style: `width:${total ? Math.round(((done + (s.state === 'running' ? 0.4 : 0)) / total) * 100) : 0}%` })),
+      h('div', { class: 'bar' }, h('span', { style: `width:${total && !queuePosition ? Math.round(((done + (s.state === 'running' ? 0.4 : 0)) / total) * 100) : 0}%` })),
       s.state === 'failed'
         ? [h('p', { class: 'small err' }, s.error), h('div', { class: 'row' }, linkBtn('단계 로그 보기', s.view.replace('/view?', '/convert?')), againBtn(s), newFileBtn())]
         : h('p', { class: 'small now' }, `${done}/${total} 단계 — ${current ?? '준비 중'}`),

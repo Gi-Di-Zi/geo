@@ -118,6 +118,8 @@ const localTime = (iso: string | null) => (iso ? `${iso} (UTC)` : '-')
 function statusText(s: Awaited<ReturnType<typeof jobInfo>>) {
   const head = `작업 ${s.job} (${s.name}) ${s.format} · ${s.method?.title ?? ''} · ${s.delivery === 'service' ? `서비스(${SERVICE_HOURS}시간 임시)` : '파일'}${s.intent?.viewerName ? ` · 대상 ${s.intent.viewerName}` : ''}`
 
+  if (s.progress.queuePosition) return `${head}: 변환 대기 ${s.progress.queuePosition}번째. 잠시 뒤 다시 geo_status`
+
   if (s.state === 'running') return `${head}: 변환 중 — ${s.progress.done}/${s.progress.total} 단계${s.progress.current ? `, 지금: ${s.progress.current}` : ''}. 잠시 뒤 다시 geo_status`
 
   if (s.state === 'failed') return `${head}: 실패 — ${s.error}\n단계 로그: ${s.view.replace('/view?', '/convert?')}`

@@ -2,14 +2,16 @@
 // 파일: 내려받을 결과 폴더의 형식 머리글·참조 파일·절대 주소 검사 (임시 폴더에 만든 결과로)
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { serviceTtlMs, SERVICE_HOURS } from '../../shared/conversion.ts'
 import type { Job, ServiceRecord } from '../../shared/types.ts'
 import { checkBundle } from '../../server/utils/bundle-check.ts'
 import { serviceOf, serviceState, sweepServices } from '../../server/utils/service-expiry.ts'
-import { chargeDaily, DAILY_UPLOAD_BYTES, dailyCounter } from '../../server/utils/upload-storage.ts'
+import { availableUploadBytes, chargeDaily, DAILY_UPLOAD_BYTES, dailyCounter, scratchReady } from '../../server/utils/upload-storage.ts'
+import { ConversionQueue } from '../../server/services/conversion-queue.ts'
+import { fetchBasemapTile, tileAddress } from '../../server/services/basemap.ts'
 import { chargeLinkLookups, linkHttpError, lookupRows } from '../../server/services/link/access.ts'
 import { createError } from 'h3'
 import { z } from 'zod'
@@ -21,6 +23,105 @@ import { DOWNLOAD_GRACE_MINUTES, EPHEMERAL_PARTS, ephemeralExpiry, markDownloade
 import { existsSync } from 'node:fs'
 import { utimes } from 'node:fs/promises'
 import { localImage } from '../../scripts/pipeline.ts'
+
+test('변환 대기는 접수 순서를 보존하고 앞 작업이 종료된 뒤에만 다음 작업을 시작한다', async () => {
+  const started: string[] = []
+  const first = Promise.withResolvers<void>()
+  const second = Promise.withResolvers<void>()
+
+  const queue = new ConversionQueue(async id => {
+    started.push(id)
+
+    return { closed: id === 'one' ? first.promise : second.promise }
+  }, 2)
+
+  const save = async () => {}
+
+  await Promise.all(['one', 'two', 'three'].map(id => queue.submit(id, save)))
+  assert.deepEqual(started, ['one'])
+  assert.deepEqual(queue.status, { busy: true, waiting: 2, limit: 2, full: true })
+  assert.equal(queue.position('three'), 2)
+  await assert.rejects(queue.submit('four', async () => assert.fail('대기열 초과 시 저장 금지')), { statusCode: 429 })
+  first.resolve()
+  await new Promise(done => setImmediate(done))
+  assert.deepEqual(started, ['one', 'two'])
+  assert.equal(queue.position('three'), 1)
+  second.resolve()
+  await new Promise(done => setImmediate(done))
+  assert.deepEqual(started, ['one', 'two', 'three'])
+  assert.equal(queue.status.busy, false)
+})
+
+test('원본 저장이나 변환 실행이 실패해도 다음 요청이 멈추지 않는다', async () => {
+  const started: string[] = []
+  const ended = Promise.withResolvers<void>()
+
+  const queue = new ConversionQueue(async id => {
+    started.push(id)
+
+    if (id === 'bad') throw new Error('worker unavailable')
+
+    return { closed: ended.promise }
+  })
+
+  await assert.rejects(queue.submit('missing', async () => { throw new Error('not saved') }), /not saved/)
+  await assert.rejects(queue.submit('bad', async () => {}), /worker unavailable/)
+  await queue.submit('ok', async () => {})
+  ended.resolve()
+  assert.deepEqual(started, ['bad', 'ok'])
+})
+
+test('여유 공간과 저장량 중 먼저 도달하는 한도에서 업로드를 차단한다', () => {
+  const reserve = 10 * 1024 ** 3
+
+  assert.equal(availableUploadBytes(reserve + 64, 0), 64)
+  assert.equal(availableUploadBytes(reserve + 64, reserve - 10), 10)
+  assert.equal(availableUploadBytes(reserve - 1, 0), 0)
+})
+
+test('공유 폴더나 링크를 임시 작업 폴더로 사용하지 않는다', { skip: process.platform !== 'linux' }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'scratch-check-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const shared = join(dir, 'shared')
+  const link = join(dir, 'link')
+
+  await mkdir(shared)
+  await chmod(shared, 0o755)
+  assert.equal(await scratchReady(shared), false)
+  await chmod(shared, 0o700)
+  await symlink(shared, link)
+  assert.equal(await scratchReady(link), false)
+  assert.equal(await scratchReady('relative'), false)
+})
+
+test('두 배경지도의 타일 순서와 국내 범위, 잘못된 입력을 확인한다', () => {
+  const seoul = { basemap: 'vworld', z: '12', x: '3492', y: '1586' }
+
+  assert.deepEqual(tileAddress(seoul), { path: 'Base/12/1586/3492.png', mime: 'image/png' })
+  assert.deepEqual(tileAddress({ ...seoul, basemap: 'satellite' }), { path: 'Satellite/12/1586/3492.jpeg', mime: 'image/jpeg' })
+  assert.equal(tileAddress({ ...seoul, x: '1' }), null)
+
+  for (const invalid of [{ basemap: 'osm' }, { z: '20' }, { x: '../' }, { y: ['1'] }, { key: 'other' }]) {
+    assert.throws(() => tileAddress({ ...seoul, ...invalid }), { statusCode: 400 })
+  }
+})
+
+test('원천 오류와 가짜 이미지에 인증키나 외부 오류 본문이 포함돼도 사용자에게 전달하지 않는다', async t => {
+  const original = globalThis.fetch
+  const address = tileAddress({ basemap: 'vworld', z: '12', x: '3492', y: '1586' })
+
+  assert.ok(address)
+  t.after(() => { globalThis.fetch = original })
+  const failure = { statusCode: 502, statusMessage: '배경지도를 불러오지 못했습니다. OSM으로 전환해 주세요.' }
+
+  globalThis.fetch = async () => { throw new Error('not-a-real-key') }
+
+  await assert.rejects(fetchBasemapTile(address, 'not-a-real-key'), failure)
+  globalThis.fetch = async () => new Response('not-a-real-key', { headers: { 'content-type': 'image/png' } })
+  await assert.rejects(fetchBasemapTile(address, 'not-a-real-key'), failure)
+  globalThis.fetch = async () => new Response(Buffer.from('89504e470d0a1a0a', 'hex'), { headers: { 'content-type': 'image/png' } })
+  assert.equal((await fetchBasemapTile(address, 'not-a-real-key')).length, 8)
+})
 
 test('변환 도구는 같은 Dockerfile에서만 이미지를 재사용한다', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'geo-tools-'))

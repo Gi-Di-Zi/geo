@@ -10,6 +10,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import zipfile
 
 ID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
@@ -137,6 +138,30 @@ def fail_unfinished(job_dir, message):
         save(job_dir / 'job.json', {**job, 'state': 'failed', 'error': message})
 
 
+def scratch_for(job):
+    configured = os.environ.get('GEO_SCRATCH_DIR')
+    if not configured:
+        return None
+    root = Path(configured)
+    need(root.is_absolute() and root.is_dir() and root.resolve() == root,
+         '임시 작업 폴더를 확인하세요.')
+    info = root.stat()
+    need(info.st_uid == os.getuid() and info.st_mode & 0o777 == 0o700,
+         '임시 작업 폴더 권한을 확인하세요.')
+    check_free(root)
+    return tempfile.TemporaryDirectory(dir=root, prefix=job.name + '-')
+
+
+def check_capacity(directory, scratch):
+    check_free(directory)
+    size = working_bytes(directory)
+    if scratch:
+        check_free(scratch.name)
+        size += working_bytes(scratch.name)
+    if size > OUTPUT_LIMIT:
+        raise UploadRejected('변환 작업 저장 공간 4GiB 한도를 넘어 중단했습니다.')
+
+
 def run(args):
     os.umask(0o077)
     source = Path(__file__).resolve().parent.parent
@@ -150,6 +175,7 @@ def run(args):
     lock_path = jobs / '.conversion.lock'
     fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     child = None
+    scratch = None
     stopped = False
     claimed = False
 
@@ -182,6 +208,12 @@ def run(args):
         need(not stopped, '작업자 종료 중에는 변환을 시작하지 않습니다.')
         check_free(jobs)
         input_preflight(directory)
+        scratch = scratch_for(directory)
+        env = os.environ.copy()
+        for key in ('GEO_UPLOAD_WORK_ROOT', 'VWORLD_KEY', 'NUXT_PUBLIC_VWORLD_KEY', 'GEO_WORKER_KEY'):
+            env.pop(key, None)
+        if scratch:
+            env['GEO_UPLOAD_WORK_ROOT'] = scratch.name
         record = json.dumps({'id': directory.name, 'directory': str(directory), 'supervisorPid': os.getpid()}).encode()
         os.lseek(fd, 0, os.SEEK_SET)
         os.ftruncate(fd, 0)
@@ -190,7 +222,7 @@ def run(args):
         claimed = True
         with (directory / 'worker.log').open('ab', buffering=0) as log:
             child = subprocess.Popen([args.node, str(source / 'scripts/pipeline.ts'), '--job', str(directory)],
-                                     cwd=source, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                     cwd=source, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                                      pass_fds=(fd,))
             print('GEO_UPLOAD_ACCEPTED', flush=True)
             while True:
@@ -198,13 +230,9 @@ def run(args):
                     status = child.wait(timeout=1)
                     break
                 except subprocess.TimeoutExpired:
-                    check_free(jobs)
-                    if working_bytes(directory) > OUTPUT_LIMIT:
-                        raise UploadRejected('변환 작업 저장 공간 4GiB 한도를 넘어 중단했습니다.')
+                    check_capacity(directory, scratch)
         remove_owned(directory)
-        check_free(jobs)
-        if working_bytes(directory) > OUTPUT_LIMIT:
-            raise UploadRejected('변환 작업 저장 공간 4GiB 한도를 넘어 중단했습니다.')
+        check_capacity(directory, scratch)
         fail_unfinished(directory, '작업자 종료로 변환이 중단되었습니다. 원본 파일은 보존했습니다.'
                         if stopped else '변환 프로세스가 결과를 남기지 못했습니다. 원본 파일은 보존했습니다.')
         return status if status >= 0 else 1
@@ -230,6 +258,8 @@ def run(args):
         return error.code if isinstance(error, UploadRejected) else 1
     finally:
         os.close(fd)
+        if scratch:
+            scratch.cleanup()
 
 
 if __name__ == '__main__':

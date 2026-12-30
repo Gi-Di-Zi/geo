@@ -14,7 +14,7 @@ useHead(pageHead('/viz/upload', '공간 파일 시각화', '공간 파일의 확
 
 const router = useRouter()
 const route = useRoute()
-const { basemap, hasKey } = useBasemap()
+const { basemap, hasKey, setAvailable } = useBasemap()
 const keyOf = (f: FormatSpec) => f.category + '/' + f.id
 const supported = formats.filter(f => !f.closed && fileUploadRecipes(f).length > 0)
 
@@ -88,6 +88,9 @@ const delivery = ref<Delivery>('file')
 const form = ref<Form>('files')
 const serviceOn = ref(false)
 const serverConversion = ref<boolean>()
+const queue = ref<{ busy: boolean; waiting: number; limit: number; full: boolean }>()
+const uploadBytes = ref(MAX_UPLOAD_BYTES)
+const storageBlocked = computed(() => uploadBytes.value < ((filtered.value ?? file.value)?.size || 1))
 const checkingSettings = ref(true)
 const retention = ref('파일 보관 기간을 확인하고 있습니다.')
 const srs = ref('')
@@ -114,18 +117,22 @@ onMounted(() => {
   applyQuery()
 
   if (route.query.example === 'seoul') void openExample()
-  void loadSettings()
+  void loadSettings(true)
 })
 
-async function loadSettings() {
+async function loadSettings(initial = false) {
   checkingSettings.value = true
   const settings = await $fetch('/api/jobs/capabilities', { timeout: 8000, retry: 0 }).catch(() => null)
 
   checkingSettings.value = false
   serverConversion.value = settings === null ? undefined : settings.conversionConfigured !== false
+  setAvailable(settings?.vworld === true)
+  queue.value = settings?.queue
+  uploadBytes.value = settings?.uploadBytes ?? MAX_UPLOAD_BYTES
   serviceOn.value = serverConversion.value === true && settings?.service === true
 
-  if (!download.value && serviceOn.value && route.query.delivery === 'service') delivery.value = 'service'
+  if (!serviceOn.value) delivery.value = 'file'
+  else if (initial && !download.value && route.query.delivery === 'service') delivery.value = 'service'
 
   if (settings?.ephemeral === true && settings.downloadGraceMinutes > 0 && settings.resultMinutes > 0) {
     retention.value = temporaryUploadNotice(settings.downloadGraceMinutes, settings.resultMinutes)
@@ -210,7 +217,7 @@ const validSelection = computed(() => {
   return !check.issues.length || (approved.value && !!filtered.value)
 })
 
-const canStart = computed(() => serverConversion.value && sent.value === null && validSelection.value
+const canStart = computed(() => serverConversion.value && !storageBlocked.value && !queue.value?.full && !checkingSettings.value && sent.value === null && validSelection.value
   && !!found.value?.picks.includes(format.value) && srsOk.value
   && !plan.value.blocked && (download.value || !!viewer.value) && !!chosen.value?.primary && chosen.value.fit !== 'unsupported')
 
@@ -362,10 +369,20 @@ function savePoints() {
 const response = object({ id: optional(string()), statusMessage: optional(string()), message: optional(string()) })
 let request: XMLHttpRequest | undefined
 
-onBeforeUnmount(() => request?.abort())
+let disposed = false
+
+onBeforeUnmount(() => {
+  disposed = true
+  request?.abort()
+})
 
 // 실제 전송은 결과를 요청할 때 한 번만 한다. 진행률은 브라우저의 전송량을 사용한다.
-function send() {
+async function send() {
+  if (!canStart.value) return
+  const source = filtered.value ?? file.value
+  await loadSettings()
+
+  if (disposed || source !== (filtered.value ?? file.value)) return
   const spec = format.value, target = viewer.value, selected = chosen.value
 
   const filesOnly = download.value
@@ -403,6 +420,8 @@ function send() {
 
     error.value = res?.statusMessage ?? res?.message ?? `업로드 실패 (${x.status})`
     sent.value = null
+
+    if (x.status === 429 || x.status === 507) void loadSettings()
   }
 
   x.onerror = () => { error.value = '파일을 전송하지 못했습니다. 연결을 확인하고 다시 시도하세요.'; sent.value = null }
@@ -601,7 +620,13 @@ function send() {
           <p v-else-if="checkingSettings" class="small muted" role="status">서버 변환과 파일 보관 기간을 확인하고 있습니다.</p>
           <div v-else>
             <p class="small muted" role="status">서버 변환 설정과 파일 보관 기간을 확인할 수 없습니다. 민감한 자료는 올리지 마세요.</p>
-            <button type="button" class="btn" @click="loadSettings">서버 설정 다시 확인</button>
+            <button type="button" class="btn" @click="loadSettings()">서버 설정 다시 확인</button>
+          </div>
+          <div v-if="serverConversion && (storageBlocked || queue?.busy)" class="capacity small" role="status">
+            <p v-if="storageBlocked">서버 저장 공간이 부족해 지금은 파일을 보낼 수 없습니다. 원본 미리보기와 비교는 계속 사용할 수 있습니다.</p>
+            <p v-else-if="queue?.full">현재 {{ queue.waiting }}건이 대기 중입니다. 자리가 나면 파일을 보낼 수 있습니다.</p>
+            <p v-else>다른 파일을 변환 중입니다. 지금 보내면 {{ (queue?.waiting ?? 0) + 1 }}번째로 대기한 뒤 자동으로 시작합니다.</p>
+            <button type="button" class="btn" :disabled="checkingSettings" @click="loadSettings()">상태 다시 확인</button>
           </div>
           <button class="btn start" type="button" :disabled="!canStart" @click="send">{{ action }}</button>
           <template v-if="sent !== null">
@@ -624,6 +649,7 @@ h1 { font-size: var(--fs-4); margin-bottom: 6px; }
   align-items: start; min-width: 0; margin: 28px 0 0; border: 0; padding: 0;
 }
 .settings, .file, .field, .options { display: grid; gap: 8px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.capacity { display: grid; justify-items: start; gap: 8px; padding-block: 8px; line-height: 1.55; }
 .settings, .advanced { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
 .toggle { display: none; }
 .approval { color: #784509; }

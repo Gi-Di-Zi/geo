@@ -10,6 +10,103 @@ const base = process.env.VIZ_TEST_URL || 'http://localhost:3000'
 const launch = () => chromium.launch(process.env.VIZ_BROWSER_PATH ? { executablePath: process.env.VIZ_BROWSER_PATH } : { channel: 'chrome' })
 const file = (name: string, text: string) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(text) })
 
+test('배경지도는 서버가 허용한 것만 열고 저장 공간과 대기열을 전송 전에 확인한다', async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 860 } })
+  const tiles: string[] = []
+  const uploads: string[] = []
+  const queue = { busy: true, waiting: 1, full: false, limit: 4 }
+  let uploadBytes = 0
+
+  await page.route('https://**/*', route => route.request().url().startsWith(base + '/') ? route.continue() : route.abort())
+  await page.route('**/api/jobs/capabilities', route => route.fulfill({ json: { vworld: true, uploadBytes, queue, service: false, conversionConfigured: true } }))
+  await page.route('**/api/jobs/capabilities?*', route => {
+    tiles.push(route.request().url())
+
+    return route.fulfill({ status: 204 })
+  })
+  await page.route('**/api/jobs', route => {
+    uploads.push(route.request().method())
+
+    return route.abort()
+  })
+  await page.goto(base + '/viz/upload')
+  await expect(page.getByText(/서버 저장 공간이 부족/)).toBeVisible()
+  await page.getByLabel('파일 선택', { exact: true }).setInputFiles(file('sample.csv', '경도,위도,name\n126.98,37.56,시청'))
+  await expect(page.getByRole('button', { name: '정상 1건 GeoJSON 저장' })).toBeVisible()
+  const start = page.getByRole('button', { name: '지도에서 보기', exact: true })
+
+  await expect(page.getByText(/서버 저장 공간이 부족/)).toBeVisible()
+  await expect(start).toBeDisabled()
+  await page.getByRole('button', { name: '확장자·도구·지도 설정 변경' }).click()
+  await page.getByRole('button', { name: /OpenLayers 2D/ }).click()
+  await page.locator('#basemap').selectOption('satellite')
+  await page.getByRole('button', { name: '원본 미리보기 · OpenLayers' }).click()
+  await expect.poll(() => tiles.length).toBeGreaterThan(0)
+  assert.ok(tiles.every(url => url.startsWith(base + '/api/jobs/capabilities?basemap=satellite&z=')))
+  await page.keyboard.press('Escape')
+  uploadBytes = 1024
+  await page.getByRole('button', { name: '상태 다시 확인' }).click()
+  await expect(page.getByText(/2번째로 대기/)).toBeVisible()
+  await expect(start).toBeEnabled()
+  queue.waiting = 4
+  queue.full = true
+  await start.click()
+  await expect(page.getByText(/4건이 대기 중/)).toBeVisible()
+  await expect(start).toBeDisabled()
+  assert.deepEqual(uploads, [])
+})
+
+test('국내외 좌표가 섞인 파일은 VWorld를 선택해도 OSM으로 미리 본다', async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const tiles: string[] = []
+
+  await page.route('**/api/jobs/capabilities', route => route.fulfill({ json: { vworld: true, conversionConfigured: false } }))
+  await page.route('**/api/jobs/capabilities?*', route => {
+    tiles.push(route.request().url())
+
+    return route.abort()
+  })
+  await page.route('https://**/*', route => route.request().url().startsWith(base + '/') ? route.fallback() : route.abort())
+  await page.goto(base + '/viz/upload')
+  await expect(page.locator('#basemap option[value="vworld"]')).toBeEnabled()
+  await page.getByLabel('파일 선택', { exact: true }).setInputFiles(file('places.csv', 'lon,lat,name\n126.98,37.56,서울\n139.69,35.68,도쿄'))
+  await expect(page.getByRole('button', { name: '정상 2건 GeoJSON 저장' })).toBeVisible()
+  await page.getByRole('button', { name: /OpenLayers 2D/ }).click()
+  await page.locator('#basemap').selectOption('vworld')
+  await page.getByRole('button', { name: '원본 미리보기 · OpenLayers' }).click()
+  await expect(page.getByRole('dialog').getByRole('link', { name: /OpenStreetMap/ })).toBeVisible()
+  await expect(page.locator('#basemap')).toHaveValue('osm')
+  assert.deepEqual(tiles, [])
+})
+
+test('작업을 다시 열어도 대기 순번에서 자동으로 변환 진행 화면으로 넘어간다', async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const id = '00000000-0000-4000-8000-000000000003'
+  let queuePosition = 2
+
+  await page.route('**/api/jobs/' + id, route => route.fulfill({ json: {
+    job: { id, format: 'attribute/csv', method: 'gdal', name: 'test.csv', bytes: 20, state: 'running',
+      createdAt: new Date().toISOString(), waiting: queuePosition > 0, queuePosition },
+    report: null, live: '', now: Date.now(), deleteAt: null,
+  } }))
+  await page.goto(base + '/viz/attribute/csv/view?job=' + id)
+  await expect(page.getByText('변환 대기 2번째')).toBeVisible()
+  await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0')
+  queuePosition = 1
+  await expect(page.getByText('변환 대기 1번째')).toBeVisible()
+  queuePosition = 0
+  await expect(page.getByText('변환 중', { exact: true })).toBeVisible()
+})
+
 test('지도 만들기 페이지와 독립 실행 도구는 더 이상 제공하지 않는다', async () => {
   for (const path of ['/workbench', '/geo-workbench.html']) {
     const r = await fetch(base + path, { redirect: 'manual' })

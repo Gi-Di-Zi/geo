@@ -20,6 +20,11 @@ from pathlib import Path
 import sys
 job=Path(sys.argv[sys.argv.index('--job')+1])
 (job/'child.pid').write_text(str(os.getpid()))
+if os.environ.get('GEO_UPLOAD_WORK_ROOT'):
+ scratch=Path(os.environ['GEO_UPLOAD_WORK_ROOT'])
+ (job/'scratch.path').write_text(str(scratch))
+ if os.environ.get('FAKE_GROW_SCRATCH'):
+  with (scratch/'large').open('wb') as f:f.truncate(5*1024**3)
 if os.environ.get('FAKE_GROW'):
  (job/'upload').mkdir(exist_ok=True)
  with (job/'upload'/'large.bin').open('wb') as f:f.truncate(5*1024**3)
@@ -110,6 +115,33 @@ class UploadRunnerTests(unittest.TestCase):
         self.assertEqual(len(completed), 1)
         self.assertEqual((first / 'raw/input.geojson').read_bytes(), b'original')
         self.assertEqual((second / 'raw/input.geojson').read_bytes(), b'original')
+
+    def test_private_scratch_is_isolated_counted_and_cleaned(self):
+        root = self.root / 'scratch'
+        root.mkdir(mode=0o700)
+        (root / 'keep').write_text('other work')
+        for grow, code in [('', 0), ('1', 1)]:
+            directory = self.job()
+            proc = self.start(directory, GEO_SCRATCH_DIR=str(root), FAKE_GROW_SCRATCH=grow)
+            self.accepted(proc)
+            proc.communicate(timeout=5)
+            self.assertEqual(proc.returncode != 0, bool(code))
+            scratch = Path((directory / 'scratch.path').read_text())
+            self.assertEqual(scratch.parent, root)
+            self.assertFalse(scratch.exists())
+            self.assertEqual((root / 'keep').read_text(), 'other work')
+            self.assertEqual((directory / 'raw/input.geojson').read_bytes(), b'original')
+
+    def test_untrusted_scratch_rejected_before_execution(self):
+        root = self.root / 'shared'
+        root.mkdir()
+        root.chmod(0o755)
+        for path in [root, self.root / 'missing']:
+            directory = self.job()
+            proc = self.start(directory, GEO_SCRATCH_DIR=str(path))
+            proc.communicate(timeout=5)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertFalse((directory / 'child.pid').exists())
 
     def test_killed_supervisor_keeps_child_fence_then_reconciles_owned_orphans(self):
         old = self.job()

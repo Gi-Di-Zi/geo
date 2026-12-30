@@ -34,7 +34,6 @@ export default defineNuxtConfig({
       ],
     },
   },
-  runtimeConfig: { public: { vworldKey: '' } },
   modules: [
     // 확장자 spec 목록(#build/catalog-formats)을 만든다. <유형>/<확장자>.ts 하나가 확장자 하나다.
     // import.meta.glob은 서버 빌드에서 shared/ 파일을 상대 경로 외부 모듈로 남겨 Nitro가 찾지 못해서, 절대 경로 import로 쓴다
