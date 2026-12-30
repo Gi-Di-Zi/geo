@@ -1,4 +1,6 @@
 import { candidates } from '../shared/compare/sheets.ts'
+import { packageExample, shpExample } from './vector-fixtures.ts'
+import JSZip from 'jszip'
 import { readWorkbook } from '../shared/sheets.ts'
 import { coordinateFile, groupAddresses, tableGeoJSON } from '../shared/table-location.ts'
 import ExcelJS from 'exceljs-community'
@@ -19,6 +21,42 @@ const geoFeature = (type: string, coordinates: number[] | number[][] | number[][
   parseDataset('f.json', JSON.stringify({ type: 'Feature', id: 3, geometry: { type, coordinates }, properties }))
 
 const compare = (a: string, b: string, m = 0) => compareFiles(table(a), table(b), 'p:id', 'p:id', m)
+
+test('SHP와 국내 투영좌표 GeoPackage를 위경도로 맞추고 같은 식별자로 연결한다', async () => {
+  const zip = new File([await shpExample()], '2024.ZIP')
+  const gpkg = new File([await packageExample(['지점 "서울"'])], '2025.gpkg')
+  const [first, second] = await candidates([zip, gpkg])
+
+  assert.ok(first?.data && second?.data)
+  assert.equal(second.projection, 'EPSG:5186')
+  const a = await readDataset(first.data, first.name)
+  const b = await readDataset(second.data, second.name)
+
+  assert.equal(a.rows[0]?.fields.get('id'), '001')
+  assert.equal(compareFiles(a, b, 'p:id', 'p:id', 1)[0]?.kind, 'same')
+})
+
+test('GeoPackage 레이어 이름, 지원하지 않는 좌표계, 잘못된 헤더와 파일 한도를 확인한다', async () => {
+  const file = (data: ArrayBuffer) => new File([data], '행정구역.gpkg')
+  const layers = await candidates([file(await packageExample())])
+
+  assert.deepEqual(layers.map(item => item.label), ['2025', '2026'])
+  assert.match((await candidates([file(await packageExample(['미정'], 0))]))[0]?.reason ?? '', /좌표계/)
+  assert.match((await candidates([file(await packageExample(['오류'], 5186, 4326))]))[0]?.reason ?? '', /레이어/)
+  await assert.rejects(candidates([file(new ArrayBuffer(64))]), /GeoPackage/)
+  await assert.rejects(candidates([file(new ArrayBuffer(fileLimit + 1))]), /2MiB/)
+})
+
+test('SHP 단독 입력과 .prj가 빠진 묶음, 압축 한도를 넘는 묶음을 차단한다', async () => {
+  await assert.rejects(candidates([new File(['x'], 'a.shp')]), /ZIP/)
+  const bundle = await JSZip.loadAsync(await shpExample())
+  const file = async () => new File([await bundle.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' })], '자료.zip')
+
+  bundle.remove('places.prj')
+  await assert.rejects(candidates([await file()]), /prj/)
+  bundle.file('large', new Uint8Array(16 * 1024 ** 2))
+  await assert.rejects(candidates([await file()]), /16MiB/)
+})
 
 test('열 이름과 순서가 달라도 고유한 식별자로 연결하고 앞자리 0을 보존한다', () => {
   const a = table('001,127,37,"서울, 본점"\n1,127,37,분점\n2,127,37,정류장')

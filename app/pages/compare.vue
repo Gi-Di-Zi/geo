@@ -146,6 +146,7 @@ function edit() {
               <h2>비교 기준</h2>
               <p class="small muted">시점마다 같은 항목을 가리키는 고유한 값을 고르세요. 예를 들어 매장 번호나 건물 ID를 쓸 수 있습니다.</p>
               <p class="small muted">식별자가 비거나 중복되면 ‘확인 필요’로 분리합니다.</p>
+              <p v-if="files.some(item => item.projection)" class="small muted">좌표계를 변환하면 같은 점도 위치가 조금 달라질 수 있습니다. 자료의 정밀도에 맞게 점 이동 허용 오차를 지정하세요.</p>
             </div>
             <label class="tolerance">
               <span>점 이동 허용 오차</span>

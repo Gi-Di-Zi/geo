@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { chromium, expect, type Page } from '@playwright/test'
+import { packageExample, shpExample } from '../vector-fixtures.ts'
 
 const base = process.env.VIZ_TEST_URL || 'http://localhost:3000'
 const launch = () => chromium.launch(process.env.VIZ_BROWSER_PATH ? { executablePath: process.env.VIZ_BROWSER_PATH } : { channel: 'chrome' })
@@ -271,6 +272,43 @@ test('시점 파일의 좌표 오류와 제외할 열을 확인한 뒤 변경분
   await compare.click()
   await expect(filters.getByRole('button', { name: /변경 전체/ })).toHaveText('변경 전체 2')
   assert.deepEqual(posts, [])
+})
+
+test('SHP와 다중 레이어 GeoPackage를 전송 없이 모바일 타임라인으로 비교한다', { timeout: 60000 }, async t => {
+  const browser = await launch()
+
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 360, height: 810 } })
+  const faults: string[] = []
+
+  page.on('pageerror', error => faults.push(error.message))
+  await page.route('**/*', route => {
+    if (route.request().method() !== 'GET') faults.push('파일 전송 시도')
+
+    return route.request().url().startsWith(base + '/') && route.request().method() === 'GET' ? route.continue() : route.abort()
+  })
+  await page.goto(base + '/compare', { waitUntil: 'networkidle' })
+  const input = page.getByLabel('비교 파일 선택')
+
+  await input.setInputFiles({ name: '2024.zip', mimeType: 'application/zip', buffer: Buffer.from(await shpExample()) })
+  await expect(page.getByText('2024.zip', { exact: true })).toBeVisible()
+  await input.setInputFiles({ name: '경계.gpkg', mimeType: 'application/octet-stream', buffer: Buffer.from(await packageExample()) })
+  await expect(page.getByRole('checkbox', { name: /2025.*5186/ })).toBeChecked()
+  await page.getByRole('button', { name: '선택한 2개 추가' }).click()
+  await expect(page.getByLabel('1번째 시점 이름')).toHaveValue('2024')
+  await expect(page.getByLabel('3번째 시점 이름')).toHaveValue('2026')
+  await input.setInputFiles(file('깨진.gpkg', 'bad'))
+  await expect(page.getByRole('alert')).toContainText('GeoPackage')
+  await expect(page.getByLabel('3번째 시점 이름')).toHaveValue('2026')
+  await page.getByLabel('배경지도 표시').uncheck()
+  await page.getByRole('button', { name: '비교하기', exact: true }).click()
+  const slider = page.getByRole('slider', { name: '시점 선택' })
+
+  await expect(slider).toHaveAttribute('aria-valuetext', '2024')
+  await slider.press('End')
+  await expect(slider).toHaveAttribute('aria-valuetext', '2026')
+  await checkWidth(page)
+  assert.deepEqual(faults, [])
 })
 
 test('엑셀 한 파일에서 비교할 시트만 골라 여러 시점을 탐색한다', async t => {

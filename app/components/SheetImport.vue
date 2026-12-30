@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import { readWorkbook, type Sheet } from '#shared/sheets'
-import { decodeSpatial, fileLimit } from '#shared/spatial-quality'
+import { readTableSheets, type Sheet } from '#shared/sheets'
 import { LinkServiceError } from '#shared/link/delimited'
-import { readCoordinateTable } from '#shared/spatial-file'
 import { coordinateFile, groupAddresses, locationColumns, tableHeader, type AddressGroup } from '#shared/table-location'
 
 const props = defineProps<{ source: File }>()
@@ -27,15 +25,9 @@ watch(() => props.source, async source => {
   error.value = ''
 
   try {
-    if (excel.value) {
-      const book = await readWorkbook(source)
+    const book = await readTableSheets(source)
 
-      if (source === props.source) sheets.value = book
-    } else {
-      const data = readCoordinateTable(await decodeSpatial(source), fileLimit)
-
-      if (source === props.source) sheets.value = [{ name: source.name, rows: [data.names, ...data.rows] }]
-    }
+    if (source === props.source) sheets.value = book
   } catch (cause) {
     if (source !== props.source) return
 

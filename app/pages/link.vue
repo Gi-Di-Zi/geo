@@ -71,13 +71,23 @@ const legalSelections = ref<Record<string, string>>({})
 const downloads = ref<Record<string, { busy: boolean; error: string; message: string }>>({})
 const locationViews = ref<Record<string, { crs: string; value: string; error: string }>>({})
 let generation = 0, linkedTimer: ReturnType<typeof setTimeout> | undefined, live = true
-const canRun = computed(() => (mode.value === 'location' ? !!x.value.trim() && !!y.value.trim() : !!text.value.trim()) && !busy.value)
+const importOpen = ref(false), saving = ref(false)
+const canRun = computed(() => !importOpen.value && (mode.value === 'location' ? !!x.value.trim() && !!y.value.trim() : !!text.value.trim()) && !busy.value)
 
 function clearResult() { generation++; batch.value = undefined; error.value = ''; notice.value = ''; selections.value = {}; legalSelections.value = {}; downloads.value = {}; locationViews.value = {} }
 
 watch(text, () => { searchedAddress.value = undefined; clearResult() })
 
 watch([mode, sourceCrs, x, y], clearResult)
+
+async function applyColumn(values: string[]) {
+  searchedAddress.value = undefined
+  clearResult()
+  text.value = values.join('\n')
+  importOpen.value = false
+  await nextTick()
+  document.getElementById('link-input')?.focus()
+}
 
 async function selectAddress(value: SearchAddress) { text.value = value.address; await nextTick(); searchedAddress.value = value; await run() }
 
@@ -224,13 +234,56 @@ function changeLocationCrs(row: LinkResult, event: Event) {
 
 const legacyValue = (row: LinkResult) => row.output.name || row.output.code || ''
 
+function resultTable(result: LinkBatch) {
+  const header = ['입력', ...resultKinds.map(kind => kind.name), '법정동명', '행정동명', ...regionLevels.flatMap(([, name]) => [name + ' 명칭', name + ' 코드']), '좌표계', '이전 작업 결과']
+  const rows = result.rows.map(row => [row.original.주소 || row.value, ...resultKinds.map(kind => resultValue(row, kind.id) || (kind.id === 'location' ? locationView(row).error : '') || row.conversions?.[kind.id]?.errors.map(issue => issue.message).join(' / ') || ''), row.conversions?.legal_region.name || '', row.conversions?.administrative_region.name || '', ...regionLevels.flatMap(([level]) => [row.output[level + '_name'] || '', row.output[level + '_code'] || '']), row.output.crs ? locationView(row).crs : '', !row.conversions ? legacyValue(row) : ''])
+
+  return [header, ...rows]
+}
+
 async function copy() {
   if (!batch.value) return
   const safe = (value: string) => (/^[\s\p{Cc}]*[=+\-@]/u.test(value) ? "'" + value : value).replaceAll('\t', ' ').replaceAll('\r', ' ').replaceAll('\n', ' ')
-  const lines = batch.value.rows.map(row => [row.original.주소 || row.value, ...resultKinds.map(kind => resultValue(row, kind.id) || (kind.id === 'location' ? locationView(row).error : '') || row.conversions?.[kind.id]?.errors.map(issue => issue.message).join(' / ') || ''), row.conversions?.legal_region.name || '', row.conversions?.administrative_region.name || '', ...regionLevels.flatMap(([level]) => [row.output[level + '_name'] || '', row.output[level + '_code'] || '']), row.output.crs ? locationView(row).crs : '', !row.conversions ? legacyValue(row) : ''].map(safe).join('\t'))
 
-  try { await navigator.clipboard.writeText([['입력', ...resultKinds.map(kind => kind.name), '법정동명', '행정동명', ...regionLevels.flatMap(([, name]) => [name + ' 명칭', name + ' 코드']), '좌표계', '이전 작업 결과'].join('\t'), ...lines].join('\n')); notice.value = '전체 결과를 복사했습니다.' }
-  catch { error.value = '클립보드에 접근할 수 없습니다. 결과를 선택해 복사해 주세요.' }
+  try {
+    await navigator.clipboard.writeText(resultTable(batch.value).map(row => row.map(safe).join('\t')).join('\n'))
+    notice.value = '전체 결과를 복사했습니다.'
+  } catch { error.value = '클립보드에 접근할 수 없습니다. 결과를 선택해 복사해 주세요.' }
+}
+
+async function saveExcel() {
+  if (!batch.value || saving.value) return
+  const me = generation
+  const table = resultTable(batch.value)
+  saving.value = true
+  error.value = ''
+  notice.value = ''
+
+  try {
+    const { default: ExcelJS } = await import('exceljs-community')
+    const book = new ExcelJS.Workbook()
+    const sheet = book.addWorksheet('검색 결과', { views: [{ state: 'frozen', xSplit: 1, ySplit: 1 }] })
+
+    sheet.addRows(table)
+    sheet.columns.forEach((column, i) => {
+      column.width = Math.min(60, Math.max(14, ...table.map(row => (row[i]?.length ?? 0) * 1.6 + 2)))
+      column.numFmt = '@'
+    })
+    sheet.getRow(1).font = { bold: true }
+    const file = new Blob([await book.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+
+    if (!live || generation !== me) return
+    const anchor = document.createElement('a')
+    const url = URL.createObjectURL(file)
+    anchor.href = url
+    anchor.download = '주소-코드-결과.xlsx'
+    anchor.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } catch {
+    if (live && generation === me) error.value = '엑셀 파일을 만들지 못했습니다. 결과 복사를 이용하세요.'
+  } finally {
+    saving.value = false
+  }
 }
 
 // 이전 MCP 작업 링크도 소유권과 만료를 확인한 뒤 원래 결과로 표시한다.
@@ -284,15 +337,19 @@ onBeforeUnmount(() => { live = false; generation++; clearTimeout(linkedTimer) })
       </aside>
       <p v-else-if="capabilityError" class="availability">현재 조회 가능 범위를 확인하지 못했습니다. 검색 결과에서 항목별 상태를 확인하세요.</p>
       <form class="converter" @submit.prevent="submit">
-        <template v-if="mode === 'search'">
+        <LazyLinkColumn v-if="importOpen" @accept="applyColumn" @cancel="importOpen = false" />
+        <template v-else-if="mode === 'search'">
           <div class="search-row">
-            <textarea id="link-input" v-model="text" aria-label="주소·코드 입력" placeholder="주소, PNU, 법정동·행정동 코드, 우편번호" :disabled="busy" rows="1" spellcheck="false" @keydown.enter.exact="enter" />
+            <textarea id="link-input" v-model="text" aria-label="주소·코드 입력" placeholder="주소, PNU, 법정동·행정동 코드, 우편번호" :disabled="busy" :rows="Math.min(6, text.split('\n').length)" spellcheck="false" @keydown.enter.exact="enter" />
             <button class="btn primary" type="submit" :disabled="!canRun">{{ busy ? '검색 중…' : '검색' }}</button>
           </div>
           <p class="input-hint">코드는 바로 찾고, 주소와 우편번호는 주소 검색 후보에서 고릅니다. 여러 개는 Shift+Enter로 줄을 나눠 최대 20개까지 입력한 그대로 찾습니다.</p>
           <p v-if="searchedAddress" class="input-hint">카카오 주소 검색 · 법정동코드 {{ searchedAddress.legalCode }}<span v-if="searchedAddress.postcode"> · 우편번호 {{ searchedAddress.postcode }}</span></p>
           <p v-if="searchedAddress?.jibunAddress && searchedAddress.address !== searchedAddress.jibunAddress" class="input-hint">선택한 주소에 연결된 지번: {{ searchedAddress.jibunAddress }}</p>
-          <div class="tools"><button class="btn" type="button" :disabled="busy" @click="mode = 'location'">좌표로 찾기</button></div>
+          <div class="tools">
+            <button class="btn" type="button" :disabled="busy" @click="mode = 'location'">좌표로 찾기</button>
+            <button class="btn" type="button" :disabled="busy" @click="importOpen = true">엑셀·CSV에서 가져오기</button>
+          </div>
         </template>
         <template v-else>
           <label>입력 좌표계<select v-model="sourceCrs" aria-label="입력 좌표계" :disabled="busy"><option v-for="[code, name] in coordinateSystems" :key="code" :value="code">{{ name }} · {{ code }}</option></select></label>
@@ -304,7 +361,13 @@ onBeforeUnmount(() => { live = false; generation++; clearTimeout(linkedTimer) })
       <ClientOnly><AddressSearch ref="addressSearchWidget" @select="selectAddress" /></ClientOnly>
       <p v-if="error" class="error" role="alert">{{ error }}</p><p v-if="notice" class="notice" role="status">{{ notice }}</p>
       <section v-if="batch" class="result" aria-labelledby="result-heading">
-        <div class="result-heading"><h2 id="result-heading">검색 결과</h2><button class="btn" type="button" @click="copy">결과 복사</button></div>
+        <div class="result-heading">
+          <h2 id="result-heading">검색 결과</h2>
+          <div class="result-actions">
+            <button class="btn" type="button" :disabled="busy" @click="copy">결과 복사</button>
+            <button class="btn" type="button" :disabled="busy || saving" @click="saveExcel">{{ saving ? '저장 중…' : '엑셀 저장' }}</button>
+          </div>
+        </div>
         <div class="table-scroll"><table aria-label="검색 결과"><thead><tr><th scope="col">입력</th><th scope="col">결과</th></tr></thead><tbody>
           <tr v-for="row in batch.rows" :key="row.id"><td class="original">{{ row.original.주소 || row.value || '(빈 값)' }}<small v-if="batch.options.inputType === 'auto' && row.value.trim()" class="detected">{{ detectedNames[row.inputType] }}로 인식</small></td><td>
             <dl v-if="row.conversions" class="result-fields">
@@ -347,7 +410,7 @@ onBeforeUnmount(() => { live = false; generation++; clearTimeout(linkedTimer) })
 .converter { margin-top: 28px; padding: 26px; border: 1px solid var(--rule); border-radius: var(--r-panel); background: var(--surface); }
 textarea, select, .xy-fields input { width: 100%; padding: 10px 12px; border: 1px solid var(--rule); border-radius: var(--r-control); color: var(--ink); background: var(--surface); font: inherit; }.xy-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }.xy-fields label { display: grid; gap: 6px; }textarea { display: block; line-height: 1.7; resize: vertical; field-sizing: content; min-height: 46px; max-height: 14em; }.input-hint { margin-top: 7px; color: var(--ink-2); font-size: var(--fs-0); }.result small.input-hint { display: block; }
 .search-row { display: flex; gap: 10px; align-items: flex-start; }.search-row textarea { flex: 1; min-width: 0; }.search-row .primary { flex: none; }.tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }.detected { display: block; margin-top: 4px; color: var(--ink-2); font-family: var(--font); font-size: .75rem; }.primary { min-height: 44px; padding-inline: 24px; background: var(--ink); color: white; font-weight: 600; }.btn:disabled { opacity: .5; cursor: default; }
-.error, .notice { margin-top: 18px; padding: 10px 14px; border-radius: var(--r-control); }.error { background: #fff1ef; color: #a3251b; }.notice { background: #eef9f2; color: #236339; }.result { margin-top: 30px; }.result-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }.result-heading h2 { font-size: var(--fs-2); }.table-scroll { overflow: auto; border: 1px solid var(--rule); border-radius: var(--r-panel); background: var(--surface); }table { width: 100%; border-collapse: collapse; text-align: left; font-size: var(--fs-0); table-layout: fixed; }th, td { padding: 16px; border-bottom: 1px solid var(--rule); vertical-align: top; overflow-wrap: anywhere; }th { background: var(--paper); }th:first-child { width: 31%; }tbody tr:last-child td { border-bottom: 0; }.original, .identifier { font-family: var(--mono); }.original, .value { white-space: pre-wrap; }.result-fields { margin: 0; display: grid; gap: 14px; }.result-field { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 12px; }.result-field + .result-field { padding-top: 14px; border-top: 1px solid var(--rule); }dt { color: var(--ink-2); font-weight: 600; }dd { margin: 0; min-width: 0; }.row-issue { color: #865209; }.row-error { color: #a3251b; margin-top: 8px; }.boundary { margin-top: 10px; font-size: .8rem; }.region-levels { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 4px; }.region-levels li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }.region-levels code { font-size: .85em; }.candidates { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }.candidates li { display: flex; align-items: center; gap: 10px; justify-content: space-between; }.candidates small { display: block; color: var(--ink-2); }.candidates button { flex: none; }.support-note { margin-top: 24px; font-size: .8rem; color: var(--ink-2); }.reference-times { margin: 6px 0 4px; }
+.error, .notice { margin-top: 18px; padding: 10px 14px; border-radius: var(--r-control); }.error { background: #fff1ef; color: #a3251b; }.notice { background: #eef9f2; color: #236339; }.result { margin-top: 30px; }.result-actions { display: flex; flex-wrap: wrap; gap: 8px; }.result-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }.result-heading h2 { font-size: var(--fs-2); }.table-scroll { overflow: auto; border: 1px solid var(--rule); border-radius: var(--r-panel); background: var(--surface); }table { width: 100%; border-collapse: collapse; text-align: left; font-size: var(--fs-0); table-layout: fixed; }th, td { padding: 16px; border-bottom: 1px solid var(--rule); vertical-align: top; overflow-wrap: anywhere; }th { background: var(--paper); }th:first-child { width: 31%; }tbody tr:last-child td { border-bottom: 0; }.original, .identifier { font-family: var(--mono); }.original, .value { white-space: pre-wrap; }.result-fields { margin: 0; display: grid; gap: 14px; }.result-field { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 12px; }.result-field + .result-field { padding-top: 14px; border-top: 1px solid var(--rule); }dt { color: var(--ink-2); font-weight: 600; }dd { margin: 0; min-width: 0; }.row-issue { color: #865209; }.row-error { color: #a3251b; margin-top: 8px; }.boundary { margin-top: 10px; font-size: .8rem; }.region-levels { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 4px; }.region-levels li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }.region-levels code { font-size: .85em; }.candidates { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }.candidates li { display: flex; align-items: center; gap: 10px; justify-content: space-between; }.candidates small { display: block; color: var(--ink-2); }.candidates button { flex: none; }.support-note { margin-top: 24px; font-size: .8rem; color: var(--ink-2); }.reference-times { margin: 6px 0 4px; }
 .location-crs { display: grid; gap: 6px; max-width: 280px; margin-top: 10px; color: var(--ink-2); font-size: .8rem; }
 @media (max-width: 580px) { .link-page { padding-top: 28px; }.converter { padding: 18px; }th, td { padding: 12px; }th:first-child { width: 30%; }.result-field { grid-template-columns: 1fr; gap: 5px; } }
 </style>

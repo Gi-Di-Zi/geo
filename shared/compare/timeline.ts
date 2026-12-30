@@ -17,6 +17,7 @@ export interface Frame {
 export interface TimelineFile extends Frame {
   id: number
   size: number
+  projection?: string
 }
 
 export interface Period {

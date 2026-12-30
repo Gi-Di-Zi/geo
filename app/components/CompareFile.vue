@@ -113,7 +113,7 @@ async function append(items: Candidate[]) {
   const bytes = existing.reduce((sum, file) => sum + file.size, 0) + items.reduce((sum, item) => sum + (item.data?.size ?? 0), 0)
 
   if (existing.length + items.length > maxPeriods || bytes > maxBytes) {
-    error.value = '시트를 포함해 총 60개, 20MiB까지 비교할 수 있습니다.'
+    error.value = '시트와 레이어를 포함해 총 60개, 20MiB까지 비교할 수 있습니다.'
 
     return
   }
@@ -140,7 +140,7 @@ async function append(items: Candidate[]) {
 
       // 시점 이름과 식별자만 바뀐다. 도형과 속성 데이터는 반응형으로 감싸지 않는다.
       batch.push(shallowReactive({
-        id: ++id, data, size: file.size, label: item.label,
+        id: ++id, data, size: file.size, label: item.label, projection: item.projection,
         field: matched?.value ?? suggested?.value ?? '',
       }))
     }
@@ -168,22 +168,29 @@ async function append(items: Candidate[]) {
 <template>
   <section class="file" aria-label="시계열 자료">
     <label class="drop" :class="{ over }" @dragover.prevent="over = true" @dragleave.self="over = false" @drop.prevent="load($event.dataTransfer?.files ?? null)">
-      <input ref="input" class="sr-only" type="file" multiple accept=".geojson,.json,.csv,.xlsx" aria-label="비교 파일 선택" :disabled="loading" @change="load(input?.files ?? null)">
+      <input ref="input" class="sr-only" type="file" multiple accept=".geojson,.json,.csv,.xlsx,.zip,.gpkg" aria-label="비교 파일 선택" :disabled="loading" @change="load(input?.files ?? null)">
       <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M19 3H7a2 2 0 0 0-2 2v22a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V11zM19 3v8h8M16 23V13m-4 4 4-4 4 4" />
       </svg>
       <div>
         <strong>{{ loading ? '읽는 중…' : files.length ? '다른 시점의 파일을 더 넣을 수 있습니다' : '파일을 끌어 놓거나 한 번에 선택하세요' }}</strong>
         <p class="small muted">위경도 엑셀(.xlsx) · CSV · 2D GeoJSON · JSON</p>
+        <p class="small muted">SHP 묶음(.zip) · GeoPackage(.gpkg)</p>
       </div>
       <span class="btn">{{ files.length ? '파일 추가' : '파일 선택' }}</span>
     </label>
+    <details class="small muted">
+      <summary>좌표계와 SHP 묶음 준비 방법</summary>
+      <p>SHP는 이름이 같은 .shp, .dbf, .prj를 ZIP 한 개로 묶으세요. 한글 인코딩을 지정하려면 .cpg도 넣으세요.</p>
+      <p>GeoPackage에서는 EPSG 4326, 3857, 5179, 5181, 5186의 2D 벡터 레이어를 읽습니다. 브라우저에서 위경도로 변환하며 레이어당 변환 후 2MiB까지 비교할 수 있습니다.</p>
+    </details>
     <fieldset v-if="pending.length" class="sheets" :disabled="loading">
-      <legend>비교할 시트와 파일 선택</legend>
-      <p class="small muted">각 시트를 한 시점으로 추가합니다. 날짜 열로 나누려면 시트 하나만 선택하세요. 숨긴 행과 열은 제외하며 수식은 빈칸으로 읽습니다.</p>
+      <legend>비교할 시트와 레이어 선택</legend>
+      <p class="small muted">선택한 항목을 각각 한 시점으로 추가합니다. 날짜 열로 나누려면 하나만 선택하세요.</p>
+      <p v-if="pending.some(item => /\.xlsx$/i.test(item.name))" class="small muted">엑셀의 숨긴 행과 열은 제외하며 수식은 빈칸으로 읽습니다.</p>
       <label v-for="(item, i) in pending" :key="i">
         <input v-model="selectedSheets" type="checkbox" :value="i" :disabled="!item.data">
-        {{ item.name }}<span v-if="item.reason" class="problem">{{ item.reason }}</span>
+        {{ item.name }}<span v-if="item.projection">{{ item.projection }} → 위경도</span><span v-if="item.reason" class="problem">{{ item.reason }}</span>
       </label>
       <div class="buttons">
         <button type="button" class="btn" :disabled="!selectedSheets.length" @click="append(pending.filter((_, i) => selectedSheets.includes(i)))">선택한 {{ selectedSheets.length }}개 추가</button>
@@ -213,7 +220,7 @@ async function append(items: Candidate[]) {
         <li v-for="(item, i) in files" :key="item.id">
           <div class="name">
             <b>{{ i + 1 }}</b>
-            <div><strong>{{ item.data.name }}</strong><p class="small muted">{{ item.data.rows.length.toLocaleString('ko-KR') }}개 항목</p></div>
+            <div><strong>{{ item.data.name }}</strong><p class="small muted">{{ item.data.rows.length.toLocaleString('ko-KR') }}개 항목<template v-if="item.projection"> · {{ item.projection }} → 위경도</template></p></div>
           </div>
           <label v-if="single">시점 열
             <select v-model="timeField" @change="dateOrder = 'auto'">

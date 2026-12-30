@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { chromium, expect } from '@playwright/test'
+import ExcelJS from 'exceljs-community'
 import type { Page } from '@playwright/test'
 import type { LinkCandidate, LinkConversion } from '../../shared/link/types.ts'
 
@@ -74,6 +75,81 @@ async function mockAddressSearch(page: Page, selected: Record<string, string>) {
 
 const resultTable = (page: Page) => page.getByRole('table', { name: '검색 결과', exact: true })
 const searchBox = (page: Page) => page.getByLabel('주소·코드 입력', { exact: true })
+
+test('주소 열 가져오기는 CSV의 21개 값과 잘못 나뉜 행을 차단하고 선택한 열만 검색한다', { timeout: 30_000 }, async t => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const requests = await mockResolve(page)
+  await openTool(page)
+  await searchBox(page).fill('이전 입력')
+  const start = page.getByRole('button', { name: '엑셀·CSV에서 가져오기' })
+  await start.click()
+  const choose = (data: string) => page.getByLabel('엑셀·CSV 파일 선택').setInputFiles({ name: '표.csv', mimeType: 'text/csv', buffer: Buffer.from('주소,메모\n' + data) })
+  const accept = page.getByRole('button', { name: /입력란에 넣기/ })
+  await choose('서울 종로구 청운동 1,비공개\n'.repeat(21))
+  await expect(page.getByRole('alert')).toContainText('20개')
+  await expect(accept).toBeDisabled()
+  await choose('서울,종로구,비공개')
+  await expect(page.getByRole('alert')).toContainText('열 수')
+  await choose('"서울\n종로구",비공개')
+  await expect(page.getByRole('alert')).toContainText('줄바꿈')
+  await page.getByRole('button', { name: '취소', exact: true }).click()
+  await expect(searchBox(page)).toHaveValue('이전 입력')
+  await start.click()
+  await choose('서울 종로구 청운동 1,비공개\n'.repeat(20))
+  await expect(accept).toHaveText('20개 입력란에 넣기')
+  await accept.click()
+  assert.equal(requests.length, 0)
+  await page.getByRole('button', { name: '검색', exact: true }).click()
+  await expect(resultTable(page).locator('tbody tr')).toHaveCount(20)
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].text, Array(20).fill('서울 종로구 청운동 1').join('\n'))
+  assert.doesNotMatch(JSON.stringify(requests), /비공개/)
+})
+
+test('주소 열 가져오기는 모바일에서 시트와 열을 선택하고 엑셀에 PNU·우편번호와 실패 행을 문자열로 보존한다', { timeout: 40_000 }, async t => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 360, height: 800 } })
+  const requests = await mockResolve(page)
+  await openTool(page)
+  const posts: string[] = []
+  page.on('request', request => {
+    if (request.method() === 'POST') posts.push(request.url())
+  })
+  const pnu = '1111010100100010000'
+  const book = new ExcelJS.Workbook()
+  book.addWorksheet('처음').addRows([['주소'], ['제외']])
+  book.addWorksheet('선택').addRows([['PNU', '문자열', '메모'], [Number(pnu), pnu, '비공개'], ['', '', '건너뛰기'], ['', pnu], ['', '=1+1']])
+  await page.getByRole('button', { name: '엑셀·CSV에서 가져오기' }).click()
+  await page.getByLabel('엑셀·CSV 파일 선택').setInputFiles({ name: '주소록.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(await book.xlsx.writeBuffer()) })
+  await page.getByLabel('시트', { exact: true }).selectOption({ label: '선택' })
+  await expect(page.getByRole('alert')).toContainText('원본 코드를 텍스트')
+  await page.getByLabel('주소·코드 열', { exact: true }).selectOption({ label: '문자열' })
+  await expect(page.getByRole('list', { name: '가져올 값' }).locator('li')).toHaveText([pnu, pnu, '=1+1'])
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await page.getByRole('button', { name: '3개 입력란에 넣기' }).click()
+  await expect(searchBox(page)).toHaveValue([pnu, pnu, '=1+1'].join('\n'))
+  assert.deepEqual(posts, [])
+  await page.getByRole('button', { name: '검색', exact: true }).click()
+  await expect(resultTable(page).locator('tbody tr')).toHaveCount(3)
+  assert.doesNotMatch(JSON.stringify(requests), /비공개|제외|건너뛰기|주소록/)
+  const downloaded = page.waitForEvent('download')
+  await page.getByRole('button', { name: '엑셀 저장' }).click()
+  const download = await downloaded
+  assert.equal(download.suggestedFilename(), '주소-코드-결과.xlsx')
+  const exported = new ExcelJS.Workbook()
+  await exported.xlsx.readFile(await download.path())
+  const sheet = exported.getWorksheet('검색 결과')
+  assert.ok(sheet)
+  assert.equal(sheet.rowCount, 4)
+  assert.equal(sheet.getCell('A2').value, pnu)
+  assert.equal(sheet.getCell('D2').value, '03046')
+  assert.equal(sheet.getCell('E3').value, pnu)
+  assert.equal(sheet.getCell('A4').value, '=1+1')
+  assert.equal(sheet.getCell('B4').value, '입력 형식을 확인하세요.')
+})
 
 test('입력 유형 선택 없이 한 번에 모든 결과·단계코드를 표시하고 원본·실패·중복을 유지한다', { timeout: 60_000 }, async t => {
   await mkdir(evidence, { recursive: true })

@@ -1,10 +1,20 @@
+import { readZipEntry } from './zip-entry.ts'
 import type { Cell, ValueType } from 'exceljs-community'
 import { zipList } from './sniff.ts'
-import { fileLimit } from './spatial-quality.ts'
+import { decodeSpatial, fileLimit } from './spatial-quality.ts'
+import { readCoordinateTable } from './spatial-file.ts'
 
 export interface Sheet {
   name: string
   rows: string[][]
+  impreciseColumns?: number[]
+}
+
+export async function readTableSheets(file: File): Promise<Sheet[]> {
+  if (/\.xlsx$/i.test(file.name)) return readWorkbook(file)
+  const data = readCoordinateTable(await decodeSpatial(file), fileLimit)
+
+  return [{ name: file.name, rows: [data.names, ...data.rows] }]
 }
 
 const invalid = '엑셀 파일을 열 수 없습니다. 암호를 해제하고 .xlsx로 다시 저장하세요.'
@@ -22,33 +32,9 @@ async function checkArchive(file: File) {
   for (const entry of entries) {
     if (entry.usize > remaining) throw new Error(tooLarge)
     remaining -= entry.usize
-    const head = new DataView(await file.slice(entry.at, entry.at + 30).arrayBuffer())
 
-    if (head.getUint32(0, true) !== 0x04034b50 || head.getUint16(6, true) & 1 || /vbaProject\.bin$/i.test(entry.name)) throw new Error(invalid)
-    const start = entry.at + 30 + head.getUint16(26, true) + head.getUint16(28, true)
-
-    if (start + entry.size > file.size) throw new Error(invalid)
-
-    if (entry.method === 0 && entry.size === entry.usize) continue
-
-    if (entry.method !== 8) throw new Error(invalid)
-    const reader = file.slice(start, start + entry.size).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader()
-    let length = 0
-
-    try {
-      for (;;) {
-        const chunk = await reader.read()
-
-        if (chunk.done) break
-        length += chunk.value.length
-
-        if (length > entry.usize) throw new Error(invalid)
-      }
-    } finally {
-      await reader.cancel().catch(() => {})
-    }
-
-    if (length !== entry.usize) throw new Error(invalid)
+    if (/vbaProject\.bin$/i.test(entry.name)) throw new Error(invalid)
+    await readZipEntry(file, entry, invalid)
   }
 }
 
@@ -92,13 +78,17 @@ export async function readWorkbook(file: File): Promise<Sheet[]> {
     if (cells > 250000) throw new Error(tooLarge)
     const columns = Array.from({ length: width }, (_, i) => i + 1).filter(i => !sheet.getColumn(i).hidden)
     const rows: string[][] = []
+    const imprecise = new Set<number>()
 
     for (let i = 1; i <= height; i++) {
       const row = sheet.getRow(i)
 
-      const values = columns.map(column => {
+      const values = columns.map((column, index) => {
         const cell = row.findCell(column)
         const text = !row.hidden && cell ? cellText(cell, ExcelJS.ValueType) : ''
+
+        // Excel은 숫자의 유효 자릿수를 15자리로 제한한다. 긴 식별자는 텍스트로만 받는다.
+        if (i > 1 && !row.hidden && cell?.type === ExcelJS.ValueType.Number && Math.abs(Number(cell.value)) >= 1e15) imprecise.add(index)
 
         characters += text.length
 
@@ -110,7 +100,10 @@ export async function readWorkbook(file: File): Promise<Sheet[]> {
       rows.push(values)
     }
 
-    sheets.push({ name: sheet.name, rows })
+    const table: Sheet = { name: sheet.name, rows }
+
+    if (imprecise.size) table.impreciseColumns = [...imprecise]
+    sheets.push(table)
   }
 
   if (!sheets.length) throw new Error('읽을 수 있는 시트가 없습니다. 시트 숨김을 해제하고 데이터를 확인하세요.')

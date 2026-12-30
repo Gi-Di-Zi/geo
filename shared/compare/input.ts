@@ -32,8 +32,8 @@ export function keyValue(entry: Attributes, key: string) {
   return value.success ? String(value.data).trim() : ''
 }
 
-export function parseDataset(name: string, source: string): Dataset {
-  const { rows, issues } = inspectSpatial(name, source)
+export function parseDataset(name: string, source: string, formatName = name): Dataset {
+  const { rows, issues } = inspectSpatial(formatName, source)
 
   if (!rows.length && issues.length) throw new NoValidLocations(name, { rows, issues })
 
@@ -58,13 +58,13 @@ export function parseDataset(name: string, source: string): Dataset {
 }
 
 export async function readDataset(file: File, name = file.name) {
-  if (!/\.(csv|geojson|json)$/i.test(file.name)) throw new Error('엑셀(.xlsx), CSV 또는 GeoJSON(.geojson, .json) 파일을 선택하세요.')
+  if (!/\.(csv|geojson|json)$/i.test(file.name)) throw new Error('엑셀(.xlsx), CSV, GeoJSON, SHP 묶음(.zip) 또는 GeoPackage(.gpkg)를 선택하세요.')
 
   if (!file.size || file.size > fileLimit) throw new Error('비어 있지 않은 2MiB 이하 파일을 선택하세요.')
   const source = await decodeSpatial(file)
 
   try {
-    return parseDataset(name, source)
+    return parseDataset(name, source, file.name)
   } catch (error) {
     if (error instanceof SyntaxError) throw new Error('JSON 문법을 확인하세요.')
     throw error
